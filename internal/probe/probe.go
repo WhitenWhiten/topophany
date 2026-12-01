@@ -95,7 +95,7 @@ func (r Runner) Run(ctx context.Context, c model.Config, x model.Check) model.Ob
 	var e error
 	switch x.Kind {
 	case "http":
-		e = r.http(ctx, d, x, target, &o)
+		e = r.http(ctx, c, d, x, target, &o)
 	case "tcp", "tls", "ssh-banner":
 		e = stream(ctx, d, x, target, &o)
 	case "dns":
@@ -240,7 +240,7 @@ func stream(ctx context.Context, d Dialer, x model.Check, target string, o *mode
 	o.Stage = x.Kind
 	return nil
 }
-func (r Runner) http(ctx context.Context, d Dialer, x model.Check, target string, o *model.Observation) error {
+func (r Runner) http(ctx context.Context, c model.Config, d Dialer, x model.Check, target string, o *model.Observation) error {
 	u, e := url.Parse(target)
 	if e != nil {
 		return local("setup", "invalid_url")
@@ -259,11 +259,18 @@ func (r Runner) http(ctx context.Context, d Dialer, x model.Check, target string
 	// the body budget never filled. Undecoded, the budget counts what the
 	// peer sends.
 	tr := restrictedTransport(tc, time.Duration(x.TimeoutSeconds)*time.Second)
+	if x.HTTP.HTTP2 {
+		tr.ForceAttemptHTTP2 = true
+		if u.Scheme == "http" {
+			tr.Protocols = new(http.Protocols)
+			tr.Protocols.SetUnencryptedHTTP2(true)
+		}
+	}
 	tr.DialContext = func(ctx context.Context, n, a string) (net.Conn, error) {
 		return d.DialContext(ctx, n, pinned(a, x.ResolveIP))
 	}
 	defer tr.CloseIdleConnections()
-	client := http.Client{Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := http.Client{Transport: tr}
 	var mu sync.Mutex
 	traceTimings := map[string]int64{}
 	traceFacts := map[string]string{}
@@ -356,6 +363,21 @@ func (r Runner) http(ctx context.Context, d Dialer, x model.Check, target string
 	// outside Request.Header; an environment-backed header, a bearer or a
 	// query is private too.
 	secret := len(x.HTTP.RequestHeaders) > 0 || len(x.HTTP.RequestHeaderEnvs) > 0 || token != "" || req.URL.RawQuery != "" || u.Scheme != "https" && proxyCredentials(d.Proxies)
+	client.CheckRedirect = func(next *http.Request, via []*http.Request) error {
+		if len(via) > x.HTTP.FollowRedirects || next.URL.Scheme != u.Scheme || !strings.EqualFold(next.URL.Host, u.Host) || next.URL.User != nil {
+			return http.ErrUseLastResponse
+		}
+		if next.URL.RawQuery != "" {
+			candidate := x
+			candidate.Target = next.URL.String()
+			if config.HTTPCredentials(c, candidate) != nil {
+				return http.ErrUseLastResponse
+			}
+			secret = true
+		}
+		next.Header.Del("Referer")
+		return nil
+	}
 	resp, e := client.Do(req)
 	if e != nil {
 		mu.Lock()
@@ -371,6 +393,9 @@ func (r Runner) http(ctx context.Context, d Dialer, x model.Check, target string
 	o.Connectivity = true
 	if !secret {
 		o.Facts["http_status"] = strconv.Itoa(resp.StatusCode)
+	}
+	if x.HTTP.HTTP2 {
+		o.Facts["http_protocol"] = resp.Proto
 	}
 	o.Facts["response_proof"] = "http_response"
 	if resp.TLS != nil {

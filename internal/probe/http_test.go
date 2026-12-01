@@ -26,6 +26,45 @@ import (
 func httpCheck(url string) model.Check {
 	return model.Check{ID: "check", Observer: "home", Kind: "http", Target: url, TimeoutSeconds: 1, HTTP: model.HTTPOptions{Method: "GET", MaxBodyBytes: 65536}}
 }
+
+func TestHTTP2AndSameOriginRedirectBudget(t *testing.T) {
+	var otherCalls atomic.Int32
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { otherCalls.Add(1); w.WriteHeader(200) }))
+	defer other.Close()
+	s := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/start":
+			http.Redirect(w, r, "/second", http.StatusFound)
+		case "/second":
+			http.Redirect(w, r, "/done", http.StatusFound)
+		case "/other":
+			http.Redirect(w, r, other.URL, http.StatusFound)
+		default:
+			if r.ProtoMajor != 2 {
+				t.Errorf("expected HTTP/2, got %s", r.Proto)
+			}
+			w.WriteHeader(200)
+		}
+	}))
+	s.Config.Protocols = new(http.Protocols)
+	s.Config.Protocols.SetUnencryptedHTTP2(true)
+	s.Start()
+	defer s.Close()
+	x := httpCheck(s.URL + "/start")
+	x.HTTP.HTTP2, x.HTTP.FollowRedirects = true, 2
+	run := Runner{}
+	if got := run.Run(context.Background(), model.Config{}, x); got.Outcome != "ok" || got.Facts["http_protocol"] != "HTTP/2.0" {
+		t.Fatalf("HTTP/2 result = %+v", got)
+	}
+	x.HTTP.FollowRedirects = 1
+	if got := run.Run(context.Background(), model.Config{}, x); got.Code != "unexpected_status" || got.Facts["http_status"] != "302" {
+		t.Fatalf("redirect budget result = %+v", got)
+	}
+	x.Target = s.URL + "/other"
+	if got := run.Run(context.Background(), model.Config{}, x); got.Code != "unexpected_status" || otherCalls.Load() != 0 {
+		t.Fatalf("redirect left the origin: %+v", got)
+	}
+}
 func TestHTTPAssertionsAndExitPolicy(t *testing.T) {
 	tests := []struct {
 		name          string

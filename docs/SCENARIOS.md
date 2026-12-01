@@ -18,6 +18,7 @@
 | A saved language survives unrelated preference changes. History applies the selected language to its text labels. | `TestPreferenceCLIOverridesAndPersistence`, `TestReadCommandsAgainstACollector` |
 | Once emits one JSON line per observation and escapes terminal control characters without changing decoded values. | `TestOnceJSONLineEscapesTerminalControls` |
 | ICMP and ICMPv6 accept only a reply with the requested peer and matching echo data. Local socket failures are monitor errors. | `TestICMPCorrelationPermissionAndBudget` |
+| An opt-in HTTP/2 probe follows a bounded number of same-origin redirects and never follows an off-origin redirect. | `TestHTTP2AndSameOriginRedirectBudget` |
 
 ## Opt-in management regressions (1.7.0)
 
