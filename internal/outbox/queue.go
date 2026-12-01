@@ -66,7 +66,7 @@ type Queue struct {
 	ackFile          *os.File
 	ackBytes         int64
 	acked            map[string]bool
-	ackError         error
+	ackDirty         bool
 }
 
 func itemHash(v Item) string { v.SHA256 = ""; b, _ := json.Marshal(v); return secure.Hash(string(b)) }
@@ -234,9 +234,6 @@ func (q *Queue) Add(b model.Batch, recipients []string) error {
 	if q.closed {
 		return errors.New("outbox closed")
 	}
-	if q.ackError != nil {
-		return q.ackError
-	}
 	if b.Project != q.project || len(b.Observations) == 0 || len(b.Observations) > 100 || len(recipients) == 0 || len(recipients) > 8 {
 		return errors.New("outbox needs matching project, observations and recipients")
 	}
@@ -389,9 +386,6 @@ func (q *Queue) Ack(ids []string, recipient string) (err error) {
 	if q.closed {
 		return errors.New("outbox closed")
 	}
-	if q.ackError != nil {
-		return q.ackError
-	}
 	// Keep each log record within the transport's 100-item batch bound.
 	for start := 0; start < len(ids); start += 100 {
 		partial := []string{}
@@ -466,8 +460,8 @@ func (q *Queue) Quarantine(ids []string, recipient, reason string) (err error) {
 	if q.closed {
 		return errors.New("outbox closed")
 	}
-	if q.ackError != nil {
-		return q.ackError
+	if err := q.repairAcks(); err != nil {
+		return err
 	}
 	if len(recipient) != 16 || strings.Trim(recipient, "0123456789abcdef") != "" {
 		return errors.New("invalid quarantine recipient")

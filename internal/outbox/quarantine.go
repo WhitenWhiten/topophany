@@ -141,9 +141,6 @@ func (q *Queue) QuarantinePart(parent string, index int, recipient, reason strin
 	if q.closed {
 		return errors.New("outbox closed")
 	}
-	if q.ackError != nil {
-		return q.ackError
-	}
 	meta, ok := q.items[parent]
 	if !ok || !slices.Contains(meta.Pending, recipient) {
 		return errors.New("pending item unavailable")

@@ -94,8 +94,8 @@ func (q *Queue) logAcks(ids []string, recipient string) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	if q.ackError != nil {
-		return q.ackError
+	if err := q.repairAcks(); err != nil {
+		return err
 	}
 	r := ackRecord{Project: q.project, Recipient: recipient, IDs: ids}
 	r.SHA256 = ackHash(r)
@@ -119,8 +119,8 @@ func (q *Queue) logAcks(ids []string, recipient string) error {
 		err = ioaccount.Sync(q.ackFile)
 	}
 	if err != nil {
-		q.ackError = errors.New("outbox ACK durability failure; restart required")
-		return q.ackError
+		q.ackDirty = true
+		return errors.New("outbox ACK durability failure; delivery will retry")
 	}
 	q.ackBytes += int64(n)
 	for _, id := range ids {
@@ -130,12 +130,29 @@ func (q *Queue) logAcks(ids []string, recipient string) error {
 	return nil
 }
 
-func (q *Queue) compactAcks() (result error) {
-	defer func() {
-		if result != nil {
-			q.ackError = result
-		}
-	}()
+// repairAcks rolls back a possibly partial or unsynced append to the last
+// committed offset. Keep all pending recipients until a retry commits its ACK.
+func (q *Queue) repairAcks() error {
+	if !q.ackDirty {
+		return nil
+	}
+	if err := q.ackFile.Truncate(q.ackBytes); err != nil {
+		return err
+	}
+	if _, err := q.ackFile.Seek(q.ackBytes, io.SeekStart); err != nil {
+		return err
+	}
+	if err := ioaccount.Sync(q.ackFile); err != nil {
+		return err
+	}
+	q.ackDirty = false
+	return nil
+}
+
+func (q *Queue) compactAcks() error {
+	if err := q.repairAcks(); err != nil {
+		return err
+	}
 	// Publish every changed pending list before truncating. A crash in either
 	// phase replays ACKs idempotently and can only cause duplicate delivery.
 	for id := range q.acked {
@@ -152,14 +169,13 @@ func (q *Queue) compactAcks() (result error) {
 	if err := q.ackFile.Truncate(0); err != nil {
 		return err
 	}
-	if _, err := q.ackFile.Seek(0, io.SeekStart); err != nil {
-		return err
-	}
-	if err := ioaccount.Sync(q.ackFile); err != nil {
-		q.ackError = err
-		return err
-	}
+	// The payloads already contain the durable ACKs. If sync fails, the next
+	// attempt must finish resetting the journal before writing new receipts.
 	q.ackBytes = 0
+	q.ackDirty = true
+	if err := q.repairAcks(); err != nil {
+		return err
+	}
 	clear(q.acked)
 	return nil
 }

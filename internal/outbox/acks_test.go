@@ -105,8 +105,8 @@ func TestAckFailureAndCorruptionFailClosed(t *testing.T) {
 	if len(q.Pending(a, 0)) != 1 || len(q.Pending(b, 0)) != 1 {
 		t.Fatal("failed ACK lost an item")
 	}
-	if err := q.Add(makeBatch(2), []string{a}); err == nil {
-		t.Fatal("uncertain journal continued writing")
+	if err := q.Add(makeBatch(2), []string{a}); err != nil {
+		t.Fatal("ACK failure prevented a separate durable enqueue", err)
 	}
 	dir := q.dir
 	q.Close()
@@ -116,5 +116,33 @@ func TestAckFailureAndCorruptionFailClosed(t *testing.T) {
 	if opened, err := Open(dir, "lab", 1<<20); err == nil {
 		opened.Close()
 		t.Fatal("corrupt ACK journal accepted")
+	}
+}
+
+func TestAckRetriesAfterTornAppend(t *testing.T) {
+	q := queue(t)
+	a, b := Recipient("a"), Recipient("b")
+	if err := q.Add(makeBatch(1), []string{a, b}); err != nil {
+		t.Fatal(err)
+	}
+	id := q.Pending(a, 1)[0].ID
+	if _, err := q.ackFile.Write([]byte(`{"project":`)); err != nil {
+		t.Fatal(err)
+	}
+	q.ackDirty = true
+	if err := q.Ack([]string{id}, a); err != nil {
+		t.Fatal(err)
+	}
+	dir := q.dir
+	if err := q.Close(); err != nil {
+		t.Fatal(err)
+	}
+	q, err := Open(dir, "lab", 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.Close()
+	if len(q.Pending(a, 0)) != 0 || len(q.Pending(b, 0)) != 1 {
+		t.Fatal("repair did not preserve the independent receipt")
 	}
 }
