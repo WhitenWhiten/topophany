@@ -51,6 +51,7 @@ type Webhook struct {
 	Severities       []string          `json:"severities,omitempty"`
 	IncludeUnbound   bool              `json:"include_unbound,omitempty"`
 	SkipUnconfirmed  bool              `json:"skip_unconfirmed,omitempty"`
+	GroupByTarget    bool              `json:"group_by_target,omitempty"`
 	ID               string            `json:"id"`
 	Format           string            `json:"format"` // json, ntfy, slack, discord
 	URL              string            `json:"url"`

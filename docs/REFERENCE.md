@@ -1566,6 +1566,7 @@ Optional webhook fields:
   "url": "https://notifications.example/hook",
   "services": ["web"],
   "primary_instance": "collector-a",
+  "group_by_target": true,
   "quiet_until": "2026-11-01T12:00:00Z",
   "maintenance_mode": "suppress",
   "maintenance_windows": [
@@ -1577,10 +1578,15 @@ Optional webhook fields:
 }
 ```
 
-`services` restricts incident notifications to checks explicitly attached to the
-listed services. Observer events have no service membership and are excluded
-from service-restricted hooks. Up to 128 services are allowed; routing is
-resolved again on reload, including for queued events.
+`services` restricts incident notifications to checks attached to the listed
+services. An explicit `events: ["incidents", "observers"]` subscription
+or `include_unbound` also allows observer events. Routing resolves again on
+reload, including for queued events.
+
+With `group_by_target`, qualifying incidents for one declared node and
+severity share an open notification until the last eligible incident ends.
+JSON notifications include `target_group` and up to 32 active `observers`.
+The ledger retains each incident and its ending independently.
 
 `quiet_until` defers delivery for at most 24 hours from configuration validation.
 `maintenance_windows` accepts non-overlapping RFC3339 intervals, each at most

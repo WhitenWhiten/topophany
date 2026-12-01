@@ -356,6 +356,7 @@ func (s *Server) ObserveWith(now time.Time, settled bool, consume func(model.Sna
 	}
 	changes, e := s.Ledger.Observe(snap, now, settled)
 	if consume != nil {
+		snap.Ledger = s.Ledger.Recent("", now)
 		consume(snap, changes)
 	}
 	return snap, changes, e

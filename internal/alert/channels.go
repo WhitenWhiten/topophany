@@ -110,15 +110,15 @@ func (w Webhook) channelBody(e Event, project, instance, title, text string) ([]
 		if e.Incident != nil {
 			scope = e.Incident.Scope
 		}
+		if e.TargetGroup != "" {
+			scope = e.TargetGroup
+		}
 		if e.Kind == "incident.closed" || e.Kind == "observer.back" {
 			action = "resolve"
 		}
 		payload = map[string]any{"routing_key": w.Bearer, "event_action": action, "dedup_key": secure.Hash(project + "\x00" + scope)}
 		if action == "trigger" {
-			severity := "critical"
-			if e.Incident != nil && strings.HasSuffix(scope, "/policy") {
-				severity = "warning"
-			}
+			severity := e.severity()
 			payload["payload"] = map[string]string{"summary": clip(message, 1000), "source": instance, "severity": severity}
 		}
 	default:

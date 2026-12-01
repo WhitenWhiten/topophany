@@ -134,6 +134,7 @@ func (n *Notifier) Load() error {
 				continue
 			}
 			item.Event = bounded
+			item.Event.Observer = item.Observer
 			waiting = append(waiting, item)
 		}
 		q.Waiting = waiting
@@ -269,12 +270,20 @@ func (n *Notifier) Observe(snap model.Snapshot, changes []ledger.Change, settled
 			delete(n.silent, id)
 		}
 	}
-	for _, e := range events {
-		e, budgetErr := e.bounded()
-		for _, h := range n.hooks {
+	var targets map[string]string
+	for _, h := range n.hooks {
+		selected := events
+		if h.GroupByTarget && len(events) > 0 {
+			if targets == nil {
+				targets = declaredTargets(snap.Topology)
+			}
+			selected = h.groupedEvents(v, events, targets)
+		}
+		for _, e := range selected {
 			if !h.wantsEvent(e) || h.MaintenanceMode == "suppress" && !h.quietDeadline(e.At).IsZero() {
 				continue
 			}
+			e, budgetErr := e.bounded()
 			if !n.sender(h) {
 				if h.Failover != nil && h.Failover.StandbyInstance == n.Instance && budgetErr == nil {
 					// Volatile buffer between peer checks. A reachable primary

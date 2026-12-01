@@ -22,14 +22,16 @@ import (
 // Event is something to tell: incident.opened, incident.closed,
 // observer.silent or observer.back. Observer is whose evidence it is.
 type Event struct {
-	Severity string                `json:"severity,omitempty"`
-	Kind     string                `json:"event"`
-	At       time.Time             `json:"at"`
-	Observer string                `json:"-"`
-	Title    string                `json:"title"`
-	Text     string                `json:"text"`
-	Incident *model.IncidentRecord `json:"incident,omitempty"`
-	State    *model.ObserverState  `json:"observer,omitempty"`
+	Severity    string                `json:"severity,omitempty"`
+	Kind        string                `json:"event"`
+	TargetGroup string                `json:"target_group,omitempty"`
+	Observers   []string              `json:"observers,omitempty"`
+	At          time.Time             `json:"at"`
+	Observer    string                `json:"-"`
+	Title       string                `json:"title"`
+	Text        string                `json:"text"`
+	Incident    *model.IncidentRecord `json:"incident,omitempty"`
+	State       *model.ObserverState  `json:"observer,omitempty"`
 }
 
 func (e Event) severity() string {
