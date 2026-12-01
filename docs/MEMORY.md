@@ -6,7 +6,7 @@ collector state or recovering a worker outbox:
 | Flag | Meaning | Default |
 | --- | --- | --- |
 | `--memory-limit 128MiB` | Go runtime **soft** target, including heap and runtime bookkeeping; not an RSS ceiling | collector 128 MiB; worker 64 MiB |
-| `--memory-max 256MiB` | Kernel cgroup v2 cap, covering the service, its subprocesses and charged filesystem cache, with swap disabled | disabled unless requested; enabled in generated Linux services |
+| `--memory-max 256MiB` | Kernel limit for the service and its processes, using Linux cgroup v2 or a Windows Job Object | disabled unless requested; enabled in generated Linux services |
 
 Values are integer bytes or have a `KiB`, `MiB` or `GiB` suffix. `--memory-limit 0`
 preserves `GOMEMLIMIT`; an explicitly configured `GOMEMLIMIT` also replaces the
@@ -62,8 +62,17 @@ A running process is not moved into a new cgroup: existing memory charges do not
 follow such a move, so that would leave an apparently limited process's earlier
 allocations outside its advertised cap.
 
-macOS and Windows support the Go target. `--memory-max` currently fails explicitly
-on these platforms; it does not provide a kernel hard limit there.
+## Windows
+
+`--memory-max` sets a Job Object limit for committed virtual memory shared
+by the process and its child processes. Configure it before the worker or
+collector starts allocating application state. The setting remains in
+force until the process exits. Startup fails if the existing parent job
+prevents nesting or the limit cannot be applied. Windows may page that
+memory. Linux's cgroup cap also covers charged filesystem cache and disables
+swap. [Microsoft Job Object limits](https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-jobobject_extended_limit_information)
+
+On macOS and the BSD builds, use the Go soft target `--memory-limit`.
 
 ## Retention and recovery
 

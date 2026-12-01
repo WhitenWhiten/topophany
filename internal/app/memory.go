@@ -27,7 +27,7 @@ func addMemoryFlags(f *flag.FlagSet) memoryFlags {
 	}
 	return memoryFlags{
 		f.String("memory-limit", target, "Go runtime SOFT memory target (bytes or e.g. 128MiB); 0 preserves GOMEMLIMIT"),
-		f.String("memory-max", "0", "kernel HARD cap incl. child processes, no swap (Linux cgroup v2 only); unsupported/unavailable fails startup"),
+		f.String("memory-max", "0", "kernel HARD cap incl. child processes (Linux cgroup v2 or Windows Job Object); unavailable fails startup"),
 		f,
 	}
 }
