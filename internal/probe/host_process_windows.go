@@ -67,7 +67,8 @@ func windowsProcesses(ctx context.Context, s *hostRuntime) error {
 		if errors.Is(err, syscall.Errno(87)) || errors.Is(err, syscall.Errno(1168)) {
 			continue
 		} // exited since the snapshot
-		if err != nil {
+		denied := errors.Is(err, syscall.ERROR_ACCESS_DENIED)
+		if err != nil && !denied {
 			return hostReadError("process")
 		}
 		for _, requested := range matches {
@@ -77,6 +78,7 @@ func windowsProcesses(ctx context.Context, s *hostRuntime) error {
 			}
 			match.count++
 			match.rss += rss
+			match.rssUnavailable = match.rssUnavailable || denied
 			s.matches[requested] = match
 		}
 	}

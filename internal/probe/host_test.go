@@ -155,7 +155,7 @@ func TestDarwinCounterFixtures(t *testing.T) {
 		}
 		return 1024, nil
 	}
-	if err := parseDarwinProcessTable(raw, &s, rss); err != nil || s.Processes != 3 || s.Zombies != 1 || s.matches["topo"] != (processUsage{1, 1024}) || calls != 1 {
+	if err := parseDarwinProcessTable(raw, &s, rss); err != nil || s.Processes != 3 || s.Zombies != 1 || s.matches["topo"] != (processUsage{count: 1, rss: 1024}) || calls != 1 {
 		t.Fatal(s, err, calls)
 	}
 	for _, data := range [][]byte{nil, raw[:len(raw)-1], make([]byte, (8<<20)+1)} {
@@ -165,6 +165,10 @@ func TestDarwinCounterFixtures(t *testing.T) {
 	}
 	if err := parseDarwinProcessTable(raw, &s, func(int32) (uint64, error) { return 0, hostReadError("processes") }); err == nil {
 		t.Fatal("RSS failure ignored")
+	}
+	s = newHostRuntime([]string{"topo"})
+	if err := parseDarwinProcessTable(raw, &s, func(int32) (uint64, error) { return 0, errProcessRSSUnavailable }); err != nil || s.matches["topo"] != (processUsage{count: 1, rssUnavailable: true}) {
+		t.Fatalf("process listed with inaccessible RSS: %+v, %v", s.matches, err)
 	}
 }
 

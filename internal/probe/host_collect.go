@@ -2,6 +2,7 @@ package probe
 
 import (
 	"context"
+	"errors"
 	"math"
 	"strings"
 	"time"
@@ -31,9 +32,12 @@ func NewRunner(c model.Config, observer string) Runner {
 	return Runner{CloudflareQuota: cloudflare.NewQuota(localCF, totalCF), MihomoCache: &mihomo.SnapshotCache{}, HostSample: newHostCollector(names).sample}
 }
 
+var errProcessRSSUnavailable = errors.New("process RSS unavailable")
+
 type processUsage struct {
-	count int
-	rss   uint64
+	count          int
+	rss            uint64
+	rssUnavailable bool
 }
 
 type hostRuntime struct {
@@ -128,7 +132,7 @@ func (c *hostCollector) sample(ctx context.Context, h model.HostOptions) (HostSa
 		if !ok {
 			return HostSample{}, local("host", "host_process_not_configured")
 		}
-		s.Matching, s.MatchingRSS = match.count, match.rss
+		s.Matching, s.MatchingRSS, s.MatchingRSSUnavailable = match.count, match.rss, match.rssUnavailable
 	}
 	s.Disk, err = c.disk(ctx, h.DiskPath)
 	return s, err

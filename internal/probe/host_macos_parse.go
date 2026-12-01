@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"time"
 )
 
@@ -67,7 +68,11 @@ func parseDarwinProcessTable(raw []byte, s *hostRuntime, rss func(int32) (uint64
 		if _, selected := s.matches[command]; selected && !zombie {
 			var err error
 			resident, err = rss(pid)
-			if err != nil {
+			if errors.Is(err, errProcessRSSUnavailable) {
+				match := s.matches[command]
+				match.rssUnavailable = true
+				s.matches[command] = match
+			} else if err != nil {
 				return err
 			}
 		}

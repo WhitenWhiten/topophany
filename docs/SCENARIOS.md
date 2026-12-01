@@ -4,6 +4,7 @@
 | --- | --- |
 | Fresh, confirmed external resource assertions open a reported policy incident. Stale reports and upstream status do not open measured incidents. | `TestExternalResourcePolicyUsesIndependentStats` |
 | A body read interrupted by transport and a report outside the clock window are retried without admitting invalid evidence. | `TestSourceBodyReadFailureIsTransportError`, `TestFutureReportCanBeRetried` |
+| A process listed by the host still contributes to the visible process count when its RSS is unavailable. The host's other counters remain usable. | `TestDarwinCounterFixtures` |
 
 ## Opt-in management regressions (1.7.0)
 

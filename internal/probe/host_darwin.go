@@ -94,7 +94,9 @@ func sampleHostRuntime(ctx context.Context, names []string) (hostRuntime, error)
 		var task [12]uint64 // proc_taskinfo: resident_size is the second uint64
 		n, _, _ := darwinCall6(hostProcInfoPC(), uintptr(pid), 4, 0, uintptr(unsafe.Pointer(&task)), 96, 0)
 		if n != 96 {
-			return 0, hostReadError("processes")
+			// The process table already established the name. libproc can
+			// withhold details or the process can exit during this second read.
+			return 0, errProcessRSSUnavailable
 		}
 		return task[1], nil
 	})

@@ -26,6 +26,7 @@ type HostSample struct {
 	Disk                         HostDisk
 	Processes, Zombies, Matching int
 	MatchingRSS                  uint64
+	MatchingRSSUnavailable       bool
 	model.ResourceMetrics
 }
 
@@ -111,7 +112,11 @@ func ApplyHostSample(o *model.Observation, h model.HostOptions, s HostSample) er
 	if h.ProcessName != "" {
 		o.Facts["process_name"] = h.ProcessName
 		o.Facts["process_matching_count"] = strconv.Itoa(s.Matching)
-		put("process_matching_rss_bytes", s.MatchingRSS)
+		if s.MatchingRSSUnavailable {
+			o.Facts["process_matching_rss_basis"] = "unavailable"
+		} else {
+			put("process_matching_rss_bytes", s.MatchingRSS)
+		}
 	}
 	s.ResourceMetrics.SetFacts(o.Facts)
 	violations := []string{}
