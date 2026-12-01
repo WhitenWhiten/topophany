@@ -3,12 +3,15 @@ package outbox
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -17,6 +20,18 @@ import (
 	"github.com/WhitenWhiten/topophany/internal/model"
 	"github.com/WhitenWhiten/topophany/internal/testkit"
 )
+
+// Keep failures deterministic through the real HTTP client. A released loopback
+// port can belong to a different test by the time identity discovery runs.
+func refuseAliasDials(d *Delivery, reachable string) {
+	dialer := &net.Dialer{}
+	d.destinations[0].credentials.http.Transport = &http.Transport{DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+		if address != reachable {
+			return nil, &net.OpError{Op: "dial", Net: network, Err: syscall.ECONNREFUSED}
+		}
+		return dialer.DialContext(ctx, network, address)
+	}}
+}
 
 func TestAliasFailoverRetainsFailedAddressDiagnostics(t *testing.T) {
 	for _, tc := range []struct {
@@ -54,14 +69,14 @@ func TestAliasFailoverRetainsFailedAddressDiagnostics(t *testing.T) {
 				w.WriteHeader(503)
 			}))
 			defer primary.Close()
-			if tc.name == "identity_unavailable" {
-				primary.Close()
-			}
 			d, err := NewDelivery(client.Profile{Project: c.Project, Servers: []client.Endpoint{{URL: primary.URL, AlternateURLs: []string{good.URL}, CollectorID: st.CollectorID(), Token: workerToken}}}, config.Revision(c))
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer d.Close()
+			if tc.name == "identity_unavailable" {
+				refuseAliasDials(d, target.Host)
+			}
 			now := time.Now().UTC()
 			d.Now = func() time.Time { return now }
 			q := queue(t)
@@ -108,14 +123,8 @@ func TestAliasFailoverRetainsFailedAddressDiagnostics(t *testing.T) {
 
 func TestFailedAliasesKeepBoundedAttemptCounts(t *testing.T) {
 	addresses := make([]string, 8)
-	servers := make([]*httptest.Server, len(addresses))
 	for i := range addresses {
-		srv := httptest.NewServer(http.NotFoundHandler())
-		addresses[i] = srv.URL
-		servers[i] = srv
-	}
-	for _, srv := range servers {
-		srv.Close()
+		addresses[i] = fmt.Sprintf("http://127.0.0.1:%d", 10001+i)
 	}
 	c := testkit.Config()
 	d, err := NewDelivery(client.Profile{Project: c.Project, Servers: []client.Endpoint{{URL: addresses[0], AlternateURLs: addresses[1:], CollectorID: strings.Repeat("a", 64), Token: workerToken}}}, config.Revision(c))
@@ -123,6 +132,7 @@ func TestFailedAliasesKeepBoundedAttemptCounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer d.Close()
+	refuseAliasDials(d, "")
 	q := queue(t)
 	if err = q.Add(makeBatch(1), d.Recipients()); err != nil {
 		t.Fatal(err)
