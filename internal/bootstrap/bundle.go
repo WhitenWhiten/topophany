@@ -16,6 +16,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -216,21 +217,33 @@ func Generate(dir string, o Options) (Manifest, error) {
 		if profile.Project != m.Project {
 			return m, errors.New("credential project mismatch")
 		}
-		roots := x509.NewCertPool()
-		if !roots.AppendCertsFromPEM(o.CA) {
-			return m, errors.New("valid trusted CA PEM required")
+		caName := ""
+		if len(o.CA) != 0 {
+			roots := x509.NewCertPool()
+			if !roots.AppendCertsFromPEM(o.CA) {
+				return m, errors.New("invalid trusted CA PEM")
+			}
+			caName = "ca.pem"
+			if o.Role == "client" {
+				caName = "ca-" + secure.Hash(string(o.CA)) + ".pem"
+			}
+			if e = add(caName, o.CA, 0644, false); e != nil {
+				return m, e
+			}
 		}
+		profile.Servers = slices.Clone(profile.Servers)
 		for i := range profile.Servers {
 			ep := &profile.Servers[i]
 			if !strings.HasPrefix(ep.URL, "https://") || ep.AllowInsecure {
 				return m, errors.New("installation bundles require HTTPS")
 			}
-			ep.CAFile = targetPath(o.InstallDir, "ca.pem")
+			if caName != "" {
+				ep.CAFile = targetPath(o.InstallDir, caName)
+			} else if ep.CAFile != "" {
+				return m, errors.New("bundle must include the saved endpoint's private CA")
+			}
 		}
 		if e = profile.Validate(); e != nil {
-			return m, e
-		}
-		if e = add("ca.pem", o.CA, 0644, false); e != nil {
 			return m, e
 		}
 	}
@@ -273,6 +286,14 @@ func Generate(dir string, o Options) (Manifest, error) {
 	}
 	success = true
 	return m, nil
+}
+
+func clientCAFile(name string) bool {
+	const prefix, suffix = "ca-", ".pem"
+	if len(name) != len(prefix)+64+len(suffix) || !strings.HasPrefix(name, prefix) || !strings.HasSuffix(name, suffix) {
+		return false
+	}
+	return strings.Trim(name[len(prefix):len(name)-len(suffix)], "0123456789abcdef") == ""
 }
 
 func validateObserver(role, id string, c model.Config) error {

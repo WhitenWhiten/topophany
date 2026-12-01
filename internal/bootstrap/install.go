@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/WhitenWhiten/topophany/internal/client"
 	"github.com/WhitenWhiten/topophany/internal/config"
 	"github.com/WhitenWhiten/topophany/internal/secure"
 	"os"
@@ -96,13 +97,14 @@ func checkBundle(dir string, v *verified) (Manifest, error) {
 	if m.Role != "client" && (!cleanTarget(m.DataDir, m.Platform) || m.Platform != "windows" && (!config.ID(m.User) || m.User == "root")) {
 		return m, errors.New("invalid data directory or service user")
 	}
-	if len(m.Files) < 3 || len(m.Files) > 8 {
+	if len(m.Files) < 2 || len(m.Files) > 8 {
 		return m, errors.New("invalid installation file count")
 	}
 	allowed := map[string]bool{"bin/topo": runtime.GOOS != "windows", "bin/topo.exe": runtime.GOOS == "windows", "ca.pem": true, "credentials.json": true, "worker-credentials.json": m.Role == "worker", "auth.json": m.Role == "server", "server.pem": m.Role == "server", "server-key.pem": m.Role == "server", "topology.json": m.Role != "client"}
 	seen := map[string]bool{}
 	for _, f := range m.Files {
-		if !allowed[f.Name] || seen[f.Name] || f.Source != "payload/"+f.Name || f.Mode != 0600 && f.Mode != 0644 && f.Mode != 0755 {
+		allowedCA := m.Role == "client" && clientCAFile(f.Name) && f.Name == "ca-"+f.SHA256+".pem"
+		if !allowed[f.Name] && !allowedCA || seen[f.Name] || f.Source != "payload/"+f.Name || f.Mode != 0600 && f.Mode != 0644 && f.Mode != 0755 {
 			return m, errors.New("unexpected manifest payload")
 		}
 		private := f.Name == "credentials.json" || f.Name == "worker-credentials.json" || f.Name == "auth.json" || f.Name == "server-key.pem" || f.Name == "topology.json"
@@ -116,7 +118,7 @@ func checkBundle(dir string, v *verified) (Manifest, error) {
 		}
 		v.files[f.Name] = b
 	}
-	required := []string{"ca.pem"}
+	var required []string
 	binaryName := "bin/topo"
 	if runtime.GOOS == "windows" {
 		binaryName += ".exe"
@@ -128,7 +130,7 @@ func checkBundle(dir string, v *verified) (Manifest, error) {
 		required = append(required, "credentials.json")
 	}
 	if m.Role == "server" {
-		required = append(required, "auth.json", "server.pem", "server-key.pem", "topology.json")
+		required = append(required, "ca.pem", "auth.json", "server.pem", "server-key.pem", "topology.json")
 	}
 	for _, name := range required {
 		if !seen[name] {
@@ -252,6 +254,17 @@ func Install(ctx context.Context, dir string, dry bool, expected string) (Manife
 		return m, "", err
 	}
 	defer unlockInstall()
+	if m.Role == "client" {
+		credentialsPath := filepath.Join(m.InstallDir, "credentials.json")
+		unlockCredentials, e := client.LockCredentials(credentialsPath)
+		if e != nil {
+			return m, "", e
+		}
+		defer unlockCredentials()
+		if err := mergeClientInstall(m, &bundle, credentialsPath); err != nil {
+			return m, "", err
+		}
+	}
 	backups := filepath.Join(m.InstallDir, ".backups")
 	if e = secure.MkdirAll(backups, 0700); e != nil {
 		return m, "", e
@@ -443,6 +456,13 @@ func rollback(ctx context.Context, dir string, alreadyLocked bool) error {
 			return e
 		}
 		defer unlock()
+		if r.Manifest.Role == "client" {
+			unlockCredentials, e := client.LockCredentials(filepath.Join(r.Manifest.InstallDir, "credentials.json"))
+			if e != nil {
+				return e
+			}
+			defer unlockCredentials()
+		}
 	}
 	if r.Manifest.Platform != runtime.GOOS {
 		return errors.New("rollback platform mismatch")

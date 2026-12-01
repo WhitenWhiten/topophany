@@ -14,7 +14,7 @@ import (
 
 // Verify proves TLS trust and role/project binding without writing observations.
 func Verify(ctx context.Context, dir string) error {
-	m, e := loadManifest(dir)
+	m, bundle, e := loadBundle(dir)
 	if e != nil {
 		return e
 	}
@@ -32,7 +32,13 @@ func Verify(ctx context.Context, dir string) error {
 		return e
 	}
 	for _, ep := range c.Profiles[c.Active].Servers {
-		ep.CAFile = filepath.Join(dir, "payload/ca.pem")
+		if ep.CAFile != "" {
+			name := filepath.Base(ep.CAFile)
+			if _, found := bundle.files[name]; !found || name != "ca.pem" && !clientCAFile(name) {
+				return errors.New("collector CA is missing from the verified bundle")
+			}
+			ep.CAFile = filepath.Join(dir, "payload", name)
+		}
 		h, e := client.HTTP(ep)
 		if e != nil {
 			return e

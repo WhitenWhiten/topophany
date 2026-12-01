@@ -26,6 +26,7 @@
 | Host inode, swap and load assertions can be violated independently. An unavailable reading never passes its assertion. | `TestHostInodeSwapAndLoadThresholds` |
 | Local CLI checks can be saved, executed from a terminal source, and removed without a collector or changes to other checks. | `TestLocalCLIUsesSavedChecksWithoutACollector` |
 | Notification credentials may be resolved from the service environment. Direct notification dials filter nonpublic addresses and private CAs are supported. | `TestWebhookPrivateCAAndReferencedCredentials`, `TestWebhookDialFiltersNonpublicAddresses` |
+| A client bundle can use the system CA store and preserves existing enrollment profiles when installed over a prior enrollment. | `TestClientBundleUsesSystemTrustAndPreservesSavedProfiles` |
 
 ## Opt-in management regressions (1.7.0)
 

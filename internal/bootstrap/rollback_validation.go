@@ -31,7 +31,7 @@ func validateRollback(r installation) error {
 	names := map[string]bool{"bin/topo": m.Platform != "windows", "bin/topo.exe": m.Platform == "windows", "ca.pem": true, "credentials.json": true, "worker-credentials.json": m.Role == "worker", "auth.json": m.Role == "server", "server-key.pem": m.Role == "server", "server.pem": m.Role == "server", "topology.json": m.Role != "client"}
 	targets := map[string]bool{}
 	for _, f := range m.Files {
-		if !names[f.Name] {
+		if !names[f.Name] && !(m.Role == "client" && clientCAFile(f.Name) && f.Name == "ca-"+f.SHA256+".pem") {
 			return errors.New("unexpected rollback payload")
 		}
 		targets[targetPath(m.InstallDir, f.Name)] = true

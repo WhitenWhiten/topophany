@@ -29,7 +29,7 @@ func (a *App) setup(args []string) error {
 	project := f.String("project", "", "project ID (client)")
 	observer := f.String("observer", "", "worker or optional server observer ID")
 	creds := f.String("credentials", "", "existing enrollment credentials instead of --token-stdin")
-	ca := f.String("ca-file", "", "trusted CA PEM (worker/client)")
+	ca := f.String("ca-file", "", "optional private CA PEM (worker/client; otherwise system trust or saved CA)")
 	target := f.String("install-dir", "", "absolute runtime directory; client defaults to OS config/topophany")
 	data := f.String("data-dir", "", "absolute collector/outbox directory")
 	identity := f.String("user", "", "unprivileged service user (Unix)")
@@ -89,7 +89,7 @@ func (a *App) setup(args []string) error {
 			}
 		}
 		if *role != "server" {
-			if e := prompt("Trusted CA PEM path", ca); e != nil {
+			if e := prompt("Trusted CA PEM path (blank for system trust or saved CA)", ca); e != nil {
 				return e
 			}
 		}
@@ -154,14 +154,7 @@ func (a *App) setup(args []string) error {
 		o.TLSHosts = strings.Split(*hosts, ",")
 	}
 	if *role != "server" {
-		if *ca == "" {
-			return errors.New("--ca-file is required")
-		}
 		var e error
-		o.CA, e = secure.ReadBounded(*ca, 1<<20)
-		if e != nil {
-			return e
-		}
 		if *creds != "" {
 			if *tokenStdin {
 				return errors.New("choose credentials or token-stdin")
@@ -171,6 +164,18 @@ func (a *App) setup(args []string) error {
 				return e
 			}
 			o.Profile = saved.Profiles[saved.Active]
+			if *ca == "" {
+				shared := o.Profile.Servers[0].CAFile
+				for _, ep := range o.Profile.Servers {
+					if ep.CAFile != shared {
+						return errors.New("saved endpoints use different CA policies; supply a shared --ca-file for this bundle")
+					}
+				}
+				if shared != "" && !filepath.IsAbs(shared) {
+					shared = filepath.Join(filepath.Dir(*creds), shared)
+				}
+				*ca = shared
+			}
 			if *role == "client" && c.Project == "" {
 				c.Project = o.Profile.Project
 				o.Config.Project = c.Project
@@ -191,6 +196,12 @@ func (a *App) setup(args []string) error {
 				return e
 			}
 			o.Profile = client.Profile{Project: c.Project, Servers: []client.Endpoint{{URL: *server, Token: token}}}
+		}
+		if *ca != "" {
+			o.CA, e = secure.ReadBounded(*ca, 1<<20)
+			if e != nil {
+				return e
+			}
 		}
 	}
 	m, e := bootstrap.Generate(*dir, o)

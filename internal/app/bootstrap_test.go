@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/WhitenWhiten/topophany/internal/bootstrap"
+	"github.com/WhitenWhiten/topophany/internal/client"
 	"github.com/WhitenWhiten/topophany/internal/testkit"
 )
 
@@ -163,5 +164,33 @@ func TestDeploymentCLIWorkerEnrollmentReview(t *testing.T) {
 	}
 	if err != nil || json.Unmarshal([]byte(out), &result) != nil || result.Manifest.Role != "worker" || result.Manifest.Observer != "cloud" || result.Receipt == "" {
 		t.Fatal("worker enrollment review failed", err, out)
+	}
+}
+
+func TestClientBundleUsesSystemTrustAndPreservesSavedProfiles(t *testing.T) {
+	base := t.TempDir()
+	bundle, target := filepath.Join(base, "new-bundle"), filepath.Join(base, "runtime")
+	token := strings.Repeat("a", 64)
+	if _, _, err := invoke(token, "init", "--role", "client", "--project", "new-project", "--dir", bundle, "--server", "https://example.invalid:443", "--token-stdin", "--install-dir", target); err != nil {
+		t.Fatal(err)
+	}
+	_, receipt, err := bootstrap.Review(bundle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Mkdir(target, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(target, "credentials.json")
+	old := client.Profile{Project: "old-project", Servers: []client.Endpoint{{URL: "https://existing.invalid", Token: token}}}
+	if err = client.Save(path, client.Credentials{Schema: 1, Active: "primary", Profiles: map[string]client.Profile{"primary": old}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = invoke("", "install", "--bundle", bundle, "--bundle-sha256", receipt); err != nil {
+		t.Fatal(err)
+	}
+	got, err := client.Load(path)
+	if err != nil || got.Active != "new-project" || got.Profiles["primary"].Project != old.Project || got.Profiles["new-project"].Servers[0].CAFile != "" {
+		t.Fatal("installation lost saved profiles or changed system trust", err)
 	}
 }
