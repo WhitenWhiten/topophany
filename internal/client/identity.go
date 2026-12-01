@@ -53,6 +53,17 @@ func IdentifyWorker(ctx context.Context, h *http.Client, ep Endpoint, project st
 // creates queues. Servers are independent replicas; alternate_urls are ordered
 // addresses of one instance and inherit the endpoint's credentials and CA.
 func ResolveDeliveryTargets(ctx context.Context, p Profile) (Profile, []string, error) {
+	return resolveDeliveryTargets(ctx, p, false)
+}
+
+// ResolveAvailableDeliveryTargets retains an unreachable endpoint under its
+// configured URL. A worker verifies it when its independent delivery loop can
+// reach it, so one replica's downtime need not stop sampling or fanout.
+func ResolveAvailableDeliveryTargets(ctx context.Context, p Profile) (Profile, []string, error) {
+	return resolveDeliveryTargets(ctx, p, true)
+}
+
+func resolveDeliveryTargets(ctx context.Context, p Profile, allowUnavailable bool) (Profile, []string, error) {
 	if err := p.Validate(); err != nil {
 		return p, nil, err
 	}
@@ -63,6 +74,7 @@ func ResolveDeliveryTargets(ctx context.Context, p Profile) (Profile, []string, 
 		var identity WorkerIdentity
 		addresses := append([]string{ep.URL}, ep.AlternateURLs...)
 		var last error
+		var incompatible error
 		for _, address := range addresses {
 			candidate := ep
 			candidate.URL = address
@@ -74,6 +86,9 @@ func ResolveDeliveryTargets(ctx context.Context, p Profile) (Profile, []string, 
 			h.CloseIdleConnections()
 			if err != nil {
 				last = err
+				if !identityUnavailable(err) {
+					incompatible = err
+				}
 				continue
 			}
 			if identity.CollectorID != "" && identity.CollectorID != info.CollectorID {
@@ -88,6 +103,14 @@ func ResolveDeliveryTargets(ctx context.Context, p Profile) (Profile, []string, 
 			identity.CollectorID = ep.CollectorID
 		}
 		if identity.CollectorID == "" {
+			if allowUnavailable && incompatible == nil && identityUnavailable(last) {
+				out.Servers = append(out.Servers, ep)
+				notes = append(notes, "collector identity deferred until delivery; observations remain queued for this endpoint")
+				continue
+			}
+			if incompatible != nil {
+				last = incompatible
+			}
 			return out, notes, errors.New("cannot authenticate delivery target identity; check connectivity/credentials or upgrade collector: " + safeIdentityError(last))
 		}
 		ep.CollectorID = identity.CollectorID
@@ -106,6 +129,16 @@ func ResolveDeliveryTargets(ctx context.Context, p Profile) (Profile, []string, 
 	}
 	return out, notes, out.Validate()
 }
+
+func identityUnavailable(err error) bool {
+	var transport *Failure
+	if errors.As(err, &transport) {
+		return transport.Stage != "identity"
+	}
+	var response *HTTPError
+	return errors.As(err, &response) && (response.Status == http.StatusTooManyRequests || response.Status >= 500)
+}
+
 func safeIdentityError(err error) string {
 	if err == nil {
 		return "no authenticated identity"

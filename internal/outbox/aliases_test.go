@@ -7,11 +7,64 @@ import (
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/WhitenWhiten/topophany/internal/client"
 	"github.com/WhitenWhiten/topophany/internal/config"
 	"github.com/WhitenWhiten/topophany/internal/testkit"
 )
+
+func TestUnavailableCollectorIdentifiedOnDelivery(t *testing.T) {
+	c := testkit.Config()
+	healthy, _ := collector(t, c, nil)
+	var online atomic.Bool
+	var posted atomic.Int32
+	recovered := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			posted.Add(1)
+		}
+		if !online.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		req, _ := http.NewRequestWithContext(r.Context(), r.Method, healthy.URL+r.URL.RequestURI(), r.Body)
+		req.Header = r.Header.Clone()
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		defer resp.Body.Close()
+		w.WriteHeader(resp.StatusCode)
+		_, _ = io.Copy(w, resp.Body)
+	}))
+	defer recovered.Close()
+	p := client.Profile{Project: c.Project, Servers: []client.Endpoint{{URL: recovered.URL, Token: workerToken}, {URL: healthy.URL, Token: workerToken}}}
+	resolved, _, err := client.ResolveAvailableDeliveryTargets(context.Background(), p)
+	if err != nil || len(resolved.Servers) != 2 || resolved.Servers[0].CollectorID != "" || resolved.Servers[1].CollectorID == "" {
+		t.Fatalf("availability resolution = %v", err)
+	}
+	d, err := NewDelivery(resolved, config.Revision(c))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	d.VerifyObserver = "home"
+	now := time.Now()
+	d.Now = func() time.Time { return now }
+	q := queue(t)
+	if err = q.Add(makeBatch(1), d.Recipients()); err != nil {
+		t.Fatal(err)
+	}
+	if r := d.Tick(context.Background(), q, nil); r[0].Accepted != 0 || r[1].Accepted != 1 || posted.Load() != 0 {
+		t.Fatalf("delivery while offline = %+v", r)
+	}
+	online.Store(true)
+	now = now.Add(time.Minute)
+	if r := d.Tick(context.Background(), q, nil); r[0].Error != "" || posted.Load() != 1 || d.destinations[0].collectorID == "" {
+		t.Fatalf("delivery after recovery = %+v", r)
+	}
+}
 
 func TestAuthenticatedAliasesDeliverOnceAndFailOver(t *testing.T) {
 	c := testkit.Config()

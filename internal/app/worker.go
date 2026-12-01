@@ -90,7 +90,8 @@ func (a *App) worker(parent context.Context, args []string) (retErr error) {
 	if !ok || p.Project != c.Project {
 		return errors.New("worker credentials project/profile mismatch")
 	}
-	// Authenticate and collapse aliases before allocating independent recipients.
+	// Collapse reachable aliases. Unreachable collectors get independent queues
+	// and must authenticate before their delivery loop sends any samples.
 	resolved := p
 	var notes []string
 	needsIdentity := len(p.Servers) > 1 || agent != nil
@@ -98,8 +99,8 @@ func (a *App) worker(parent context.Context, args []string) (retErr error) {
 		needsIdentity = needsIdentity || len(ep.AlternateURLs) > 0 || ep.CollectorID != ""
 	}
 	if needsIdentity {
-		identifyCtx, identifyCancel := context.WithTimeout(parent, 15*time.Second)
-		resolved, notes, e = client.ResolveDeliveryTargets(identifyCtx, p)
+		identifyCtx, identifyCancel := context.WithTimeout(parent, 2*time.Second)
+		resolved, notes, e = client.ResolveAvailableDeliveryTargets(identifyCtx, p)
 		identifyCancel()
 		if e != nil {
 			return e
@@ -113,6 +114,9 @@ func (a *App) worker(parent context.Context, args []string) (retErr error) {
 		return e
 	}
 	defer d.Close()
+	if needsIdentity {
+		d.VerifyObserver = *observer
+	}
 	q, e := outbox.OpenWithOptions(*dir, c.Project, outbox.Options{MaxBytes: *budget, MaxRecords: *maxRecords})
 	if e != nil {
 		return e
@@ -120,15 +124,7 @@ func (a *App) worker(parent context.Context, args []string) (retErr error) {
 	defer q.Close()
 	if agent != nil {
 		agent.Pending = q.ManagementDrainStats
-		agent.Collectors = func() []string {
-			ids := []string{}
-			for _, ep := range resolved.Servers {
-				if ep.CollectorID != "" {
-					ids = append(ids, ep.CollectorID)
-				}
-			}
-			return ids
-		}
+		agent.Collectors = d.CollectorIDs
 	}
 	if e = d.ConsolidateAliases(q); e != nil {
 		return e

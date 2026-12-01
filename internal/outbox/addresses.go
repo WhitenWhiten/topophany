@@ -13,6 +13,9 @@ import (
 func (d *Delivery) post(ctx context.Context, dest *destination, b model.Batch) error {
 	dest.attemptID++
 	ep := dest.endpoint
+	d.mu.Lock()
+	ep.CollectorID = dest.collectorID
+	d.mu.Unlock()
 	addresses := append([]string{ep.URL}, ep.AlternateURLs...)
 	var attempt model.TransportEvent
 	var last error
@@ -21,8 +24,12 @@ func (d *Delivery) post(ctx context.Context, dest *destination, b model.Batch) e
 		candidate := ep
 		candidate.URL = addresses[at]
 		start, stamp := time.Now(), d.Now().UTC()
-		if ep.CollectorID != "" {
-			if _, err := client.IdentifyWorker(ctx, dest.http, candidate, d.Project); err != nil {
+		if ep.CollectorID != "" || d.VerifyObserver != "" {
+			info, err := client.IdentifyWorker(ctx, dest.http, candidate, d.Project)
+			if err == nil && d.VerifyObserver != "" && info.Observer != d.VerifyObserver {
+				err = &client.Failure{Stage: "identity", Code: "worker_identity_mismatch"}
+			}
+			if err != nil {
 				stage, server, status, retry := client.FailureDetail(err)
 				event := model.TransportEvent{At: stamp, Stage: stage, Code: client.FailureCode(err), ServerCode: server, HTTPStatus: status, RetryAfterSeconds: int(retry / time.Second), DurationMS: time.Since(start).Milliseconds(), Attempts: 1, AddressAttempts: 1}
 				dest.retainFailure(event)
@@ -30,6 +37,12 @@ func (d *Delivery) post(ctx context.Context, dest *destination, b model.Batch) e
 				dest.attempt = attempt
 				last = err
 				continue
+			}
+			if ep.CollectorID == "" {
+				d.mu.Lock()
+				dest.collectorID = info.CollectorID
+				d.mu.Unlock()
+				ep.CollectorID = info.CollectorID
 			}
 		}
 		event, err := client.PostBatchDetailed(ctx, dest.http, candidate, b)

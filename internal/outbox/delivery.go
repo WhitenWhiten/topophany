@@ -19,6 +19,7 @@ type destination struct {
 	// endpoint and http are immutable after construction. Read them by index
 	// or pointer: copying the whole destination also reads Tick's retry state.
 	endpoint      client.Endpoint
+	collectorID   string // synchronized by Delivery.mu after construction
 	address       int
 	http          *http.Client
 	next          time.Time
@@ -54,6 +55,7 @@ type Delivery struct {
 	destinations      []destination
 	Now               func() time.Time
 	Project           string
+	VerifyObserver    string // nonempty for workers that require enrollment before POST
 	mu                sync.Mutex
 	reports           map[string]model.DeliveryStatus
 	heartbeatInterval time.Duration
@@ -79,9 +81,21 @@ func NewDelivery(p client.Profile, revision string) (*Delivery, error) {
 			d.Close()
 			return nil, e
 		}
-		d.destinations = append(d.destinations, destination{endpoint: ep, http: h})
+		d.destinations = append(d.destinations, destination{endpoint: ep, collectorID: ep.CollectorID, http: h})
 	}
 	return d, nil
+}
+
+func (d *Delivery) CollectorIDs() []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	ids := []string{}
+	for i := range d.destinations {
+		if id := d.destinations[i].collectorID; id != "" {
+			ids = append(ids, id)
+		}
+	}
+	return ids
 }
 func (d *Delivery) Recipients() []string {
 	r := []string{}
