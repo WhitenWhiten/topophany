@@ -3,18 +3,14 @@
 package config
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/netip"
-	"os"
 	"regexp"
-	"runtime"
 	"slices"
 	"strings"
 	"unicode"
@@ -37,57 +33,6 @@ func (e *FieldError) Unwrap() error { return e.Cause }
 func underField(field string, err error) error { return &FieldError{Field: field, Cause: err} }
 
 func ID(s string) bool { return identifier.MatchString(s) }
-func Decode(r io.Reader) (model.Config, error) {
-	var c model.Config
-	b, err := io.ReadAll(io.LimitReader(r, 4<<20+1))
-	if err != nil {
-		return c, err
-	}
-	if len(b) > 4<<20 {
-		return c, errors.New("topology exceeds 4 MiB")
-	}
-	if err := stripJSONComments(b); err != nil {
-		return c, err
-	}
-	if err := secure.JSONBudget(b); err != nil {
-		return c, err
-	}
-	d := json.NewDecoder(bytes.NewReader(b))
-	d.DisallowUnknownFields()
-	if err = d.Decode(&c); err != nil {
-		return c, fmt.Errorf("invalid topology JSON: %w", err)
-	}
-	var extra any
-	if err = d.Decode(&extra); err != io.EOF {
-		return c, errors.New("topology must contain one JSON object")
-	}
-	Defaults(&c)
-	return c, Validate(c)
-}
-func Load(path string) (model.Config, error) {
-	st, e := os.Lstat(path)
-	if e != nil {
-		return model.Config{}, e
-	}
-	f, e := os.Open(path)
-	if e != nil {
-		return model.Config{}, e
-	}
-	defer f.Close()
-	c, e := Decode(f)
-	if e != nil {
-		return c, e
-	}
-	if HasLiteralSecret(c) {
-		if !st.Mode().IsRegular() {
-			return model.Config{}, errors.New("topology with secrets must be a regular non-symlink file")
-		}
-		if runtime.GOOS != "windows" && st.Mode().Perm()&0077 != 0 {
-			return model.Config{}, errors.New("topology with secrets must be 0600 or stricter")
-		}
-	}
-	return c, nil
-}
 func Defaults(c *model.Config) {
 	defaultSources(c)
 	for i := range c.Checks {

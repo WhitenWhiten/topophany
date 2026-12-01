@@ -47,7 +47,7 @@ func (a *App) importTopology(args []string) error {
 	var version config.FileVersion
 	mode := os.FileMode(0600)
 	if *into != "" {
-		_, sourceVersion, err := config.ReadFileVersion(*into)
+		original, sourceVersion, err := config.ReadFileVersion(*into)
 		if err != nil {
 			return err
 		}
@@ -59,6 +59,9 @@ func (a *App) importTopology(args []string) error {
 			return err
 		}
 		if *output == "" || filepath.Clean(*output) == filepath.Clean(*into) {
+			if err := config.RequireStandaloneTopology(original); err != nil {
+				return err
+			}
 			*output, version = *into, sourceVersion
 			if info, err := os.Stat(*into); err == nil {
 				mode = config.WriteMode(result.Config, info.Mode())

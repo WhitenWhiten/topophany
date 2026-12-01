@@ -52,6 +52,7 @@
 | A live collector backup publishes the captured checkpoint and identity as a standalone copy while the live writer continues taking samples. | `TestLiveCollectorBackupPreservesCapturedState` |
 | Topology, credentials, profile and language support environment defaults. Explicit flags keep precedence. | `TestConfigAndCredentialsEnvironmentDefaults` |
 | JSON comments preserve offsets. Structured validation identifies semantic fields without printing their private values. | `TestJSONCommentsAndSemanticFieldDiagnostics` |
+| Local topology fragments resolve references across files under a confined directory and reject duplicates. Transferred configurations remain self-contained. | `TestLocalTopologyIncludesMergeReviewedFragments` |
 | Profile lifecycle commands preserve credentials privately. Shell completion generates offline suggestions for nested commands. | `TestProfileLifecycleDoesNotPrintCredentials`, `TestShellCompletionUsesOfflineCommandSuggestions` |
 | An unsuccessful update restores the prior healthy binary and leaves the version floor at the last healthy release. The signed catalog lifetime stays bounded by trusted local policy. | `TestHelperFailedHealthRestoresBinaryWithoutRestoringData`, `TestCatalogLifetimeCanBeBoundedByLocalPublisherRoot` |
 | SSH defaults and Compose published ports produce paused candidates. Reapplying an identical inventory keeps the existing topology intact. | `TestImportCandidates`, `TestInventoryMergeIsPausedAndIdempotent` |

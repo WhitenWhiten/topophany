@@ -38,6 +38,9 @@ func NewEditor(path string, c model.Config) (*Editor, error) {
 		return nil, err
 	}
 	if base.Exists {
+		if err := config.RequireStandaloneTopology(data); err != nil {
+			return nil, err
+		}
 		disk, err := config.Decode(bytes.NewReader(data))
 		if err != nil {
 			return nil, err

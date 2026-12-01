@@ -23,7 +23,7 @@ func (a *App) address(args []string) error {
 	if *set != "" && *remove != "" {
 		return errors.New("choose set or delete")
 	}
-	_, base, e := config.ReadFileVersion(*path)
+	raw, base, e := config.ReadFileVersion(*path)
 	if e != nil {
 		return e
 	}
@@ -59,6 +59,9 @@ func (a *App) address(args []string) error {
 	}
 	sort.Strings(changed)
 	if (*set != "" || *remove != "") && !*dry {
+		if e := config.RequireStandaloneTopology(raw); e != nil {
+			return e
+		}
 		info, e := os.Stat(*path)
 		if e != nil {
 			return e

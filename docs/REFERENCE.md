@@ -503,6 +503,20 @@ References resolve in endpoint addresses; check and source `target`, `bind_ip`, 
 
 Local config, the editor and deployment bundles preserve references. Public topology and server cards show resolved addresses; aliases themselves are omitted from public topology. Replacing a literal with an equivalent reference, renaming a definition or changing an unused definition preserves measurement history. Changing an address starts new series only for dependent checks. Keep stable names and purposes in labels/notes and let the address rows show current endpoints, avoiding a second copy of IPs in prose.
 
+### Include topology fragments
+
+Use `"includes": ["network.json", "conf.d"]` in a local topology to load
+additional JSON or JSONC files. Directory entries ending in `.json` or
+`.jsonc` load in filename order. Nested paths resolve relative to their
+declaring file and stay within the root topology's directory. The
+root and fragments share a 4 MiB budget and allow up to 32 files.
+
+Keep `schema` and `project` in the root. Individual files can refer to
+entities and named addresses in other files. Duplicate declarations fail
+validation. Bundles carry the assembled topology. Edit modular definitions
+in their constituent files. To merge an import into a modular topology and
+write the assembled result, supply a new `--output` path.
+
 
 ### Native Windows host resources
 

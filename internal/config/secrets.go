@@ -12,6 +12,11 @@ import (
 // name of an environment variable that holds one. A topology without one may
 // stay group-readable; a topology with one may not.
 func HasLiteralSecret(c model.Config) bool {
+	for _, source := range c.Sources {
+		if urlCarriesSecret(source.Target) {
+			return true
+		}
+	}
 	for _, e := range c.Endpoints {
 		if urlCarriesSecret(e.Address) {
 			return true
