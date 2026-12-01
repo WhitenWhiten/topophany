@@ -74,10 +74,11 @@ type hook struct {
 // queue is what waits for a webhook, oldest first, and what came of the
 // alerts it was sent.
 type queue struct {
-	Waiting   []queued        `json:"waiting"`
-	Inhibited map[string]bool `json:"inhibited,omitempty"`
-	Sent      int             `json:"sent"`
-	Dropped   int             `json:"dropped"`
+	Waiting   []queued                  `json:"waiting"`
+	Inhibited map[string]bool           `json:"inhibited,omitempty"`
+	Notices   map[string]incidentNotice `json:"incident_notices,omitempty"`
+	Sent      int                       `json:"sent"`
+	Dropped   int                       `json:"dropped"`
 }
 
 type queued struct {
@@ -122,12 +123,17 @@ func (n *Notifier) Load() error {
 		return fmt.Errorf("alert queue %s is invalid; move it aside to start a new one", n.Path)
 	}
 	for id, q := range s.Webhooks {
-		if q == nil || len(q.Waiting) > queueSize || len(q.Inhibited) > maxInhibited {
+		if q == nil || len(q.Waiting) > queueSize || len(q.Inhibited) > maxInhibited || len(q.Notices) > maxIncidentNotices {
 			return fmt.Errorf("alert queue %s is invalid; move it aside to start a new one", n.Path)
 		}
 		for key := range q.Inhibited {
 			if len(key) != 64 || strings.Trim(key, "0123456789abcdef") != "" || !q.Inhibited[key] {
 				return fmt.Errorf("alert queue %s has an invalid inhibition record", n.Path)
+			}
+		}
+		for key, notice := range q.Notices {
+			if len(key) != 64 || strings.Trim(key, "0123456789abcdef") != "" || notice.At.IsZero() || notice.Deferred && !notice.Closed {
+				return fmt.Errorf("alert queue %s has an invalid incident notice", n.Path)
 			}
 		}
 		// Older queues predate admission bounds. Normalize them before they
@@ -204,11 +210,15 @@ func (n *Notifier) Configure(a Config) {
 		if !w.InhibitDependencies {
 			n.queues[w.ID].Inhibited = nil
 		}
+		if w.RepeatSeconds == 0 && w.FlapSeconds == 0 {
+			n.queues[w.ID].Notices = nil
+		}
 		if n.hooks[w.ID] == nil {
 			ctx, cancel := context.WithCancel(context.Background())
 			h := &hook{Webhook: w, wake: make(chan struct{}, 1), cancel: cancel, done: make(chan struct{})}
-			if w.InhibitDependencies && w.Failover != nil && w.Failover.StandbyInstance == n.Instance {
+			if w.Failover != nil && w.Failover.StandbyInstance == n.Instance {
 				h.shadow.Inhibited = maps.Clone(n.queues[w.ID].Inhibited)
+				h.shadow.Notices = maps.Clone(n.queues[w.ID].Notices)
 			}
 			n.hooks[w.ID] = h
 			go n.deliver(ctx, h)
@@ -303,11 +313,18 @@ func (n *Notifier) Observe(snap model.Snapshot, changes []ledger.Change, settled
 			selected, changed = h.inhibitedEvents(v, selected, q, dependencies)
 			queuedAny = queuedAny || sender && changed
 		}
-		if h.GroupByTarget && len(selected) > 0 {
+		if h.GroupByTarget && (len(selected) > 0 || h.RepeatSeconds > 0 || h.FlapSeconds > 0) {
 			if targets == nil {
 				targets = declaredTargets(snap.Topology)
 			}
-			selected = h.groupedEvents(v, selected, targets, q.Inhibited)
+			if len(selected) > 0 {
+				selected = h.groupedEvents(v, selected, targets, q.Inhibited)
+			}
+		}
+		if h.RepeatSeconds > 0 || h.FlapSeconds > 0 {
+			var changed bool
+			selected, changed = h.timedEvents(v, selected, q, targets)
+			queuedAny = queuedAny || sender && changed
 		}
 		for _, e := range selected {
 			if !h.wantsEvent(e) || h.MaintenanceMode == "suppress" && !h.quietDeadline(e.At).IsZero() {

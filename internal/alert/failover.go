@@ -118,6 +118,7 @@ func (n *Notifier) primaryHealth(h *hook, at time.Time, healthy bool) {
 		h.primaryDownAt = time.Time{}
 		if was {
 			h.shadow.Inhibited = maps.Clone(n.queues[h.ID].Inhibited)
+			h.shadow.Notices = maps.Clone(n.queues[h.ID].Notices)
 		}
 		h.shadow.Waiting = nil
 		h.shadow.Dropped = 0
@@ -136,6 +137,7 @@ func (n *Notifier) primaryHealth(h *hook, at time.Time, healthy bool) {
 				n.addWaiting(h.ID, n.queues[h.ID], item, true)
 			}
 			n.queues[h.ID].Inhibited = h.shadow.Inhibited
+			n.queues[h.ID].Notices = h.shadow.Notices
 			h.shadow = queue{}
 		}
 	}

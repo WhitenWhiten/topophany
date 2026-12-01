@@ -1594,6 +1594,13 @@ observer. A held incident can notify once its dependency stops confirming
 failure and its own failure remains fresh. If it ends while held, both
 transitions stay silent. Each route tracks up to 64 held incidents.
 
+`repeat_seconds` sends `incident.repeated` reminders for fresh, unresolved
+incidents at intervals from 30 seconds to 24 hours. An event already waiting
+for that incident prevents another reminder. `flap_seconds` delays reopens
+from 2 to 3600 seconds after a notified close. A brief reopen that closes
+within the delay stays silent. A fresh failure that persists can notify
+when the delay ends. Each route keeps up to 64 incident timers.
+
 `quiet_until` defers delivery for at most 24 hours from configuration validation.
 `maintenance_windows` accepts non-overlapping RFC3339 intervals, each at most
 24 hours. `recurring_maintenance_windows` accepts HH:MM in an IANA timezone

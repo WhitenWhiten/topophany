@@ -66,8 +66,11 @@ func incidentEvent(v view.View, kind string, r model.IncidentRecord, at time.Tim
 	e := Event{Kind: kind, At: at, Observer: observer, Incident: &r}
 	lines := []string{}
 	switch kind {
-	case "incident.opened":
+	case "incident.opened", "incident.repeated":
 		e.Title = "✖ Incident: " + name
+		if kind == "incident.repeated" {
+			e.Title = "✖ Incident still active: " + name
+		}
 		lines = append(lines, r.Summary, "Checks: "+strings.Join(r.Checks, ", "), "Since: "+stamp(r.Since))
 		if r.Previous > 0 {
 			lines = append(lines, "Seen before: "+view.Plural(r.Previous, "time"))
@@ -155,6 +158,9 @@ func EventKey(e Event, project string) string {
 		checks := slices.Clone(e.Incident.Checks)
 		slices.Sort(checks)
 		parts = append(parts, e.Incident.Scope, e.Incident.Since.UTC().Format(time.RFC3339Nano), e.Incident.Ended, strings.Join(checks, ","))
+		if e.Kind == "incident.repeated" {
+			parts = append(parts, e.At.UTC().Format(time.RFC3339Nano))
+		}
 	} else if e.State != nil {
 		parts = append(parts, e.State.ID, e.State.LastSeen.UTC().Format(time.RFC3339Nano))
 	} else {
@@ -192,8 +198,8 @@ func (w Webhook) request(ctx context.Context, e Event, project, instance string)
 		content = "text/plain; charset=utf-8"
 		body = []byte(text + "\nCollector: " + instance + " · " + project)
 		header.Set("Title", mime.BEncoding.Encode("utf-8", title))
-		header.Set("Tags", map[string]string{"incident.opened": "rotating_light", "incident.closed": "white_check_mark", "observer.silent": "warning", "observer.back": "white_check_mark"}[e.Kind])
-		if e.Kind == "incident.opened" && e.Severity == "critical" || e.Kind == "observer.silent" {
+		header.Set("Tags", map[string]string{"incident.opened": "rotating_light", "incident.repeated": "rotating_light", "incident.closed": "white_check_mark", "observer.silent": "warning", "observer.back": "white_check_mark"}[e.Kind])
+		if (e.Kind == "incident.opened" || e.Kind == "incident.repeated") && e.Severity == "critical" || e.Kind == "observer.silent" {
 			header.Set("Priority", "high")
 		}
 	case "slack":

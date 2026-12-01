@@ -90,6 +90,12 @@ func validatePolicy(w Webhook, c model.Config) error {
 	if w.MaintenanceMode != "" && w.MaintenanceMode != "delay" && w.MaintenanceMode != "suppress" {
 		return errors.New("maintenance_mode must be delay or suppress")
 	}
+	if w.RepeatSeconds != 0 && (w.RepeatSeconds < 30 || w.RepeatSeconds > 86400) {
+		return errors.New("repeat_seconds must be 30..86400 or omitted")
+	}
+	if w.FlapSeconds != 0 && (w.FlapSeconds < 2 || w.FlapSeconds > 3600) {
+		return errors.New("flap_seconds must be 2..3600 or omitted")
+	}
 	if len(w.Windows)+len(w.Recurring) > 32 || len(w.Services) > 128 {
 		return errors.New("notification policy exceeds its bounded window/service limit")
 	}
