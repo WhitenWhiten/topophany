@@ -186,6 +186,29 @@ func TestUnauthorizedKeepAlivesReleaseConnections(t *testing.T) {
 	}
 }
 
+func TestManagementAnonymousResponseLimitPreservesAuthorizedRequests(t *testing.T) {
+	token := Digest([]byte("synthetic authorized review agent"))
+	hash := Digest([]byte(token))
+	c := &Controller{
+		auth:       map[string]ManagementPrincipal{hash: {Hash: hash, Role: "management-agent", Installation: "a"}},
+		rates:      map[string]rate{},
+		slots:      make(chan struct{}, 1),
+		rejections: rate{At: time.Now(), Count: 64},
+	}
+	request := httptest.NewRequest("GET", "/management/v1/capabilities", nil)
+	rejected := httptest.NewRecorder()
+	c.ServeHTTP(rejected, request)
+	if rejected.Code != 429 || rejected.Body.Len() != 0 || rejected.Header().Get("Connection") != "close" {
+		t.Fatalf("anonymous response was not bounded: %d %v", rejected.Code, rejected.Header())
+	}
+	request.Header.Set("Authorization", "Bearer "+token)
+	accepted := httptest.NewRecorder()
+	c.ServeHTTP(accepted, request)
+	if accepted.Code != 200 {
+		t.Fatalf("anonymous response limit affected the authorized agent: %d", accepted.Code)
+	}
+}
+
 func TestUpdateVerificationRejectsConcurrentStateChange(t *testing.T) {
 	c := &Controller{state: controllerState{Schema: 1, Nodes: map[string]NodeRecord{"a": {Generation: 1}}}}
 	c.VerifyUpdate = func(context.Context, []byte, NodeStatus, []NodeRecord) error {

@@ -94,6 +94,12 @@ Add a `management-agent` entry for each registered collector. Optional
 Publishers also need an explicit installation list, even if they manage the
 whole project. Do not put these roles in the observation `auth.json`.
 
+The controller admits up to 512 connections. Before authentication, one IPv4
+address or IPv6 /64 may hold 32. After authentication, one installation or
+operator may hold eight. A connection retains the identity that authenticated
+it first. The controller sends at most 64 detailed unauthorized responses per
+second and uses bare HTTP 429 responses beyond that budget.
+
 Create the controller policy; provision a real TLS certificate and private key
 separately. The private key must be a regular private file, not a certificate
 manager's symlink:

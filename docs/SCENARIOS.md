@@ -8,6 +8,7 @@
 | An unreachable replica retains its outbox share and authenticates when reachable. Healthy replicas continue to receive samples. | `TestUnavailableCollectorIdentifiedOnDelivery` |
 | An interrupted ACK append can be retried from the last durable offset without restarting or dropping another recipient's copy. | `TestAckRetriesAfterTornAppend` |
 | Background ACK checkpoints persist each partial receipt independently and keep the journal replayable. | `TestBackgroundAckCheckpointPreservesPendingRecipients` |
+| Management connections are bounded by IPv6 subnet and authenticated installation. Invalid requests beyond the anonymous response budget return a bare 429 while authorized agents can continue. | `TestManagementConnectionSlotsAreScopedToInstallationAndSubnet`, `TestManagementAnonymousResponseLimitPreservesAuthorizedRequests` |
 | Top-level and nested command help displays the applicable options without loading configuration or starting work. | `TestNestedCommandHelp` |
 | Interactive enrollment accepts a private credentials file or a token from stdin. Bundle instructions include the mandatory review receipt. | `TestDeploymentCLIInputBoundariesAndInteractiveSetup` |
 | Website onboarding accepts success and redirect responses. HTTPS queries require explicit consent and stay in the private topology. | `TestWebsiteSetupCreatesUsablePrivateEnrollment`, `TestWebsiteSetupQueryRequiresOptInAndKeepsItPrivate` |

@@ -2,10 +2,11 @@ package api
 
 import (
 	"net"
-	"net/netip"
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/WhitenWhiten/topophany/internal/secure"
 )
 
 const maxConnectionLifetime = 2 * time.Minute
@@ -87,22 +88,7 @@ func (l *limitedListener) releaseConn(c *limitedConn) {
 }
 
 func connectionSource(a net.Addr) string {
-	if a == nil {
-		return "unknown"
-	}
-	host, _, err := net.SplitHostPort(a.String())
-	if err != nil {
-		return "unknown"
-	}
-	ip, err := netip.ParseAddr(host)
-	if err != nil {
-		return "unknown"
-	}
-	ip = ip.WithZone("").Unmap()
-	if ip.Is6() {
-		return netip.PrefixFrom(ip, 64).Masked().String()
-	}
-	return ip.String()
+	return secure.PeerScope(a)
 }
 
 func (l *limitedListener) reserve(source string) bool {

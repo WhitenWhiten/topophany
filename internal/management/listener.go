@@ -3,16 +3,20 @@ package management
 import (
 	"net"
 	"sync"
+
+	"github.com/WhitenWhiten/topophany/internal/secure"
 )
 
-// connectionBudget also bounds unauthenticated/TLS connections. Request and
-// principal budgets alone would not limit idle peers before authentication.
+// Unauthenticated sockets use a peer slot. After authentication they use an
+// installation or operator slot. Both use a global socket slot until closed.
 type connectionBudget struct {
 	net.Listener
-	slots   chan struct{}
-	perPeer int
-	mu      sync.Mutex
-	peers   map[string]int
+	slots         chan struct{}
+	perPeer       int
+	mu            sync.Mutex
+	peers         map[string]int
+	principals    map[string]int
+	authenticated int
 }
 
 func (l *connectionBudget) Accept() (net.Conn, error) {
@@ -21,45 +25,85 @@ func (l *connectionBudget) Accept() (net.Conn, error) {
 		if err != nil {
 			return nil, err
 		}
-		host, _, _ := net.SplitHostPort(conn.RemoteAddr().String())
-		l.mu.Lock()
+		peer := secure.PeerScope(conn.RemoteAddr())
+		if l.reserve(peer) {
+			return &budgetConnection{Conn: conn, budget: l, peer: peer}, nil
+		}
+		_ = conn.Close()
+	}
+}
+
+func (l *connectionBudget) reserve(peer string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.perPeer > 0 && l.peers[peer] >= l.perPeer {
+		return false
+	}
+	select {
+	case l.slots <- struct{}{}:
 		if l.peers == nil {
 			l.peers = map[string]int{}
 		}
-		if l.perPeer > 0 && l.peers[host] >= l.perPeer {
-			l.mu.Unlock()
-			conn.Close()
-			continue
-		}
-		l.peers[host]++
-		l.mu.Unlock()
-		releasePeer := sync.OnceFunc(func() {
-			l.mu.Lock()
-			l.peers[host]--
-			if l.peers[host] == 0 {
-				delete(l.peers, host)
-			}
-			l.mu.Unlock()
-		})
-		select {
-		case l.slots <- struct{}{}:
-			return &budgetConnection{Conn: conn, authenticate: releasePeer, release: func() { <-l.slots; releasePeer() }}, nil
-		default:
-			releasePeer()
-			conn.Close()
-		}
+		l.peers[peer]++
+		return true
+	default:
+		return false
 	}
 }
 
 type budgetConnection struct {
 	net.Conn
-	once         sync.Once
-	release      func()
-	authenticate func()
+	once      sync.Once
+	budget    *connectionBudget
+	peer      string
+	principal string // principal and closed are protected by budget.mu
+	closed    bool
+}
+
+func (c *budgetConnection) authenticate(principal string) bool {
+	l := c.budget
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if c.closed {
+		return false
+	}
+	if c.principal != "" {
+		return c.principal == principal
+	}
+	maximum := cap(l.slots)
+	if l.authenticated >= max(1, maximum-maximum/4) || l.principals[principal] >= max(1, min(8, maximum/4)) {
+		return false
+	}
+	releaseConnectionSlot(l.peers, c.peer)
+	if l.principals == nil {
+		l.principals = map[string]int{}
+	}
+	c.principal = principal
+	l.principals[principal]++
+	l.authenticated++
+	return true
 }
 
 func (c *budgetConnection) Close() error {
 	err := c.Conn.Close()
-	c.once.Do(c.release)
+	c.once.Do(func() {
+		l := c.budget
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		c.closed = true
+		if c.principal == "" {
+			releaseConnectionSlot(l.peers, c.peer)
+		} else {
+			releaseConnectionSlot(l.principals, c.principal)
+			l.authenticated--
+		}
+		<-l.slots
+	})
 	return err
+}
+
+func releaseConnectionSlot(counts map[string]int, id string) {
+	if counts[id]--; counts[id] == 0 {
+		delete(counts, id)
+	}
 }

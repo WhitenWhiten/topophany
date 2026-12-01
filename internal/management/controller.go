@@ -108,6 +108,8 @@ type Controller struct {
 	unlock            func() error
 	slots             chan struct{}
 	rates             map[string]rate
+	rejectionMu       sync.Mutex
+	rejections        rate
 }
 type rate struct {
 	At    time.Time
@@ -316,31 +318,50 @@ func (w controllerResponse) Write(raw []byte) (int, error) {
 	return w.ResponseWriter.Write(raw)
 }
 
+func (c *Controller) rejectUnauthenticated(w http.ResponseWriter, status int, code string) {
+	w.Header().Set("Connection", "close")
+	c.rejectionMu.Lock()
+	now := time.Now()
+	if now.Sub(c.rejections.At) >= time.Second {
+		c.rejections = rate{At: now}
+	}
+	limited := c.rejections.Count >= 64
+	if !limited {
+		c.rejections.Count++
+	}
+	c.rejectionMu.Unlock()
+	if limited {
+		w.WriteHeader(http.StatusTooManyRequests)
+		return
+	}
+	managementJSON(w, status, map[string]string{"error": code})
+}
+
 func (c *Controller) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Origin") != "" {
-		w.Header().Set("Connection", "close")
-		managementJSON(w, 403, map[string]string{"error": "management_browser_forbidden"})
+		c.rejectUnauthenticated(w, 403, "management_browser_forbidden")
 		return
 	}
-	if !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
-		w.Header().Set("Connection", "close")
-		managementJSON(w, 401, map[string]string{"error": "management_unauthorized"})
-		return
-	}
-	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if len(token) != 64 {
-		w.Header().Set("Connection", "close")
-		managementJSON(w, 401, map[string]string{"error": "management_unauthorized"})
+	token, bearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !bearer || len(token) != 64 {
+		c.rejectUnauthenticated(w, 401, "management_unauthorized")
 		return
 	}
 	principal, ok := c.auth[secure.Hash(token)]
 	if !ok {
-		w.Header().Set("Connection", "close")
-		managementJSON(w, 401, map[string]string{"error": "management_unauthorized"})
+		c.rejectUnauthenticated(w, 401, "management_unauthorized")
 		return
 	}
+	key := principal.Hash
+	if principal.Role == "management-agent" {
+		key = "agent/" + principal.Installation
+	}
 	if conn, ok := r.Context().Value(managementConnectionKey{}).(*budgetConnection); ok {
-		conn.authenticate()
+		if !conn.authenticate(key) {
+			w.Header().Set("Connection", "close")
+			managementJSON(w, 429, map[string]string{"error": "management_connection_limit"})
+			return
+		}
 	}
 	select {
 	case c.slots <- struct{}{}:
@@ -351,12 +372,12 @@ func (c *Controller) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	c.mu.Lock()
 	now := time.Now().UTC()
-	v := c.rates[principal.Hash]
+	v := c.rates[key]
 	if now.Sub(v.At) >= time.Minute {
 		v = rate{At: now}
 	}
 	v.Count++
-	c.rates[principal.Hash] = v
+	c.rates[key] = v
 	c.mu.Unlock()
 	if v.Count > 60 {
 		managementJSON(w, 429, map[string]string{"error": "management_rate_limited"})
