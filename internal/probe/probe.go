@@ -99,7 +99,7 @@ func (r Runner) Run(ctx context.Context, c model.Config, x model.Check) model.Ob
 	case "tcp", "tls", "ssh-banner":
 		e = stream(ctx, d, x, target, &o)
 	case "dns":
-		e = dns(ctx, x, target, &o)
+		e = dns(ctx, d, x, target, &o)
 	case "udp-echo":
 		e = udpEcho(ctx, x, target, &o)
 	case "icmp":

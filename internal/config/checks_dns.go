@@ -12,6 +12,9 @@ import (
 
 func validateDNSCheck(c model.Config, x model.Check) error {
 	t := Target(c, x)
+	if (x.DNS.Transport == "" || x.DNS.Transport == "udp") && len(Path(c, x.Path).Proxies) != 0 {
+		return errors.New("DNS over UDP cannot use a stream proxy path; select tcp, dot or doh")
+	}
 	// The transport decides the target rule: the three stream/one
 	// datagram transports take a resolver host:port (Dot is usually
 	// 853, but any port is the operator's), while DoH takes an https

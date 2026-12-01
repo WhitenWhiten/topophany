@@ -26,7 +26,7 @@ import (
 // wire answer and applies the same expected_ips assertion. An empty
 // transport is the historical UDP probe, with one TCP retry for a truncated
 // answer; tcp, dot and doh never touch UDP.
-func dns(ctx context.Context, x model.Check, target string, o *model.Observation) error {
+func dns(ctx context.Context, d Dialer, x model.Check, target string, o *model.Observation) error {
 	transport := x.DNS.Transport
 	switch transport {
 	case "":
@@ -48,22 +48,25 @@ func dns(ctx context.Context, x model.Check, target string, o *model.Observation
 	if e != nil {
 		return local("setup", "invalid_dns_question")
 	}
-	var bind netip.AddrPort
-	if x.BindIP != "" {
-		if bind, e = bindAddr(x.BindIP); e != nil {
-			return e
-		}
-	}
 	var b []byte
 	switch transport {
 	case "udp":
+		if len(d.Proxies) != 0 {
+			return local("setup", "dns_udp_proxy_unsupported")
+		}
+		var bind netip.AddrPort
+		if x.BindIP != "" {
+			if bind, e = bindAddr(x.BindIP); e != nil {
+				return e
+			}
+		}
 		b, e = dnsOverUDP(ctx, x, target, q, id, bind, o)
 	case "tcp":
-		b, e = dnsOverTCP(ctx, x, target, q, bind, o)
+		b, e = dnsOverTCP(ctx, d, x, target, q, o)
 	case "dot":
-		b, e = dnsOverTLS(ctx, x, target, q, bind, o)
+		b, e = dnsOverTLS(ctx, d, x, target, q, o)
 	case "doh":
-		b, e = dnsOverHTTPS(ctx, x, target, q, bind, o)
+		b, e = dnsOverHTTPS(ctx, d, x, target, q, o)
 	}
 	if e != nil {
 		return e
@@ -167,13 +170,8 @@ func dnsOverUDP(ctx context.Context, x model.Check, target string, q []byte, id 
 }
 
 // dnsOverTCP asks over TCP directly, without trying UDP first.
-func dnsOverTCP(ctx context.Context, x model.Check, target string, q []byte, bind netip.AddrPort, o *model.Observation) ([]byte, error) {
-	target = pinned(target, x.ResolveIP)
-	d := net.Dialer{}
-	if bind.IsValid() {
-		d.LocalAddr = net.TCPAddrFromAddrPort(bind)
-	}
-	conn, e := dialContext(ctx, &d, "tcp", target)
+func dnsOverTCP(ctx context.Context, d Dialer, x model.Check, target string, q []byte, o *model.Observation) ([]byte, error) {
+	conn, e := d.DialContext(ctx, "tcp", pinned(target, x.ResolveIP))
 	if e != nil {
 		return nil, fail("dns_transport", e)
 	}
@@ -199,7 +197,7 @@ func dnsOverTCP(ctx context.Context, x model.Check, target string, q []byte, bin
 // first_byte_ms runs from before the TCP connect through the handshake to the
 // first byte of the framed answer, so it includes the handshake; tls_ms
 // isolates the handshake.
-func dnsOverTLS(ctx context.Context, x model.Check, target string, q []byte, bind netip.AddrPort, o *model.Observation) ([]byte, error) {
+func dnsOverTLS(ctx context.Context, d Dialer, x model.Check, target string, q []byte, o *model.Observation) ([]byte, error) {
 	host, _, e := net.SplitHostPort(target)
 	if e != nil {
 		return nil, local("setup", "invalid_dns_target")
@@ -212,12 +210,8 @@ func dnsOverTLS(ctx context.Context, x model.Check, target string, q []byte, bin
 	if e != nil {
 		return nil, e
 	}
-	d := net.Dialer{}
-	if bind.IsValid() {
-		d.LocalAddr = net.TCPAddrFromAddrPort(bind)
-	}
 	began := time.Now()
-	raw, e := dialContext(ctx, &d, "tcp", pinned(target, x.ResolveIP))
+	raw, e := d.DialContext(ctx, "tcp", pinned(target, x.ResolveIP))
 	if e != nil {
 		return nil, fail("dns_transport", e)
 	}
@@ -251,10 +245,9 @@ const maxDoHBody = 65536
 // is the body, so the URL carries no query string and no credential; POST is
 // the same question as the GET form and asks the resolver to answer it, with
 // no other side effect. This is the probe's only non-GET request. The
-// exchange is read directly, not through the check's proxy path: config
-// validation refuses a proxy chain for the dns kind. The TLS name is
+// exchange uses the same explicit route as the other stream probes. The TLS name is
 // server_name, or the URL's host; resolve_ip pins the dial address.
-func dnsOverHTTPS(ctx context.Context, x model.Check, target string, q []byte, bind netip.AddrPort, o *model.Observation) ([]byte, error) {
+func dnsOverHTTPS(ctx context.Context, d Dialer, x model.Check, target string, q []byte, o *model.Observation) ([]byte, error) {
 	u, e := url.Parse(target)
 	if e != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		return nil, local("setup", "invalid_doh_url")
@@ -267,10 +260,6 @@ func dnsOverHTTPS(ctx context.Context, x model.Check, target string, q []byte, b
 	if e != nil {
 		return nil, e
 	}
-	d := net.Dialer{}
-	if bind.IsValid() {
-		d.LocalAddr = net.TCPAddrFromAddrPort(bind)
-	}
 	// The HTTP transport dials and handshakes in another goroutine, so the
 	// timings cross back through atomics; requestStart is read there under
 	// the trace and written before the request starts.
@@ -279,7 +268,7 @@ func dnsOverHTTPS(ctx context.Context, x model.Check, target string, q []byte, b
 	requestStart := time.Now()
 	tr := restrictedTransport(tc, time.Duration(x.TimeoutSeconds)*time.Second)
 	tr.DialTLSContext = func(ctx context.Context, network, address string) (net.Conn, error) {
-		raw, e := dialContext(ctx, &d, network, pinned(address, x.ResolveIP))
+		raw, e := d.DialContext(ctx, network, pinned(address, x.ResolveIP))
 		if e != nil {
 			return nil, fail("dns_transport", e)
 		}

@@ -141,6 +141,32 @@ func TestDNSUDPAndTCPFallback(t *testing.T) {
 		})
 	}
 }
+
+func TestDNSStreamUsesConfiguredProxy(t *testing.T) {
+	target := dnsFixture(t, true, func(q []byte) []byte { return dnsAnswer(q, "203.0.113.8") })
+	visits := make(chan string, 1)
+	proxy := connectFixture(t, "", "", visits)
+	c := testkit.Config()
+	c.Paths = append(c.Paths, model.Path{ID: "dns-proxy", Observer: "home", Proxies: []model.Proxy{{Kind: "http-connect", Address: proxy}}})
+	x := httpCheck(target)
+	x.Kind, x.Path = "dns", "dns-proxy"
+	x.DNS = model.DNSOptions{Name: "test.example", Type: "A", Transport: "tcp"}
+	if got := (Runner{}).Run(context.Background(), c, x); got.Outcome != "ok" || got.Facts["dns_transport"] != "tcp" {
+		t.Fatalf("proxied DNS result = %+v", got)
+	}
+	select {
+	case address := <-visits:
+		if address != target {
+			t.Fatalf("proxy dialed %q, want %q", address, target)
+		}
+	default:
+		t.Fatal("stream DNS bypassed its proxy")
+	}
+	x.DNS.Transport = "udp"
+	if got := (Runner{}).Run(context.Background(), c, x); got.Outcome != "error" || got.Code != "dns_udp_proxy_unsupported" {
+		t.Fatalf("UDP fallback bypassed the configured proxy: %+v", got)
+	}
+}
 func TestDNSAAAAAllowlistMismatchAndNegativeResponses(t *testing.T) {
 	for _, tt := range []struct {
 		name, typ     string

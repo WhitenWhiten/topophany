@@ -29,7 +29,7 @@ var nativeKinds = []checkKind{
 	{"tcp", 0, true, validateStreamCheck},
 	{"tls", 0, true, validateStreamCheck},
 	{"ssh-banner", 0, true, validateStreamCheck},
-	{"dns", optionDNS, false, validateDNSCheck},
+	{"dns", optionDNS, true, validateDNSCheck},
 	{"udp-echo", 0, false, validateStreamCheck},
 	{"icmp", 0, false, validateICMPCheck},
 	{"mihomo", optionHTTP | optionAdapter, true, validateMihomoCheck},

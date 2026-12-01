@@ -60,10 +60,7 @@ func TestDNSTransportValidation(t *testing.T) {
 	}
 }
 
-// No DNS transport traverses a proxy chain: the probe asks the resolver
-// directly, so a dns check on a path with a SOCKS hop is refused for every
-// transport, not run around the proxy.
-func TestDNSTransportRefusesProxyChain(t *testing.T) {
+func TestDNSTransportRequiresStreamForProxyChain(t *testing.T) {
 	for _, tc := range []struct{ name, transport, target string }{
 		{"unset udp", "", "127.0.0.1:53"},
 		{"udp", "udp", "127.0.0.1:53"},
@@ -78,7 +75,8 @@ func TestDNSTransportRefusesProxyChain(t *testing.T) {
 				t.Fatalf("the check is not valid without a proxy: %v", err)
 			}
 			c.Paths[0].Proxies = []model.Proxy{{Kind: "socks5", Address: "127.0.0.1:9"}}
-			if err := config.Validate(c); err == nil || !strings.Contains(err.Error(), "cannot traverse") {
+			udp := tc.transport == "" || tc.transport == "udp"
+			if err := config.Validate(c); udp && (err == nil || !strings.Contains(err.Error(), "DNS over UDP")) || !udp && err != nil {
 				t.Fatalf("a dns check behind a SOCKS hop: %v", err)
 			}
 		})

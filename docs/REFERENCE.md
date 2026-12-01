@@ -85,7 +85,7 @@ DoT and DoH record `tls_ms`, the verified TLS handshake, and `first_byte_ms`. Fo
 
 An answer the monitor cannot attribute or read within its budget is a monitor error, never evidence that the resolver is down: a message whose transaction ID is not the question's (`dns_answer` / `unexpected_transaction_id`) and a DoH body over 64 KiB (`dns_transport` / `response_too_large`). A DoH endpoint that answers with a non-200 status (`http_<status>`), a different content type (`content_type`), a truncated or malformed DNS message, a negative response or no address remains a failed answer (`fail`) for the configured question, not proof of a broader outage.
 
-A `dns` check cannot use a proxy chain: validation refuses a path with proxies for this kind, so the probe dials directly and DoH does not traverse the path's hops. `dns.transport` is inside `dns`, so it is part of the measurement contract; leaving it unset writes nothing and leaves every contract hash unchanged. Older collectors and viewers reject the field, so upgrade collectors and all viewers to 1.4.0 or newer before enabling a transport in a topology.
+A `dns` check with `tcp`, `dot` or `doh` traverses its configured stream proxy path. UDP needs a direct route and never bypasses a configured proxy. `dns.transport` is inside `dns`, so it is part of the measurement contract; leaving it unset writes nothing and leaves every contract hash unchanged. Older collectors and viewers reject the field, so upgrade collectors and all viewers to 1.4.0 or newer before enabling a transport in a topology.
 
 ### Host Resources
 
