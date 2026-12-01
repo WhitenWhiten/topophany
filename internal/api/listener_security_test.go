@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/http/httptrace"
+	"net/netip"
 	"sync"
 	"testing"
 	"time"
@@ -138,6 +139,27 @@ func TestGlobalAndSourceAdmissionBoundaries(t *testing.T) {
 	}
 	if _, err := l.Accept(); !errors.Is(err, io.EOF) {
 		t.Fatalf("listener error not propagated: %v", err)
+	}
+}
+
+func TestTrustedProxyPendingQuotaAppliesOnlyToListedSocketPeers(t *testing.T) {
+	inner := &scriptedListener{}
+	for _, src := range []string{"[2001:db8::1]", "[2001:db8::2]"} {
+		for i := 1; i <= 65; i++ {
+			conn, _ := sourcePipe(t, fmt.Sprintf("%s:%d", src, i))
+			inner.conns = append(inner.conns, conn)
+		}
+	}
+	l := LimitListenerForProxies(inner, 128, []netip.Addr{netip.MustParseAddr("2001:db8::1")}, 64).(*limitedListener)
+	for range 130 {
+		conn, err := l.Accept()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { conn.Close() })
+	}
+	if l.sources["proxy/2001:db8::1"] != 64 || l.sources["2001:db8::/64"] != 16 || len(l.slots) != 80 {
+		t.Fatalf("incorrect proxy or direct pending slots: %v", l.sources)
 	}
 }
 

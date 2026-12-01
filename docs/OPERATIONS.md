@@ -20,6 +20,12 @@ Install auxiliary utilities (such as Tailscale, WireGuard, or OpenSSH) on the ho
 
 Collectors default to loopback HTTP; configure certificate and key flags for direct HTTPS on a network listener. If fronted by an existing reverse proxy, bind the collector backend strictly to loopback, terminate TLS at the reverse proxy, forward the `Authorization` header, disable request body buffering and verbose access logging, and enforce a 1 MiB upload limit. Note that a shared reverse proxy remains a single point of failure; configuring multiple server endpoints in the client credential profile provides cleaner independent access.
 
+Set `--trusted-proxy 127.0.0.1` when a loopback reverse proxy needs more
+than 16 pending connections. The flag accepts up to 16 exact socket IPs.
+`--proxy-pending` sets the quota per listed IP from 16 to 64, with a default of
+64. The overall and authenticated connection limits still apply. Forwarded
+headers do not affect admission.
+
 ## Dual Collector Deployment
 
 Deploy each collector instance with its own data directory and unique instance identifier, sharing the same project ID and reviewed topology. Worker credential profiles list both collector endpoints; each collector recognizes that observer's token. Tokens may differ per instance and are configured on a per-server basis. Client viewer credentials can also list both collector endpoints for read-only failover.

@@ -7,7 +7,9 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/netip"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -40,6 +42,8 @@ func (a *App) serve(parent context.Context, args []string) (retErr error) {
 	backupDir := f.String("backup-dir", "", "write live collector backups to this directory")
 	backupEvery := f.Duration("backup-every", 24*time.Hour, "live backup interval (at least 1m)")
 	listen := f.String("listen", "127.0.0.1:7447", "collector listen address")
+	trustedProxy := f.String("trusted-proxy", "", "comma-separated reverse proxy socket IPs for a larger pending quota")
+	proxyPending := f.Int("proxy-pending", 64, "pending connections per configured proxy IP (16..64)")
 	webOrigin := f.String("web-origin", "", "exact origin allowed to read viewer APIs in a browser (disabled by default)")
 	metrics := f.Bool("metrics", false, "expose aggregate collector metrics at /metrics")
 	exposeIngress := f.Bool("expose-ingress-sources", false, "include raw TLS handshake source addresses in viewer snapshots (privacy-sensitive)")
@@ -62,6 +66,13 @@ func (a *App) serve(parent context.Context, args []string) (retErr error) {
 	}
 	if *backupDir != "" && *backupEvery < time.Minute {
 		return errors.New("backup-every must be at least one minute")
+	}
+	proxies, e := collectorProxies(*trustedProxy)
+	if e != nil {
+		return e
+	}
+	if *proxyPending < 16 || *proxyPending > 64 {
+		return errors.New("proxy-pending must be 16..64")
 	}
 	stopMemory, e := memory.apply()
 	if e != nil {
@@ -247,11 +258,12 @@ func (a *App) serve(parent context.Context, args []string) (retErr error) {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
+		bounded := api.LimitListenerForProxies(ln, 128, proxies, *proxyPending)
 		var e error
 		if tc != nil {
-			e = srv.ServeTLS(api.LimitListener(ln, 128), "", "")
+			e = srv.ServeTLS(bounded, "", "")
 		} else {
-			e = srv.Serve(api.LimitListener(ln, 128))
+			e = srv.Serve(bounded)
 		}
 		if e != nil && !errors.Is(e, http.ErrServerClosed) {
 			select {
@@ -417,6 +429,25 @@ wait:
 		_ = srv.Close()
 	}
 	return result
+}
+
+func collectorProxies(raw string) ([]netip.Addr, error) {
+	if raw == "" {
+		return nil, nil
+	}
+	if strings.Count(raw, ",") >= 16 {
+		return nil, errors.New("trusted-proxy accepts up to 16 literal socket IPs")
+	}
+	var result []netip.Addr
+	for value := range strings.SplitSeq(raw, ",") {
+		ip, err := netip.ParseAddr(strings.TrimSpace(value))
+		ip = ip.Unmap()
+		if err != nil || ip.IsUnspecified() || ip.IsMulticast() || ip.IsLinkLocalUnicast() || ip.Zone() != "" {
+			return nil, errors.New("trusted-proxy requires literal unicast socket IPs")
+		}
+		result = append(result, ip)
+	}
+	return result, nil
 }
 
 // loadAlerts reads a collector's alerts file, if it has one.

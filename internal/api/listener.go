@@ -2,7 +2,9 @@ package api
 
 import (
 	"net"
+	"net/netip"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -21,10 +23,24 @@ const connectionDrainTimeout = 15 * time.Second
 // IPv4-mapped addresses share a quota with IPv4; IPv6 addresses share a /64.
 // Source identity comes only from the socket, never from forwarded HTTP headers.
 func LimitListener(inner net.Listener, maximum int) net.Listener {
+	return LimitListenerForProxies(inner, maximum, nil, 0)
+}
+
+// LimitListenerForProxies gives explicitly listed socket peers a larger
+// pending quota within the same global admission and authentication limits.
+func LimitListenerForProxies(inner net.Listener, maximum int, proxies []netip.Addr, proxyPending int) net.Listener {
 	if maximum < 1 {
 		panic("invalid connection limit")
 	}
-	return newLimitedListener(inner, maximum, max(1, min(16, maximum/4)), maxConnectionLifetime)
+	l := newLimitedListener(inner, maximum, max(1, min(16, maximum/4)), maxConnectionLifetime)
+	if len(proxies) > 0 {
+		l.proxyPending = min(max(l.perSource, proxyPending), max(l.perSource, maximum/2))
+		l.proxies = make(map[netip.Addr]bool, len(proxies))
+		for _, ip := range proxies {
+			l.proxies[ip.Unmap()] = true
+		}
+	}
+	return l
 }
 
 func newLimitedListener(inner net.Listener, maximum, perSource int, lifetime time.Duration) *limitedListener {
@@ -40,6 +56,8 @@ type limitedListener struct {
 	slots         chan struct{}
 	mu            sync.Mutex
 	perSource     int
+	proxyPending  int
+	proxies       map[netip.Addr]bool
 	lifetime      time.Duration
 	sources       map[string]int
 	pending       []*limitedConn // oldest first; bounded by the global connection cap
@@ -62,7 +80,7 @@ func (l *limitedListener) evictPending(source string) *limitedConn {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for _, c := range l.pending {
-		if l.sources[source] < l.perSource || c.source == source {
+		if l.sources[source] < l.sourceLimit(source) || c.source == source {
 			// Make selection atomic with promotion. A racing request cannot
 			// promote a socket between this choice and Close outside the lock.
 			c.closed = true
@@ -91,10 +109,26 @@ func connectionSource(a net.Addr) string {
 	return secure.PeerScope(a)
 }
 
+func (l *limitedListener) source(addr net.Addr) string {
+	if len(l.proxies) > 0 {
+		if ip := secure.PeerIP(addr); l.proxies[ip] {
+			return "proxy/" + ip.String()
+		}
+	}
+	return connectionSource(addr)
+}
+
+func (l *limitedListener) sourceLimit(source string) int {
+	if strings.HasPrefix(source, "proxy/") {
+		return l.proxyPending
+	}
+	return l.perSource
+}
+
 func (l *limitedListener) reserve(source string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.sources[source] >= l.perSource {
+	if l.sources[source] >= l.sourceLimit(source) {
 		return false
 	}
 	select {
@@ -121,7 +155,7 @@ func (l *limitedListener) Accept() (net.Conn, error) {
 		if err != nil {
 			return nil, err
 		}
-		source := connectionSource(c.RemoteAddr())
+		source := l.source(c.RemoteAddr())
 		reserved := l.reserve(source)
 		if !reserved {
 			if old := l.evictPending(source); old != nil {
