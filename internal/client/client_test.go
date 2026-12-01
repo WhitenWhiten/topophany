@@ -8,12 +8,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -25,6 +27,15 @@ import (
 )
 
 const token = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+const refusedCollectorURL = "https://127.0.0.1:1"
+
+func refuseFirstCollector(c *Client) {
+	// Return the dial failure at the transport boundary without relying on
+	// a port staying unused after an ephemeral listener closes.
+	c.transports[0].Transport = &http.Transport{DialContext: func(context.Context, string, string) (net.Conn, error) {
+		return nil, &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}
+	}}
+}
 
 func snapshot() model.Snapshot {
 	c := testkit.Config()
@@ -61,9 +72,8 @@ func TestReadFailoverAndPinning(t *testing.T) {
 			}
 		})
 	}
-	dead := httptest.NewServer(http.NotFoundHandler())
-	dead.Close()
-	c := newClient(t, dead.URL, good.URL)
+	c := newClient(t, refusedCollectorURL, good.URL)
+	refuseFirstCollector(c)
 	if _, url, e := c.Snapshot(context.Background(), ""); e != nil || url != good.URL {
 		t.Fatal(url, e)
 	}
@@ -386,10 +396,10 @@ func TestHistoryFailoverAndValidation(t *testing.T) {
 		return History{Project: c.Project, Revision: rev, Check: "home-http", Contract: v.Contract, Entries: []model.Observation{v}}
 	}
 	good := jsonServer(t, 200, history())
-	dead := httptest.NewServer(http.NotFoundHandler())
-	dead.Close()
 	busy := jsonServer(t, 503, map[string]string{"error": "down"})
-	h, url, e := newClient(t, dead.URL, busy.URL, good.URL).History(context.Background(), "home-http", 5)
+	replicas := newClient(t, refusedCollectorURL, busy.URL, good.URL)
+	refuseFirstCollector(replicas)
+	h, url, e := replicas.History(context.Background(), "home-http", 5)
 	if e != nil || url != good.URL || len(h.Entries) != 1 || h.Entries[0].Outcome != "fail" {
 		t.Fatal(h, url, e)
 	}
@@ -416,10 +426,12 @@ func TestHistoryFailoverAndValidation(t *testing.T) {
 			}
 		})
 	}
-	if _, _, e := newClient(t, dead.URL, busy.URL).History(context.Background(), "home-http", 5); !errors.Is(e, ErrNoCollector) {
+	unavailable := newClient(t, refusedCollectorURL, busy.URL)
+	refuseFirstCollector(unavailable)
+	if _, _, e := unavailable.History(context.Background(), "home-http", 5); !errors.Is(e, ErrNoCollector) {
 		t.Fatal("no collector answered, but:", e)
 	}
-	if _, _, e := newClient(t, dead.URL, busy.URL).Snapshot(context.Background(), ""); !errors.Is(e, ErrNoCollector) {
+	if _, _, e := unavailable.Snapshot(context.Background(), ""); !errors.Is(e, ErrNoCollector) {
 		t.Fatal("no collector answered a snapshot, but:", e)
 	}
 	if _, _, e := newClient(t, good.URL).History(context.Background(), "home-http", 501); e == nil {
