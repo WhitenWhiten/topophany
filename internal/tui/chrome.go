@@ -542,6 +542,9 @@ func (m *Model) actions() []action {
 		add(2, "P", "Network", "P")
 	}
 	add(1, "/", "Filter", "/")
+	if m.nativeTerminal {
+		add(3, "y", "Copy", "y")
+	}
 	if m.Tab == tabIncidents {
 		add(1, "b", "Related", "b")
 	}

@@ -234,6 +234,10 @@ the page is the terminal again.
 
 ## Terminal Interface
 
+In a split view, hover over the evidence pane to scroll it with the mouse.
+The `[` and `]` keys also scroll that pane. Press `y` to copy the selected
+entity's ID, address or evidence summary through the terminal clipboard.
+
 The TUI is built to answer one question before anything is read: *is anything wrong, and where?*
 
 - **Overview** — a verdict headline with a big failure count, a map of every node and link, the list of what needs attention (incidents, failing paths and services, silent observers), the services, and how fresh each observer is. Where the topology declares applications, the services card gives each application a line, with a mark for each of its services and how many need attention, and lists the services by name under their application where it has room, those needing attention first; otherwise it is a matrix of service names. Selecting an item lights its whole route on the map. On wide terminals the map sits beside the cards; smaller terminals stack them.

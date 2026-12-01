@@ -22,6 +22,7 @@
 | A configured standby buffers changes in memory and takes over after sustained primary health failure. It yields when primary health returns. | `TestStandbyTakesOverAfterContinuousPrimaryFailure` |
 | An application can be edited and deleted from the editor. Changing a probe kind discards fields owned by the old kind and validates the new options. | `TestEditorApplicationLifecycleAndProbeKindChanges` |
 | Split evidence scrolls independently of the list. Closing About restores the previous tab and scroll position. | `TestEvidenceWheelAndAboutPreserveListPosition` |
+| The native terminal can copy a selected entity's redacted address or summary. Clipboard escape sequences carry sanitized, bounded text. | `TestTerminalClipboardOffersRedactedAddressAndEncodesText` |
 | Login verifies private-file and environment credentials and preserves the profile's other replicas and aliases. | `TestLoginPreservesReplicasAndCredentialReferences` |
 | A saved language survives unrelated preference changes. History applies the selected language to its text labels. | `TestPreferenceCLIOverridesAndPersistence`, `TestReadCommandsAgainstACollector` |
 | Once emits one JSON line per observation and escapes terminal control characters without changing decoded values. | `TestOnceJSONLineEscapesTerminalControls` |

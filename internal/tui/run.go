@@ -209,6 +209,7 @@ func loop(parent context.Context, m *Model, fetch Fetch, history History, bound 
 	}
 	m.Transparent = !paintBackground()
 	m.Hyperlinks = hyperlinks()
+	m.nativeTerminal = true
 	// A cell's shape, which keeps the globe round: TOPO_CELL_ASPECT, else
 	// the pixel size the terminal gives with its rows and columns, else
 	// its answer to CSI 16 t. Windows Terminal answers 10x20 whatever its
@@ -349,6 +350,16 @@ func loop(parent context.Context, m *Model, fetch Fetch, history History, bound 
 						m.Loading = "loading all observers"
 					}
 					request()
+				default:
+					if value, ok := strings.CutPrefix(cmd, "clipboard:"); ok {
+						if !osc() {
+							m.say("Clipboard escape sequences are unavailable in this terminal", true)
+						} else if _, e = fmt.Fprint(out, clipboardSequence(value)); e != nil {
+							return e
+						} else {
+							m.say("Selection sent to the terminal clipboard", false)
+						}
+					}
 				}
 			}
 			if len(ks) > 0 {

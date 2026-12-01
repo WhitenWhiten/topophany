@@ -77,7 +77,8 @@ type Model struct {
 	Debug                                   bool      // performance/geometry overlay (D)
 	Transparent                             bool      // keep the terminal background (TOPO_BACKGROUND=terminal)
 	Hyperlinks                              bool      // write links as OSC 8 hyperlinks
-	Cell                                    float64   // a cell's height over its width, as the terminal reports it; 0 when unknown
+	nativeTerminal                          bool
+	Cell                                    float64 // a cell's height over its width, as the terminal reports it; 0 when unknown
 	perf                                    perf
 	modal                                   *modal
 	notice                                  string
@@ -448,6 +449,10 @@ func (m *Model) Key(k string) string {
 		}
 	}
 	switch k {
+	case "y":
+		if m.nativeTerminal {
+			m.clipboardMenu()
+		}
 	case ",":
 		m.openPreferences()
 		return ""
