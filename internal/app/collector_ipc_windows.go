@@ -91,6 +91,44 @@ func ipcCheckHandle(file *os.File) error {
 	return nil
 }
 
+// Protect a newly created staging directory through its handle. A virtual
+// service account can open its data directory even when it cannot inspect
+// the ancestors of that directory.
+func restrictCollectorStage(ctx context.Context, path string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	dir, err := ipcRootOpen(root, filepath.Base(path), true)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	info, err := dir.Stat()
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return errors.New("collector staging path must be a directory")
+	}
+	current, err := ipcCurrentSID()
+	if err != nil {
+		return err
+	}
+	acl, err := ipcSecurityInfo(dir)
+	if err != nil {
+		return err
+	}
+	if acl.owner != current && acl.owner != "S-1-5-18" && acl.owner != "S-1-5-32-544" {
+		return errors.New("collector staging directory belongs to another account")
+	}
+	return ipcGrant(dir, current, current, true)
+}
+
 func ipcPath(data, path string) (string, string, error) {
 	data, err := filepath.Abs(data)
 	if err != nil {

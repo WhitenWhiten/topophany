@@ -11,10 +11,15 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/WhitenWhiten/topophany/internal/bootstrap"
 	"github.com/WhitenWhiten/topophany/internal/secure"
 )
 
 func readCollectorIPC(_ string, path string) ([]byte, error) { return secure.PrivateRead(path) }
+
+func restrictCollectorStage(ctx context.Context, path string) error {
+	return bootstrap.RestrictPrivateDirectory(ctx, path)
+}
 
 // The writer's private lock is created by the service account. Root may hand
 // newly created IPC objects to that account without opening group/world access.

@@ -143,7 +143,11 @@ switch($Operation){
  if($task.Actions.Count -ne 1 -or ![string]::Equals($task.Actions[0].Execute,$m.executable,[StringComparison]::OrdinalIgnoreCase)){throw 'Task belongs to a different installation'}
  if($task.Principal.LogonType -ne 'Interactive'){throw 'Only current-user interactive tasks can be replaced'}
  $u=[Security.Principal.WindowsIdentity]::GetCurrent()
- if($task.Principal.UserId -ne $u.Name -and $task.Principal.UserId -ne $u.User.Value){throw 'Task belongs to another user'}
+ # Task Scheduler may return an unqualified name for a local account.
+ $id=$task.Principal.UserId
+ $owner=if($id -match '^S-\d-'){[Security.Principal.SecurityIdentifier]::new($id)}
+        else{[Security.Principal.NTAccount]::new($id).Translate([Security.Principal.SecurityIdentifier])}
+ if(!$u.User.Equals($owner)){throw 'Task belongs to another user'}
  [System.IO.File]::WriteAllText($m.export_path,(Export-ScheduledTask -TaskPath '\' -TaskName $name),[System.Text.UTF8Encoding]::new($false))
  }}
  'restore' {if($m.xml){Register-ScheduledTask -TaskPath '\' -TaskName $name -Xml $m.xml -Force | Out-Null;if($m.was_active){Start-ScheduledTask -TaskPath '\' -TaskName $name}}elseif($task){Unregister-ScheduledTask -TaskPath '\' -TaskName $name -Confirm:$false}}

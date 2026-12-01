@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/WhitenWhiten/topophany/internal/bootstrap"
 	"github.com/WhitenWhiten/topophany/internal/secure"
 )
 
@@ -165,7 +164,7 @@ func consumeReplica(ctx context.Context, data string, apply func(string, replica
 	if err := os.Mkdir(scratch, 0700); err != nil {
 		return err
 	}
-	if err := bootstrap.RestrictPrivateDirectory(ctx, scratch); err != nil {
+	if err := restrictCollectorStage(ctx, scratch); err != nil {
 		return errors.Join(err, os.RemoveAll(scratch))
 	}
 	var result historySyncResult

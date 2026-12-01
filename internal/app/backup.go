@@ -34,7 +34,7 @@ func publishCollectorBackup(dir string, now time.Time, capture func() (func(stri
 		return "", err
 	}
 	defer os.RemoveAll(stage)
-	if err = bootstrap.RestrictPrivateDirectory(context.Background(), stage); err != nil {
+	if err = restrictCollectorStage(context.Background(), stage); err != nil {
 		return "", err
 	}
 	write, err := capture()

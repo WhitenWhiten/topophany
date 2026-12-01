@@ -41,12 +41,19 @@ func TestWindowsSCMIPCChild(t *testing.T) {
 		tick := time.NewTicker(50 * time.Millisecond)
 		defer tick.Stop()
 		app := App{Err: io.Discard}
+		backup := func() (string, error) {
+			return publishCollectorBackup(filepath.Join(data, "backups"), time.Now(), func() (func(string) error, error) {
+				return func(stage string) error {
+					return os.WriteFile(filepath.Join(stage, "collector-id"), []byte("virtual-service-collector"), 0600)
+				}, nil
+			})
+		}
 		for {
 			select {
 			case <-ctx.Done():
 				return nil
 			case <-tick.C:
-				app.completeBackupRequest(data, func() (string, error) { return filepath.Join(data, "backup-fixture"), nil })
+				app.completeBackupRequest(data, backup)
 				if err := consumeReplica(ctx, data, func(stage string, _ replicaRequest) (historySyncResult, error) {
 					raw, err := os.ReadFile(filepath.Join(stage, "collector-id"))
 					if err == nil && string(raw) != "source-fixture" {
@@ -135,6 +142,9 @@ func TestWindowsSCMIPC(t *testing.T) {
 	receipt, err := awaitLiveBackup(ctx, dir, 20*time.Second)
 	if err != nil || receipt.Code != "" {
 		t.Fatal("service could not consume administrator backup request", receipt, err)
+	}
+	if raw, err := os.ReadFile(filepath.Join(receipt.Path, "collector-id")); err != nil || string(raw) != "virtual-service-collector" {
+		t.Fatal("administrator could not read the service snapshot", string(raw), err)
 	}
 	stage, err := os.MkdirTemp(dir, ".replica-stage-")
 	if err != nil {
