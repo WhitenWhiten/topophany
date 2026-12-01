@@ -888,6 +888,10 @@ require both the target and candidate revisions from review. Named regressions:
 
 ### Recent usability regression boundaries
 
+- `TestCLIHelpFollowsLanguageWithoutRenamingOptions` uses `TOPO_LANG` for
+  root and login help and a Japanese language flag for history help. Option
+  names remain valid CLI input.
+
 - `TestLocalizedAlertsKeepIncidentIdentity` renders grouped notifications
   in Chinese and Japanese with the same idempotency key and incident record.
 

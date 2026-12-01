@@ -128,9 +128,9 @@ In the TUI: 1–9 or Tab switch tabs, ↑↓ or jk move, Enter shows the evidenc
 / filters, v switches the observer you view from, m z f p change the map,
 P turns the Overview to your products, r refreshes, comma opens Settings,
 ? About, q quits; the mouse works too.
-In 'topo edit': a add, A manage applications, e edit, d delete, u undo, Ctrl-S save. In 'topo
-preview': x scenario, D debug overlay; evidence is synthetic and the
-topology is read-only.
+In 'topo edit': a add, A manage applications, e edit, d delete, I rename an ID,
+S manage sources, R manage addresses, Space pause/enable a check, u undo,
+Ctrl-S save. In 'topo preview': x scenario, D debug overlay.
 
 Startup display flags (topo, preview and edit) override the saved defaults
 for one launch: --mode network|products, --page PAGE, --map-mode
@@ -153,6 +153,7 @@ func (a *App) flags(name string) *flag.FlagSet {
 	if a.flagOutput != nil {
 		f.SetOutput(a.flagOutput)
 	}
+	localizeUsage(f)
 	return f
 }
 
@@ -162,7 +163,7 @@ func (a *App) run(ctx context.Context, args []string) error {
 	}
 	switch args[0] {
 	case "help", "--help", "-h":
-		_, e := io.WriteString(a.Out, help)
+		_, e := io.WriteString(a.Out, localizedRootHelp(localeLanguage()))
 		return e
 	case "version", "--version":
 		_, e := fmt.Fprintln(a.Out, "Topophany "+model.Version)
