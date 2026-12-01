@@ -84,8 +84,12 @@ type Model struct {
 	noticeErr                               bool
 	noticeAt                                time.Time
 	aboutAt                                 time.Time
-	splashAt                                time.Time         // when the splash came up
-	aboutSpin                               float64           // extra globe rotation from the mouse wheel
+	splashAt                                time.Time // when the splash came up
+	aboutSpin                               float64   // extra globe rotation from the mouse wheel
+	beforeAbout                             *tabPosition
+	evidencePane                            rect
+	evidenceOffset                          int
+	evidenceKind, evidenceID                string
 	cardsTop                                int               // the Servers cards' scroll, kept while a card lies open
 	vcache                                  vCache            // the virtual map's wires, kept while its layout holds
 	pcache                                  plateCache        // the geographic map's labels, kept while what they label holds
@@ -99,6 +103,11 @@ type Model struct {
 	Device                                  *Device            // non-nil when the TUI is laid out for a device's screen, simulated in the terminal (device.go)
 	stage                                   *rect              // where the TUI draws on the canvas, modals centred on it; nil for all of it
 	touch                                   touch              // gestures in flight and what the touch layouts keep between frames (touch.go)
+}
+
+type tabPosition struct {
+	tab, selected, offset, cardsTop, evidenceOffset int
+	detail                                          bool
 }
 
 // A hit is where a click or a tap does something: w cells from x on h rows
@@ -204,9 +213,14 @@ func (m *Model) setTab(t int) {
 	if t != m.Tab && t == tabAbout {
 		m.aboutAt = m.Now
 	}
+	if t != m.Tab {
+		m.beforeAbout = nil
+	}
 	m.Tab = t
 	m.Selected = 0
 	m.Offset = 0
+	m.evidenceOffset = 0
+	m.evidencePane = rect{}
 	m.cardsTop = 0
 	m.Detail = false
 }
@@ -243,7 +257,7 @@ func (m *Model) mapShown() bool {
 	case m.Detail:
 		return false
 	case m.Tab == tabTopology:
-		return true
+		return m.FullMap || m.Width >= 120 || m.Height >= 20
 	case m.Tab == tabOverview:
 		return !m.Products && (m.FullMap || m.Width >= 90 && m.Height >= 25)
 	}
@@ -457,9 +471,19 @@ func (m *Model) Key(k string) string {
 		m.Searching = true
 	case "?":
 		if m.Tab == tabAbout {
-			m.setTab(tabOverview)
+			back := m.beforeAbout
+			m.beforeAbout = nil
+			if back == nil {
+				m.setTab(tabOverview)
+				break
+			}
+			m.setTab(back.tab)
+			m.Selected, m.Offset, m.cardsTop, m.evidenceOffset = back.selected, back.offset, back.cardsTop, back.evidenceOffset
+			m.Detail = back.detail
 		} else {
+			back := tabPosition{m.Tab, m.Selected, m.Offset, m.cardsTop, m.evidenceOffset, m.Detail}
 			m.setTab(tabAbout)
+			m.beforeAbout = &back
 		}
 	case "m":
 		for i, mode := range mapModes {
@@ -581,6 +605,14 @@ func (m *Model) Key(k string) string {
 		} else {
 			m.Selected += 3
 		}
+	case "evidence-up", "[":
+		if !m.evidencePane.empty() {
+			m.evidenceOffset = max(0, m.evidenceOffset-3)
+		}
+	case "evidence-down", "]":
+		if !m.evidencePane.empty() {
+			m.evidenceOffset += 3
+		}
 	case "pgdown":
 		if m.Detail {
 			m.Offset += 10
@@ -632,8 +664,14 @@ func (m *Model) mouse(k string) string {
 	x, y = x-1, y-1
 	switch b &^ (4 | 8 | 16) {
 	case 64:
+		if m.modal == nil && m.evidencePane.contains(x, y) {
+			return "evidence-up"
+		}
 		return "wheel-up"
 	case 65:
+		if m.modal == nil && m.evidencePane.contains(x, y) {
+			return "evidence-down"
+		}
 		return "wheel-down"
 	case 0:
 		return m.hitAt(x, y)

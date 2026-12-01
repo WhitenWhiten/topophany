@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"fmt"
 	"github.com/WhitenWhiten/topophany/internal/engine"
 	"github.com/WhitenWhiten/topophany/internal/model"
 	"github.com/WhitenWhiten/topophany/internal/testkit"
@@ -391,6 +392,7 @@ func TestRepaintsArePacedToWhatMoves(t *testing.T) {
 		{tabOverview, 160, 48, 0, 140 * time.Millisecond},
 		{tabOverview, 80, 24, 0, 500 * time.Millisecond}, // no map
 		{tabTopology, 80, 24, 0, 140 * time.Millisecond},
+		{tabTopology, 80, 16, 0, 500 * time.Millisecond},
 		{tabServices, 160, 48, 0, 500 * time.Millisecond},
 		{tabAbout, 160, 48, time.Second, 70 * time.Millisecond},
 		{tabAbout, 160, 48, 5 * time.Second, 100 * time.Millisecond},
@@ -401,6 +403,28 @@ func TestRepaintsArePacedToWhatMoves(t *testing.T) {
 		if got := m.Animating(); got != c.want {
 			t.Errorf("%s at %dx%d after %v repaints every %v, want %v", tabs[c.tab], c.w, c.h, c.after, got, c.want)
 		}
+	}
+}
+
+func TestEvidenceWheelAndAboutPreserveListPosition(t *testing.T) {
+	m := previewModel(t)
+	m.Width, m.Height = 120, 14
+	m.setTab(tabChecks)
+	m.Selected, m.Offset = 2, 1
+	m.Render()
+	pane := m.evidencePane
+	if pane.empty() {
+		t.Fatal("split evidence was not displayed")
+	}
+	selected, offset := m.Selected, m.Offset
+	m.Key(fmt.Sprintf("mouse:65:%d:%d:M", pane.x+1, pane.y+1))
+	if m.Selected != selected || m.Offset != offset || m.evidenceOffset != 3 {
+		t.Fatalf("split scroll changed the list position: %d, %d, %d", m.Selected, m.Offset, m.evidenceOffset)
+	}
+	m.Key("?")
+	m.Key("?")
+	if m.Tab != tabChecks || m.Selected != selected || m.Offset != offset || m.evidenceOffset != 3 {
+		t.Fatal("returning from About lost the viewer position")
 	}
 }
 

@@ -300,6 +300,13 @@ func (m *Model) drawDetail(cv *Canvas, x, y, w, h int, r Row, scroll bool) {
 			m.Offset = max(0, len(lines)-bh)
 		}
 		off = m.Offset
+	} else if m.Device == nil {
+		m.evidencePane = rect{x: x, y: y, w: w, h: h}
+		if m.evidenceKind != r.Kind || m.evidenceID != r.ID {
+			m.evidenceKind, m.evidenceID, m.evidenceOffset = r.Kind, r.ID, 0
+		}
+		m.evidenceOffset = min(m.evidenceOffset, max(0, len(lines)-bh))
+		off = m.evidenceOffset
 	}
 	for i := 0; i < bh && off+i < len(lines); i++ {
 		cx := x

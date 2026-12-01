@@ -63,6 +63,7 @@ func (m *Model) draw() *Canvas {
 	defer func() { m.frameRows, m.frameBoard = nil, nil }()
 	w, h := m.Width, m.Height
 	m.hits = m.hits[:0]
+	m.evidencePane = rect{}
 	if w < 30 || h < 10 {
 		return nil
 	}
@@ -228,6 +229,7 @@ func (m *Model) body(cv *Canvas, x, y, w, h int) {
 			m.drawList(cv, ix, iy, iw, ih, rows)
 			return
 		}
+		tag += " · f map"
 	case m.productsOverview():
 		m.productsLayout(cv, x, y, w, h, sel)
 		return
