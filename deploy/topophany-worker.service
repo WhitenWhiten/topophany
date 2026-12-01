@@ -29,7 +29,7 @@ ProtectHome=true
 PrivateTmp=true
 # Raw ICMP intentionally unavailable in this unprivileged template.
 CapabilityBoundingSet=
-RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
 ReadWritePaths=/var/lib/topophany-worker
 TimeoutStopSec=15
 
