@@ -219,6 +219,7 @@ type Proxy struct {
 	SSHKnownHosts   string `json:"ssh_known_hosts,omitempty"`
 }
 type Check struct {
+	GRPCService       string         `json:"grpc_service,omitempty"`
 	MaintenanceUntil  time.Time      `json:"maintenance_until,omitzero"`
 	MaxDurationMS     int            `json:"max_duration_ms,omitempty"`
 	TLSMinDays        int            `json:"tls_min_days,omitempty"`

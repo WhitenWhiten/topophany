@@ -100,6 +100,14 @@ An answer the monitor cannot attribute or read within its budget is a monitor er
 
 A `dns` check with `tcp`, `dot` or `doh` traverses its configured stream proxy path. UDP needs a direct route and never bypasses a configured proxy. `dns.transport` is inside `dns`, so it is part of the measurement contract; leaving it unset writes nothing and leaves every contract hash unchanged. Older collectors and viewers reject the field, so upgrade collectors and all viewers to 1.4.0 or newer before enabling a transport in a topology.
 
+### gRPC health
+
+`grpc-health` calls the standard unary health API. Set `target` to the
+HTTP or HTTPS origin and optionally set `grpc_service` to an individual
+service name. The probe uses HTTP/2 with a bounded response. A valid
+`SERVING` reply passes, `NOT_SERVING` fails, and an unavailable or
+unreadable RPC produces a monitor error. [gRPC health checking](https://grpc.io/docs/guides/health-checking/)
+
 ### Host Resources
 
 Use `host.disk_paths` for up to eight paths in one check. Disk space and

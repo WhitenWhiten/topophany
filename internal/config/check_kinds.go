@@ -45,6 +45,7 @@ var nativeKinds = []checkKind{
 	{"sing-box", optionAdapter, true, validateSingBoxCheck},
 	{"xray", optionAdapter, false, validateProxyStats},
 	{"v2ray", optionAdapter, false, validateProxyStats},
+	{"grpc-health", 0, true, ValidateGRPCHealth},
 }
 
 func validateProxyStats(c model.Config, x model.Check) error {

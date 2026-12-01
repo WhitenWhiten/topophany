@@ -18,6 +18,7 @@ import (
 // can change without touching the contract, so the check keeps its
 // history and in-flight samples stay valid.
 type contract struct {
+	GRPCService   string               `json:"grpc_service,omitempty"`
 	MaxDurationMS int                  `json:"max_duration_ms,omitempty"`
 	TLSMinDays    int                  `json:"tls_min_days,omitempty"`
 	Schema        int                  `json:"schema"`
@@ -51,7 +52,7 @@ func Contract(c model.Config, x model.Check) string {
 
 func measurement(project string, x model.Check, target string, proxies []model.Proxy) string {
 	httpOpt, dnsOpt, adapter, host := measuredOptions(x)
-	b, _ := json.Marshal(contract{MaxDurationMS: x.MaxDurationMS, TLSMinDays: x.TLSMinDays, Schema: 2, Project: project, Check: x.ID, Observer: x.Observer, Kind: x.Kind, Target: target, Timeout: x.TimeoutSeconds, BindIP: x.BindIP, Resolve: x.ResolveIP, Server: x.ServerName, CAFile: x.CAFile, HTTP: httpOpt, DNS: dnsOpt, Adapter: adapter, Host: host, Proxies: proxies})
+	b, _ := json.Marshal(contract{GRPCService: x.GRPCService, MaxDurationMS: x.MaxDurationMS, TLSMinDays: x.TLSMinDays, Schema: 2, Project: project, Check: x.ID, Observer: x.Observer, Kind: x.Kind, Target: target, Timeout: x.TimeoutSeconds, BindIP: x.BindIP, Resolve: x.ResolveIP, Server: x.ServerName, CAFile: x.CAFile, HTTP: httpOpt, DNS: dnsOpt, Adapter: adapter, Host: host, Proxies: proxies})
 	h := sha256.Sum256(b)
 	return hex.EncodeToString(h[:])
 }

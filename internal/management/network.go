@@ -72,7 +72,7 @@ func targetHost(c model.Config, x model.Check) (string, []model.Proxy, error) {
 }
 func (v Constraints) Transport(c model.Config, x model.Check) error {
 	switch x.Kind {
-	case "http", "tcp", "tls", "ssh-banner", "dns", "udp-echo", "icmp", "mihomo", "tailscale", "wireguard", "host", "cloudflared", "cloudflare", "prometheus", "sing-box", "xray", "v2ray", "external":
+	case "http", "tcp", "tls", "ssh-banner", "dns", "udp-echo", "icmp", "mihomo", "tailscale", "wireguard", "host", "cloudflared", "cloudflare", "prometheus", "sing-box", "xray", "v2ray", "grpc-health", "external":
 	default:
 		return errors.New("managed_check_kind_not_supported")
 	}

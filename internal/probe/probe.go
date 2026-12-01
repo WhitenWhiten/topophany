@@ -99,6 +99,8 @@ func (r Runner) Run(ctx context.Context, c model.Config, x model.Check) model.Ob
 	switch x.Kind {
 	case "http":
 		e = r.http(ctx, c, d, x, target, &o)
+	case "grpc-health":
+		e = grpcHealth(ctx, c, d, x, target, &o)
 	case "tcp", "tls", "ssh-banner":
 		e = stream(ctx, d, x, target, &o)
 	case "dns":

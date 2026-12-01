@@ -982,7 +982,7 @@ func (m *Model) openForm(kind, id string) {
 		f.add("DNS expected IPs", strings.Join(x.DNS.ExpectedIPs, ", "), fList, "Expected IPv4 or IPv6 answers").when = func(f *Form) bool { return kindIs("dns")(f) && isAddressType(f) }
 		f.add("DNS expected records", editorJSON(x.DNS.ExpectedRecords), fText, "JSON array of expected record values").when = func(f *Form) bool { return kindIs("dns")(f) && !isAddressType(f) }
 		tlsKind := func(f *Form) bool {
-			return slices.Contains([]string{"http", "tls", "dns", "mihomo", "cloudflare", "cloudflared", "prometheus", "sing-box"}, f.val("Kind"))
+			return slices.Contains([]string{"http", "tls", "dns", "mihomo", "cloudflare", "cloudflared", "prometheus", "sing-box", "grpc-health"}, f.val("Kind"))
 		}
 		f.add("Server name", x.ServerName, fText, "Certificate hostname and SNI override").when = tlsKind
 		f.add("CA file", x.CAFile, fText, "Trusted CA PEM on the executor").when = tlsKind
@@ -991,6 +991,7 @@ func (m *Model) openForm(kind, id string) {
 		editorAdapterFields(f, x.Adapter, kindIs)
 		f.add("Metrics selector", editorJSON(x.Adapter.Prometheus), fText, "JSON with metric name, labels and optional min or max").when = kindIs("prometheus")
 		f.add("Metrics bearer env", x.Adapter.TokenEnv, fText, "Environment variable on the executor").when = kindIs("prometheus")
+		f.add("gRPC service", x.GRPCService, fText, "Health service name. Blank checks the entire server.").when = kindIs("grpc-health")
 		addHostFields(f, x.Host, kindIs("host"))
 		f.add("Notes", x.Notes, fText, "")
 		f.commit = func(c *model.Config) error {
@@ -1000,6 +1001,7 @@ func (m *Model) openForm(kind, id string) {
 			x.ID, x.Name, x.Observer, x.Kind, x.Endpoint, x.Target, x.Service, x.Path, x.Notes = f.val("ID"), f.val("Name"), f.val("Observer"), f.val("Kind"), f.val("Endpoint"), f.val("Target"), f.val("Service"), f.val("Path"), f.val("Notes")
 			x.Link, x.BindIP, x.ResolveIP = f.val("Link"), f.val("Bind IP"), f.val("Resolve IP")
 			x.CAFile = f.val("CA file")
+			x.GRPCService = f.val("gRPC service")
 			if x.Kind != original.Kind {
 				x.HTTP, x.DNS, x.Adapter = model.HTTPOptions{}, model.DNSOptions{}, model.AdapterOptions{}
 				x.External = nil

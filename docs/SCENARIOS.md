@@ -36,6 +36,7 @@
 | A metrics check uses exactly one finite selected series and withholds raw labels and credentials. | `TestPrometheusCheckUsesOneSelectedSeriesAndReportsPolicy` |
 | The sing-box check reports mode and configured group selection without exporting private peer names. | `TestSingBoxReadsOnlyClashModeAndSelectedGroup` |
 | Xray and V2Ray request one read-only traffic counter over loopback HTTP/2 and retain the exact 64-bit result. | `TestProxyStatsReadsExactCounterWithoutReset` |
+| A gRPC health check sends the selected service name and distinguishes serving from a valid not-serving reply. | `TestGRPCHealthUsesNamedServiceAndVerifiedServingStatus` |
 | Collector readiness reflects durable storage, the incident ledger and the alert queue. Metrics report aggregate capacity and authorization denials. | `TestReadinessAndCollectorMetrics` |
 | Host inode, swap and load assertions can be violated independently. An unavailable reading never passes its assertion. | `TestHostInodeSwapAndLoadThresholds` |
 | Host disk checks evaluate every configured path and keep healthy readings when another path is unavailable. | `TestHostMultipleDiskLimitsRetainIndependentReadings` |

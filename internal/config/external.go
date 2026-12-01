@@ -224,6 +224,9 @@ func validateExternal(x model.Check, c model.Config, sources map[string]model.So
 	if x.Adapter.TokenEnv != "" || x.Adapter.RootProxy != "" || x.Adapter.ExpectedMode != "" || len(x.Adapter.ExpectedProviders) > 0 || x.Adapter.Peer != "" || x.Adapter.Interface != "" || x.Adapter.ProviderReference != nil || len(x.Adapter.ExpectedAllowedIPs) > 0 || x.Adapter.ExpectedKeepaliveSeconds != nil || x.Adapter.ExpectedTUN != nil || len(x.Adapter.ProviderMatchModes) > 0 || x.Adapter.TailscaleDiagnostic != "" || x.Adapter.Cloudflared != nil || x.Adapter.Cloudflare != nil || x.Adapter.Prometheus != nil || x.Adapter.ProxyStats != nil {
 		return errors.New("external checks cannot carry adapter options")
 	}
+	if x.GRPCService != "" {
+		return errors.New("external checks cannot carry grpc_service")
+	}
 	if x.Host != nil {
 		return errors.New("external checks cannot carry host options")
 	}

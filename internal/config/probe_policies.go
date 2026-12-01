@@ -10,6 +10,9 @@ import (
 )
 
 func ValidateProbePolicies(c model.Config, x model.Check) error {
+	if x.GRPCService != "" && x.Kind != "grpc-health" {
+		return errors.New("grpc_service requires a grpc-health check")
+	}
 	if x.Adapter.Prometheus != nil && x.Kind != "prometheus" {
 		return errors.New("adapter.prometheus requires a prometheus check")
 	}
