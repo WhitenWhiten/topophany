@@ -27,3 +27,27 @@ func TestChineseDemoUsesLocalizedControlsAndVerdict(t *testing.T) {
 		t.Fatal("unscoped English verdict in Chinese demo")
 	}
 }
+
+func TestNativeFormLanguagePreservesFieldIdentityAndBrowserGate(t *testing.T) {
+	for _, lang := range []string{"zh", "ja"} {
+		m := &Model{Language: lang, nativeTerminal: true}
+		for _, label := range []string{"Availability scope", "DNS expected records", "Host disk paths", "Mihomo root proxy", "New check", "Credential environment"} {
+			if m.terminalText(label) == label {
+				t.Errorf("%s missing %q", lang, label)
+			}
+		}
+		f := &Form{}
+		f.add("Availability scope", "remote", fText, "")
+		if f.val("Availability scope") != "remote" {
+			t.Fatal("translated storage identity")
+		}
+		raw := "vendor supplied failure: policy violation"
+		if m.terminalText(raw) != raw {
+			t.Fatal("external text changed")
+		}
+		m.nativeTerminal = false
+		if m.terminalText("Availability scope") != "Availability scope" {
+			t.Fatal("browser presentation changed")
+		}
+	}
+}

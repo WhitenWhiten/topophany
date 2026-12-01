@@ -91,7 +91,7 @@ func (m *Model) preferencesKey(k string) string {
 	case "pref:apply", "pref:save":
 		s := formPreferences(f)
 		if err := s.Validate(); err != nil {
-			f.err = err.Error()
+			f.err = m.editorError(err.Error())
 			return ""
 		}
 		if k == "pref:save" {
@@ -100,7 +100,7 @@ func (m *Model) preferencesKey(k string) string {
 				var err error
 				path, err = preferences.DefaultPath()
 				if err != nil {
-					f.err = err.Error()
+					f.err = m.editorError(err.Error())
 					return ""
 				}
 			}
@@ -108,7 +108,7 @@ func (m *Model) preferencesKey(k string) string {
 				s.Language = saved.Language
 			}
 			if err := preferences.Save(path, s); err != nil {
-				f.err = err.Error()
+				f.err = m.editorError(err.Error())
 				return ""
 			}
 			m.PreferencesPath = path

@@ -57,7 +57,7 @@ Read what the TUI shows
   topo history CHECK                a check's recent samples
   topo history CHECK --step 1h      how a check fared, hour by hour, from its rollups
   topo --json                       one authenticated snapshot as JSON
-  topo --source direct --profile ID  external resource TUI without a collector
+  topo --source direct --profile ID  external source TUI without a collector
   topo sources list --json           list direct profiles (independent of client profiles)
   topo sources inspect|save|remove --json-stdin  bounded direct configuration API
   topo local list --json             list this machine's own checks: a proxy engine, websites, ports, hosts
@@ -90,7 +90,7 @@ Deploy
   topo renew --bundle DIR --output DIR
                                     issue a new collector certificate under the bundle's CA
   topo backup --data DIR            request a live collector backup
-  topo sync --from DIR --to DIR      backfill retained observations between stopped collectors
+  topo sync --from DIR --to DIR      backfill observations, rollups and incidents (use --live for a running destination)
   topo install                      install a reviewed bundle (--dry-run, --rollback DIR)
   topo alerts status --data DIR     inspect notification delivery without exposing URLs
   topo alerts test --webhook ID      explicitly test one configured notification destination
@@ -118,8 +118,8 @@ synthetic evidence instead; 'topo preview scenarios' lists the scenarios.
 'topo preview --lang LANG' writes the built-in topology and the scenarios in
 another language; by default they follow LC_ALL, LC_MESSAGES or LANG.
 
-Direct also supports --json, status, show and monitor configure/run. It reads
-CPU, memory and the primary disk; it does not establish network reachability.
+Direct supports --json, status, show and monitor configure/run. Resource sources
+report CPU, memory and disk usage. Uptime Kuma reports monitor status and heartbeat time.
 One-shot reads wait at most 15s (--wait overrides); history explicitly fails
 with history_unsupported_in_direct_mode. --direct-root ABS_PATH overrides only
 the private direct configuration root. See docs/DIRECT.md for configuration API 1.

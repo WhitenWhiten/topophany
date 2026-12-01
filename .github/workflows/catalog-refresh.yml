@@ -1,0 +1,151 @@
+name: Refresh signed security catalog
+
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: signed-security-catalog-refresh
+  cancel-in-progress: false
+
+jobs:
+  sign:
+    if: github.repository == 'WhitenWhiten/topophany' && github.ref == 'refs/heads/main' && vars.TOPOPHANY_CATALOG_REFRESH == 'true'
+    runs-on: ubuntu-latest
+    environment: catalog-signing
+    permissions:
+      contents: read
+    outputs:
+      artifact-id: ${{ steps.artifact.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build protected-main verifier without signing credentials
+        run: go build -trimpath -o "$RUNNER_TEMP/topo-catalog" ./cmd/topo
+      - name: Authenticate and refresh existing policy
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          CATALOG_KEY: ${{ secrets.TOPOPHANY_CATALOG_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          work=$(mktemp -d "$RUNNER_TEMP/catalog-sign.XXXXXXXX")
+          trap 'rm -rf "$work"' EXIT
+          test -f .github/topophany-publisher.json
+          test -n "$CATALOG_KEY"
+          base=$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq '.object.sha')
+          [[ "$base" =~ ^[0-9a-f]{40,64}$ ]]
+          gh api "repos/$GH_REPO/git/commits/$base" > "$work/commit.json"
+          gh api "repos/$GH_REPO/contents/update-metadata/security.json?ref=$base" > "$work/previous.json"
+          gh api "repos/$GH_REPO/contents/.github/topophany-publisher.json?ref=$base" > "$work/root.json"
+          python3 - "$work" "$base" <<'PY'
+          import base64, json, os, pathlib, sys
+          work = pathlib.Path(sys.argv[1])
+          previous = json.loads((work/'previous.json').read_text())
+          root = json.loads((work/'root.json').read_text())
+          assert previous['type'] == root['type'] == 'file'
+          assert previous['encoding'] == root['encoding'] == 'base64'
+          old = base64.b64decode(previous['content'])
+          assert len(old) <= 512 << 10
+          assert base64.b64decode(root['content']) == pathlib.Path('.github/topophany-publisher.json').read_bytes(), 'Publisher root changed; rerun from reviewed main'
+          (work/'previous.signed.json').write_bytes(old)
+          (work/'key.json').write_text(os.environ['CATALOG_KEY'])
+          commit = json.loads((work/'commit.json').read_text())
+          assert commit['sha'] == sys.argv[2]
+          (work/'receipt.json').write_text(json.dumps({'schema':1,'base':sys.argv[2],'tree':commit['tree']['sha'],'previous_blob':previous['sha']}))
+          PY
+          unset CATALOG_KEY
+          # This verifies the historical signature before preserving revocations,
+          # advancing the counter and signing with the configured catalog role.
+          "$RUNNER_TEMP/topo-catalog" management release refresh-catalog --trust-file "$GITHUB_WORKSPACE/.github/topophany-publisher.json" --previous "$work/previous.signed.json" --key-file "$work/key.json" --output "$work/security.json"
+          mkdir "$RUNNER_TEMP/catalog-publication"
+          python3 - "$work" "$RUNNER_TEMP/catalog-publication" <<'PY'
+          import base64, hashlib, json, pathlib, sys
+          work, out = map(pathlib.Path, sys.argv[1:])
+          data = (work/'security.json').read_bytes()
+          assert 0 < len(data) <= 512 << 10
+          receipt = json.loads((work/'receipt.json').read_text())
+          receipt['sha256'] = hashlib.sha256(data).hexdigest()
+          payload = json.loads(data)['payload_b64']
+          receipt['expires_at'] = json.loads(base64.urlsafe_b64decode(payload + '=' * (-len(payload) % 4)))['expires_at']
+          (out/'security.json').write_bytes(data)
+          (out/'receipt.json').write_text(json.dumps(receipt))
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: artifact
+        with:
+          name: signed-catalog-publication
+          path: ${{ runner.temp }}/catalog-publication
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: sign
+    runs-on: ubuntu-latest
+    environment: catalog-publication
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.sign.outputs.artifact-id }}
+          path: publication
+          merge-multiple: true
+      - name: Publish inert signed bytes with a compare-and-swap commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # No checkout, Go executable or signing credential in this job.
+          python3 - <<'PY'
+          import base64, datetime, hashlib, json, pathlib, re
+          root = pathlib.Path('publication')
+          assert {p.name for p in root.iterdir()} == {'receipt.json','security.json'}
+          assert all(p.is_file() and not p.is_symlink() for p in root.iterdir())
+          receipt = json.loads((root/'receipt.json').read_text())
+          data = (root/'security.json').read_bytes()
+          assert receipt['schema'] == 1 and 0 < len(data) <= 512 << 10
+          assert hashlib.sha256(data).hexdigest() == receipt['sha256']
+          assert datetime.datetime.now(datetime.timezone.utc) < datetime.datetime.fromisoformat(receipt['expires_at'].replace('Z','+00:00')), 'Signed catalog expired while awaiting publication; rerun refresh'
+          for key in ('base','tree','previous_blob'):
+              assert re.fullmatch('[0-9a-f]{40,64}', receipt[key])
+          pathlib.Path('blob-request.json').write_text(json.dumps({'content':base64.b64encode(data).decode(),'encoding':'base64'}))
+          PY
+          base=$(python3 -c 'import json; print(json.load(open("publication/receipt.json"))["base"])')
+          current=$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq '.object.sha')
+          [ "$base" = "$current" ] || { echo 'Main changed; rerun to retain concurrent policy changes.' >&2; exit 1; }
+          gh api --method POST "repos/$GH_REPO/git/blobs" --input blob-request.json > blob.json
+          python3 - <<'PY'
+          import json
+          receipt = json.load(open('publication/receipt.json'))
+          blob = json.load(open('blob.json'))
+          json.dump({'base_tree':receipt['tree'],'tree':[{'path':'update-metadata/security.json','mode':'100644','type':'blob','sha':blob['sha']}]},open('tree-request.json','w'))
+          PY
+          gh api --method POST "repos/$GH_REPO/git/trees" --input tree-request.json > tree.json
+          python3 - <<'PY'
+          import json
+          receipt = json.load(open('publication/receipt.json'))
+          tree = json.load(open('tree.json'))
+          json.dump({'message':'Refresh signed security catalog','tree':tree['sha'],'parents':[receipt['base']]},open('commit-request.json','w'))
+          PY
+          gh api --method POST "repos/$GH_REPO/git/commits" --input commit-request.json > commit.json
+          python3 - <<'PY'
+          import json
+          commit = json.load(open('commit.json'))
+          json.dump({'sha':commit['sha'],'force':False},open('ref-request.json','w'))
+          PY
+          # A single-parent commit based on the exact observed main can only
+          # fast-forward that head. Any concurrent revocation/update rejects it.
+          gh api --method PATCH "repos/$GH_REPO/git/refs/heads/main" --input ref-request.json

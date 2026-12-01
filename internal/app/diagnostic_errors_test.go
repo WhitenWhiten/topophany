@@ -34,6 +34,18 @@ func TestStructuredErrorsPreserveHealthStatusOutput(t *testing.T) {
 	}
 }
 
+func TestUnknownTopologyFieldNamesTheKeyAndOmitsItsValue(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "topology.json")
+	if err := os.WriteFile(path, []byte(`{"schema":1,"project":"demo","checkz":"secret-canary"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	_, stderr, err := invoke("", "validate", "--config", path, "--json-errors")
+	var result struct{ Error errorDiagnostic }
+	if exitCode(err) != 1 || json.Unmarshal([]byte(stderr), &result) != nil || result.Error.Field != "checkz" || result.Error.Code != "invalid_topology_field" || strings.Contains(stderr, "secret-canary") {
+		t.Fatal(stderr, err)
+	}
+}
+
 func TestStructuredErrorsSuppressFlagParserValues(t *testing.T) {
 	for _, args := range [][]string{
 		{"validate", "--private-flag-canary"},

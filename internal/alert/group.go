@@ -11,15 +11,9 @@ import (
 )
 
 func declaredTargets(c model.Config) map[string]string {
-	nodes := make(map[string]string, len(c.Endpoints))
-	for _, endpoint := range c.Endpoints {
-		nodes[endpoint.ID] = endpoint.Node
-	}
 	targets := make(map[string]string, len(c.Checks))
-	for _, check := range c.Checks {
-		if node := nodes[check.Endpoint]; node != "" {
-			targets[check.ID] = node
-		}
+	for id, route := range routesFor(c) {
+		targets[id] = route.node
 	}
 	return targets
 }

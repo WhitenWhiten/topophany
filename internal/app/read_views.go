@@ -115,11 +115,12 @@ type statusJSON struct {
 		Total int        `json:"total"`
 		Rows  []view.Row `json:"rows"`
 	} `json:"observers"`
-	Ingress   *model.Ingress `json:"ingress,omitempty"`
-	Tabs      []tabBadge     `json:"tabs"`
-	Attention []view.Row     `json:"attention"`
-	Quiet     *quietJSON     `json:"quiet,omitempty"`
-	Services  []view.Row     `json:"services"`
+	Alerts    *model.AlertHealth `json:"alerts,omitempty"`
+	Ingress   *model.Ingress     `json:"ingress,omitempty"`
+	Tabs      []tabBadge         `json:"tabs"`
+	Attention []view.Row         `json:"attention"`
+	Quiet     *quietJSON         `json:"quiet,omitempty"`
+	Services  []view.Row         `json:"services"`
 }
 
 type quietJSON struct {
@@ -133,7 +134,7 @@ func (a *App) status(v view.View, h header, asJSON bool) error {
 	services := v.List(view.Services, "")
 	sort.SliceStable(services, func(i, j int) bool { return view.ServiceRank(services[i]) < view.ServiceRank(services[j]) })
 	word, code := standing(v, attention)
-	s := statusJSON{header: h, Verdict: v.Verdict(), Status: word, Checks: v.Counts(), Incidents: len(v.Snapshot.Incidents), Attention: attention, Services: services, Ingress: v.Snapshot.Ingress}
+	s := statusJSON{header: h, Verdict: v.Verdict(), Status: word, Checks: v.Counts(), Incidents: len(v.Snapshot.Incidents), Attention: attention, Services: services, Ingress: v.Snapshot.Ingress, Alerts: v.Snapshot.Alerts}
 	s.Coverage = v.Coverage()
 	s.Observers.Live, s.Observers.Total = v.Live()
 	s.Observers.Rows = v.List(view.Observers, "")
@@ -166,6 +167,9 @@ func (a *App) status(v view.View, h header, asJSON bool) error {
 	}
 	t.kv("Incidents", strconv.Itoa(s.Incidents))
 	t.kv("Observers", fmt.Sprintf("%d/%d %s", s.Observers.Live, s.Observers.Total, view.Text(v.Language, "live")))
+	if s.Alerts != nil {
+		t.kv(view.Text(v.Language, "Notifications"), view.AlertSummary(v.Language, *s.Alerts))
+	}
 	if in := s.Ingress; in != nil {
 		// A snapshot from before source_count existed still has its listed
 		// sources; do not print "from 0 sources" for it.

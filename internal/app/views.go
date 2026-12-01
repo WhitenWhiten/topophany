@@ -15,7 +15,7 @@ import (
 
 func (a *App) views(ctx context.Context, args []string) error {
 	if len(args) > 0 && helpFlag(args[0]) {
-		_, err := fmt.Fprintln(a.Out, "Usage: topo views list | save|open|remove NAME [options]")
+		_, err := fmt.Fprintln(a.Out, localizedSyntax("Usage: topo views list | save|open|remove NAME [options]"))
 		return err
 	}
 	if len(args) == 0 {

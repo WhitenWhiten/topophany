@@ -99,6 +99,10 @@ func (p *Plan) scope(x model.Check) string {
 	case x.Endpoint != "":
 		return x.Observer + "/asset/" + p.endpoints[x.Endpoint].Node
 	default:
+		switch x.ID {
+		case "path", "asset", "external", "check":
+			return x.Observer + "/check/" + x.ID
+		}
 		return x.Observer + "/" + x.ID
 	}
 }

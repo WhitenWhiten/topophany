@@ -10,7 +10,7 @@ import (
 )
 
 func NewCatalog(root Root, version uint64, minimum string, revokedArtifacts, revokedKeys []string, now time.Time) (Catalog, error) {
-	c := Catalog{Schema: 1, RepositoryID: root.RepositoryID, RootEpoch: root.Trust.Epoch, Version: version, Issued: now.UTC(), Expires: now.UTC().Add(24 * time.Hour), Minimum: minimum, RevokedArtifacts: revokedArtifacts, RevokedKeys: revokedKeys}
+	c := Catalog{Schema: 1, RepositoryID: root.RepositoryID, RootEpoch: root.Trust.Epoch, Version: version, Issued: now.UTC(), Expires: now.UTC().Add(time.Duration(max(24, root.CatalogMaxAgeHours)) * time.Hour), Minimum: minimum, RevokedArtifacts: revokedArtifacts, RevokedKeys: revokedKeys}
 	if e := root.Validate(now); e != nil {
 		return c, e
 	}

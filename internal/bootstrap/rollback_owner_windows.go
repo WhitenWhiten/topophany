@@ -21,5 +21,14 @@ func trustedRollbackPath(ctx context.Context, path string, _ bool) error {
 			break
 		}
 	}
-	return windowsDirectoryACL(ctx, install, "verify")
+	if err := checkDirectoryChain(path); err != nil {
+		return err
+	}
+	if err := windowsDirectoryACL(ctx, install, "anchor"); err != nil {
+		return err
+	}
+	if path == install {
+		return nil
+	}
+	return windowsDirectoryACL(ctx, filepath.Join(install, ".backups"), "verify")
 }

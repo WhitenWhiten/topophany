@@ -104,7 +104,7 @@ func (p *preferenceFlags) resolveWith(lenient bool) (tui.Startup, error) {
 }
 func (a *App) preferences(args []string) error {
 	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" {
-		_, err := fmt.Fprintln(a.Out, "Usage: topo preferences show|set|reset [--preferences PATH]\nSet flags: --lang en|zh|ja --mode network|products --page PAGE --groups-collapsed=BOOL --uniform-cards=BOOL --service-cards=BOOL --full-map=BOOL --map-mode MODE --nerd-font-icons=BOOL")
+		_, err := fmt.Fprintln(a.Out, localizedSyntax("Usage: topo preferences show|set|reset [--preferences PATH]\nSet flags: --lang en|zh|ja --mode network|products --page PAGE --groups-collapsed=BOOL --uniform-cards=BOOL --service-cards=BOOL --full-map=BOOL --map-mode MODE --nerd-font-icons=BOOL"))
 		return err
 	}
 	command := args[0]

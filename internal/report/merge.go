@@ -157,6 +157,11 @@ func MergeBinding(check, contract string, binding model.ExternalBinding, state m
 	if epochChanged {
 		retireEpoch(&state, state.Cursor.Epoch)
 	}
+	// An older checkpoint can establish at least its last accepted sample as
+	// the onset of an ongoing run on both collectors.
+	if state.PolicyRun > 0 && state.PolicySince.IsZero() {
+		state.PolicySince = state.Cursor.ObservedAt
+	}
 	state.Cursor = model.ReportCursor{Mode: mode, Identity: identity, SampleID: r.SampleID, Epoch: r.Epoch, Sequence: cloneUint(r.Sequence), ObservedAt: sampledAt, TimeBasis: r.TimeBasis, Hash: hash}
 	last := model.CloneExternalReport(r)
 	state.Last = &last
@@ -184,20 +189,31 @@ func MergeBinding(check, contract string, binding model.ExternalBinding, state m
 		policy := Evaluate(binding, r)
 		switch policy.Outcome {
 		case PolicyViolation:
+			if state.PolicyRun == 0 || state.PolicySince.IsZero() {
+				state.PolicySince = sampledAt
+			}
+			times := state.PolicyTimes
+			if len(times) >= model.MaxConfirmationSamples {
+				times = times[len(times)-model.MaxConfirmationSamples+1:]
+			}
+			state.PolicyTimes = append(slices.Clone(times), sampledAt)
 			state.PolicyRun = addCount(state.PolicyRun)
 			state.PolicyViolations = addCount(state.PolicyViolations)
 			state.PolicyConfirmed = state.PolicyConfirmed || state.PolicyRun >= int64(policyThreshold)
-		case PolicyUnknown:
-			state.PolicyRun = 0
-			state.PolicyUnknowns = addCount(state.PolicyUnknowns)
-			state.PolicyConfirmed = false
 		default:
 			state.PolicyRun = 0
+			state.PolicySince = time.Time{}
+			state.PolicyTimes = nil
 			state.PolicyConfirmed = false
+			if policy.Outcome == PolicyUnknown {
+				state.PolicyUnknowns = addCount(state.PolicyUnknowns)
+			}
 		}
 	case r.Status != nil:
 		state.StatusSamples = addCount(state.StatusSamples)
 		state.PolicyRun = 0
+		state.PolicySince = time.Time{}
+		state.PolicyTimes = nil
 		switch r.Status.Status {
 		case "up":
 			state.UpRun = addCount(state.UpRun)
@@ -274,6 +290,8 @@ func resetContinuity(state *model.BindingState) {
 
 func resetRuns(state *model.BindingState) {
 	state.UpRun, state.DownRun, state.PolicyRun = 0, 0, 0
+	state.PolicySince = time.Time{}
+	state.PolicyTimes = nil
 }
 
 // evidenceGap reports whether the previous accepted report had already left

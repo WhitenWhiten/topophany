@@ -24,3 +24,22 @@ func TestLocalizedAlertsKeepIncidentIdentity(t *testing.T) {
 		}
 	}
 }
+
+func TestLocalizedSummaryDoesNotMutateEvidence(t *testing.T) {
+	snap, changes := failing(t)
+	v := view.View{Snapshot: snap}
+	r := changes[0].Record
+	r.Summary = "confirmed failure of the listed checks from this observer"
+	original := incidentEvent(v, "incident.opened", r, snap.GeneratedAt)
+	for _, lang := range []string{"zh", "ja"} {
+		translated := original.localized(v, lang)
+		if strings.Contains(translated.Text, r.Summary) || translated.Incident.Summary != r.Summary {
+			t.Fatalf("summary or raw evidence changed incorrectly: %s", lang)
+		}
+	}
+	r.Summary = "external controller says: unreachable"
+	original = incidentEvent(v, "incident.opened", r, snap.GeneratedAt)
+	if !strings.Contains(original.localized(v, "zh").Text, r.Summary) {
+		t.Fatal("external evidence translated")
+	}
+}

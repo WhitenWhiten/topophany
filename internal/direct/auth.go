@@ -280,7 +280,7 @@ type Connection interface {
 }
 
 func (s *Store) Authenticate(ctx context.Context, r Request) (Credential, Connection, error) {
-	if r.Source.AllowsAnonymous() {
+	if r.Source.Adapter != "beszel" {
 		return s.authenticateBearer(r)
 	}
 	if r.Auth.Mode == "anonymous" {
@@ -373,7 +373,7 @@ func (s *Store) Token(ctx context.Context, profile string, entry Entry, now time
 	if e != nil {
 		return "", e
 	}
-	if entry.Source.AllowsAnonymous() {
+	if entry.Source.Adapter != "beszel" {
 		token, err := bearerToken(entry.Source.Adapter, c, entry.Subject)
 		if err == nil && entry.Source.Adapter == cfservermonitor.Name && cfsmJWTExpired(token, now) {
 			return "", fail("auth_required")

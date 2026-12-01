@@ -4,6 +4,7 @@ import (
 	"errors"
 	"path/filepath"
 
+	"github.com/WhitenWhiten/topophany/internal/model"
 	"github.com/WhitenWhiten/topophany/internal/secure"
 )
 
@@ -50,4 +51,12 @@ func (s *Server) CaptureBackup(alerts func() ([]byte, error)) (func(string) erro
 		}
 		return nil
 	}, nil
+}
+
+// WithHistoryConfig keeps the topology and its storage rules consistent for a
+// local replica import. Ingestion and read requests may continue.
+func (s *Server) WithHistoryConfig(importHistory func(model.Config) error) error {
+	s.reloadMu.RLock()
+	defer s.reloadMu.RUnlock()
+	return importHistory(s.generation().config)
 }

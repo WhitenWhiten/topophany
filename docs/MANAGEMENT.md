@@ -100,10 +100,15 @@ operator may hold eight. A connection retains the identity that authenticated
 it first. The controller sends at most 64 detailed unauthorized responses per
 second and uses bare HTTP 429 responses beyond that budget.
 
-Send SIGHUP to either a standalone controller or a collector hosting the
-controller to reload the private management auth file. Validated changes
-apply to new requests. A rejected file leaves the active credentials in
-place. Changing the controller's identity or registrations requires a restart.
+Send SIGHUP after updating the controller policy or the files it references.
+Standalone and embedded controllers validate the installation registry, management
+credentials, signing key, TLS key pair and publisher trust before activating the
+new policy. Existing registrations retain their sequence and generation counters.
+Removing a registration revokes its pending command. Re-enrolling it requires the
+same project, role and observer and a fresh node session. Setting `enabled` to
+`false` suspends management requests on the running listener. SIGHUP can enable
+it again. Changing the bound listener, controller ID, data directory or authority
+epoch requires a restart or a separately provisioned controller.
 
 Create the controller policy; provision a real TLS certificate and private key
 separately. The private key must be a regular private file, not a certificate
@@ -585,17 +590,38 @@ setup commands.
    workflow, source ref and commit, re-inspects all archives and validates the
    publisher signature. The publication job receives only a verification receipt,
    rechecks tag/asset identity, publishes the draft and confirms immutability.
-   It never checks out release source or executes a downloaded binary.
+   The fixed optional `topophany.oci.tar` asset also needs matching release-workflow
+   provenance, exact GitHub size/digest and a Linux amd64/arm64 index. After
+   publication the job downloads those same immutable bytes and copies every
+   platform to GHCR with preserved digests. A retry may verify an already immutable
+   release to finish an interrupted registry copy. Legacy drafts without the OCI
+   asset skip image publication; promotion never rebuilds or adds missing images.
+   The publication job never checks out source or executes downloaded binaries.
 8. Publish a signed security catalog at `update-metadata/security.json` on the
    official repository's `main`. `management release catalog` creates the
    unsigned document (`--trust-file`, increasing `--catalog-version`,
    `--minimum-version`, optional `--revoke-artifacts`/`--revoke-keys`, `--output`);
-   sign it with `release sign --kind catalog`. The catalog expires after 24
-   hours. Arrange a separately controlled scheduled refresh using
+   sign it with `release sign --kind catalog`. The default catalog lifetime is 24 hours. An installed publisher root may set
+   `catalog_max_age_hours` to a value from 24 to 168. A separately controlled manual refresh uses
    `release refresh-catalog --trust-file ROOT --previous SIGNED_CATALOG
    --key-file CATALOG_KEY --output NEW_SIGNED_CATALOG`. Refresh preserves the
-   minimum and revocations and increments the version. This change does not
-   install a scheduled signer or store its secret in GitHub.
+   minimum and revocations and increments the version. For opt-in automation,
+   `.github/workflows/catalog-refresh.yml` runs every six hours and supports manual
+   dispatch. Configure the separate protected `catalog-signing` environment with
+   secret `TOPOPHANY_CATALOG_KEY` (the existing catalog-role signing key JSON),
+   configure `catalog-publication`, and set `TOPOPHANY_CATALOG_REFRESH=true` only
+   after the initial signed catalog and reviewed public root are installed. No
+   workflow generates production keys or establishes initial trust. The signing
+   job has read-only repository access; the publication job has `contents:write`
+   but no signing key, checkout or executable artifact. It writes a single-parent
+   Git commit based on the exact observed main and updates the ref without force:
+   any concurrent main update, including a revocation, makes publication fail.
+   Rerun to authenticate and retain the newer policy; never force that update.
+   Configure branch rules to allow only this reviewed publication identity to
+   perform the catalog update, without granting the signer repository-write
+   credentials. Environment approvals must complete before the configured catalog
+   expiry; monitor skipped/failed refreshes. The default variable is unset, so
+   this workflow does nothing until the administrator opts in.
 
 Root rotation uses an epoch exactly one higher, signed by the old and new root
 thresholds. Verify with `management release rotate-root --trust-file OLD
@@ -608,12 +634,38 @@ release authorization.
 
 The release resolver pins `WhitenWhiten/topophany`, repository ID `1417739003`
 and owner ID `31219380` through the installed root. It accepts exact `vX.Y.Z`
-stable tags and only the named platform assets. Downloads use fixed GitHub/API
-origins and a small HTTPS CDN allowlist, without ambient proxies, forwarded
-credentials or cookies. Redirect count, resolved IPs, body sizes, timeouts,
-archive members and decompression are bounded. Generated source archives,
-Actions artifacts, mirrors, arbitrary URLs, archive links and traversal paths
-are ineligible. GitHub unavailability/rate limits defer new operations.
+stable tags. Set `TOPO_RELEASE_GITHUB_TOKEN` on a controller or helper to use an
+authenticated GitHub API quota. The client sends the token only to the GitHub
+API origin and strips credentials on asset redirects.
+
+### Serving verified updates from a private mirror
+
+An archive mirror serves `sha256/<archive SHA-256>` over HTTPS. Set
+`TOPO_RELEASE_MIRROR` to its base URL to use it with official GitHub metadata.
+For nodes with access only to the mirror, publish a signed release receipt and
+security catalog there as well. On a publisher machine with GitHub access, check
+the published immutable release and review the resulting receipt before signing.
+
+```sh
+topo management release mirror-receipt --trust-file /private/publisher-root.json \
+  --version v1.7.0 --output /private/published.json
+topo management release sign --kind publication --input /private/published.json \
+  --key-files /private/release-key.json --output /private/receipt.json
+```
+
+Copy the signed receipt to `releases/v1.7.0.json`, the current signed catalog to
+`security.json`, and the original archive bytes to their digest paths on the
+mirror. The paths in the example are relative to the mirror's base URL.
+Configure `TOPO_RELEASE_METADATA_MIRROR` on each verifying process and trust the
+mirror's TLS CA in its operating-system trust store. By default the resolver
+fetches archives at the same base. `TOPO_RELEASE_MIRROR` overrides the archive
+location when the two services are separate. Mirror requests use direct HTTPS.
+
+Each node checks the post-publication signature, the embedded release manifest,
+the selected asset identity and digests, and a fresh catalog at or above its
+recorded floor. Keep the mirror's catalog in sync after each refresh or revocation.
+The mirror stores public signed artifacts. Keep signing keys under publisher
+control throughout.
 
 ## Diagnostics, limits and acceptance evidence
 

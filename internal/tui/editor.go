@@ -135,10 +135,10 @@ func (m *Model) save() {
 	}
 	rev, err := m.Edit.Save()
 	if err != nil {
-		m.say("Save failed: "+err.Error(), true)
+		m.say(m.uiFormat("Save failed: %s", m.editorError(err.Error())), true)
 		return
 	}
-	m.say("Saved "+m.Edit.Path+" · revision "+rev[:12]+" · reload the collector and workers (SIGHUP) to apply", false)
+	m.say(m.uiFormat("Saved %s · revision %s · reload the collector and workers (SIGHUP) to apply", m.Edit.Path, rev[:12]), false)
 }
 
 // --- modals ------------------------------------------------------------------
@@ -158,10 +158,16 @@ type modal struct {
 var addItems = []menuItem{{"b", "Application — business grouping", "application", ""}, {"n", "Node — host, VM, container or external party", "node", ""}, {"l", "Link — directed connection between nodes", "link", ""}, {"p", "Endpoint — an address on a node", "endpoint", ""}, {"s", "Service — something hosted on a node", "service", ""}, {"o", "Observer — a place checks run from", "observer", ""}, {"t", "Path — declared route an observer takes", "path", ""}, {"c", "Check — a probe that produces evidence", "check", ""}}
 
 func (m *Model) confirm(title string, lines []string, yes func() string) {
-	m.modal = &modal{kind: "confirm", title: title, lines: lines, yes: yes}
+	for i, line := range lines {
+		lines[i] = m.terminalText(line)
+	}
+	m.modal = &modal{kind: "confirm", title: m.terminalText(title), lines: lines, yes: yes}
 }
 func (m *Model) info(title string, lines ...string) {
-	m.modal = &modal{kind: "info", title: title, lines: lines}
+	for i, line := range lines {
+		lines[i] = m.terminalText(line)
+	}
+	m.modal = &modal{kind: "info", title: m.terminalText(title), lines: lines}
 }
 
 func (m *Model) selectedRow() (Row, bool) {
@@ -202,7 +208,7 @@ func (m *Model) editKey(k string) {
 		}
 		m.info("Read-only collector view",
 			"Collectors deliberately expose no remote configuration writes,",
-			"so "+what+" cannot be changed from here.",
+			m.uiFormat("so %s cannot be changed from here.", m.terminalText(what)),
 			"",
 			"Edit the reviewed topology file on its host instead:",
 			"",
@@ -256,16 +262,16 @@ func (m *Model) editKey(k string) {
 }
 
 func (m *Model) confirmDelete(kind, id string) {
-	m.confirm("Delete "+kind+" “"+id+"”?", []string{"The whole topology is re-validated after the delete.", "If anything still references " + id + ", the delete is refused", "and the reference is named so you can fix it first.", "", "y delete   ·   Esc keep"}, func() string {
+	m.confirm(m.uiFormat("Delete %s “%s”?", m.entityKind(kind), id), []string{"The whole topology is re-validated after the delete.", m.uiFormat("If anything still references %s, the delete is refused", id), "and the reference is named so you can fix it first.", "", "y delete   ·   Esc keep"}, func() string {
 		err := m.Edit.Apply(func(c *model.Config) error { return remove(c, kind, id) })
 		if err != nil {
-			m.say("Cannot delete "+id+": "+err.Error(), true)
+			m.say(m.uiFormat("Cannot delete %s: %s", id, m.editorError(err.Error())), true)
 		} else {
 			if kind == "application" && m.Application == id {
 				m.Application = ""
 			}
 			m.rebuild()
-			m.say("Deleted "+kind+" "+id+" (u to undo, ^S to save)", false)
+			m.say(m.uiFormat("Deleted %s %s (u to undo, ^S to save)", m.entityKind(kind), id), false)
 		}
 		return ""
 	})
@@ -277,7 +283,7 @@ func (m *Model) applicationMenu() {
 	for _, app := range apps {
 		items = append(items, menuItem{label: app.Name, hint: app.ID})
 	}
-	m.modal = &modal{kind: "menu", title: "Applications", items: items, pick: func(i int) string {
+	m.modal = &modal{kind: "menu", title: m.ui("Applications"), items: items, pick: func(i int) string {
 		if i == 0 {
 			m.openForm("application", "")
 			return ""
@@ -358,7 +364,7 @@ func (m *Model) modalKey(k string) string {
 		case "submit":
 			err := m.Edit.Apply(f.commit)
 			if err != nil {
-				f.err = err.Error()
+				f.err = m.editorError(err.Error())
 				return ""
 			}
 			m.modal = nil
@@ -371,7 +377,7 @@ func (m *Model) modalKey(k string) string {
 			if f.orig != "" {
 				verb = "Updated "
 			}
-			m.say(verb+f.kind+" "+id+" to the draft (u undo · ^S save)", false)
+			m.say(m.uiFormat(verb+"%s %s to the draft (u undo · ^S save)", m.entityKind(f.kind), id), false)
 			m.selectEntity(f.kind, id)
 		}
 	}
@@ -781,7 +787,7 @@ func (m *Model) openForm(kind, id string) {
 			if p, ok := lookupPlace(f.val("Place")); ok && f.val("Lat") == "" && f.val("Lon") == "" {
 				f.get("Lat").value = strconv.FormatFloat(p.lat, 'f', -1, 64)
 				f.get("Lon").value = strconv.FormatFloat(p.lon, 'f', -1, 64)
-				f.note = "Filled coordinates for " + p.name
+				f.note = m.uiFormat("Filled coordinates for %s", p.name)
 			}
 		}
 		f.add("Lat", lat, fFloat, "Latitude −90…90 (declared placement for the geo map)")
@@ -960,6 +966,9 @@ func (m *Model) openForm(kind, id string) {
 		f.add("Application", x.Application, fChoice, "Independent checks only; service checks inherit scope", optional(ids(c.Applications, func(a model.Application) string { return a.ID }))...)
 		f.add("Environment", x.Environment, fText, "Independent checks only; leave blank when Service is set")
 		f.add("Service", x.Service, fChoice, "Evidence counts toward this service", optional(ids(c.Services, func(n model.Service) string { return n.ID }))...)
+		f.add("Availability scope", x.AvailabilityScope, fChoice, "HTTP evidence for this service", "", "remote", "local", "user_entry").when = func(f *Form) bool {
+			return f.val("Kind") == "http" && f.val("Service") != ""
+		}
 		f.add("Path", x.Path, fChoice, "Declared path (same observer)", optional(ids(c.Paths, func(n model.Path) string { return n.ID }))...).when = func(f *Form) bool { return remote(f) && f.val("Kind") != "cloudflared" }
 		f.add("Link", x.Link, fChoice, "Declared link measured by this check", optional(ids(c.Links, func(n model.Link) string { return n.ID }))...).when = remote
 		f.add("Bind IP", x.BindIP, fText, "Local address used to initiate the connection").when = dials
@@ -1042,6 +1051,7 @@ func (m *Model) openForm(kind, id string) {
 			x.Link, x.BindIP, x.ResolveIP = f.val("Link"), f.val("Bind IP"), f.val("Resolve IP")
 			x.CAFile = f.val("CA file")
 			x.GRPCService = f.val("gRPC service")
+			x.AvailabilityScope = f.val("Availability scope")
 			if x.Kind != original.Kind {
 				x.HTTP, x.DNS, x.Adapter = model.HTTPOptions{}, model.DNSOptions{}, model.AdapterOptions{}
 				x.External = nil

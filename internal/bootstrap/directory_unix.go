@@ -3,6 +3,7 @@
 package bootstrap
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -120,4 +121,15 @@ func makeTrustedDirectory(path string, perm os.FileMode, trusted []int, uid, gid
 		_ = f.Close()
 	}
 	return err
+}
+
+func restrictPrivateDirectory(_ context.Context, path string) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return errors.New("private path must be a directory")
+	}
+	return os.Chmod(path, 0700)
 }

@@ -387,7 +387,7 @@ func (h *Helper) Handle(ctx context.Context, request HelperRequest) (management.
 				return fail(e.Error())
 			}
 		}
-		if e = previous.Catalog.Permits(resolved.Manifest, resolved.Artifact, resolved.Envelope); e != nil {
+		if e = resolved.CheckCatalog(previous.Catalog); e != nil {
 			return fail(e.Error())
 		}
 		if !sameVersion {
@@ -465,7 +465,7 @@ func (h *Helper) Handle(ctx context.Context, request HelperRequest) (management.
 	if e = h.acceptCatalog(previous.Catalog); e != nil {
 		return fail(e.Error())
 	}
-	if e = previous.Catalog.Permits(resolved.Manifest, resolved.Artifact, resolved.Envelope); e != nil {
+	if e = resolved.CheckCatalog(previous.Catalog); e != nil {
 		return fail(e.Error())
 	}
 	configuration, err := h.effects.Configuration(ctx)

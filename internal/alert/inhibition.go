@@ -35,21 +35,19 @@ func snapshotDependencies(s model.Snapshot) *dependencyHealth {
 	for _, svc := range s.Topology.Services {
 		d.services[svc.ID] = svc.DependsOn
 	}
+	pathStates := make(map[string]string, len(s.Paths))
+	for _, state := range s.Paths {
+		pathStates[state.ID] = state.Health
+	}
 	for _, path := range s.Topology.Paths {
+		d.down[dependency{"path", path.ID, path.Observer}] = pathStates[path.ID] == "down"
 		d.paths[path.ID] = path.DependsOn
 	}
 	states := map[dependency][]model.CheckState{}
 	for _, state := range s.Checks {
 		check := d.declared[state.ID]
-		if check.Service != "" {
+		if check.Service != "" && check.Kind != "external" {
 			ref := dependency{"service", check.Service, check.Observer}
-			states[ref] = append(states[ref], state)
-		}
-		if check.Path != "" {
-			if state.Last != nil && state.Last.Evidence == "reported" {
-				state.Health = "unknown"
-			}
-			ref := dependency{"path", check.Path, check.Observer}
 			states[ref] = append(states[ref], state)
 		}
 	}

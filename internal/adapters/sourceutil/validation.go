@@ -20,6 +20,7 @@ type SourcePolicy struct {
 	Adapter            string
 	BaseName           string
 	CredentialOptional bool
+	AllowAPISuffix     bool // A status-page slug may itself be named "api".
 }
 
 // ValidateSource accepts a simple server base URL and an explicit credential
@@ -50,7 +51,7 @@ func ValidateSource(s model.Source, policy SourcePolicy) error {
 			}
 		}
 	}
-	if strings.Contains(u.Path, "//") || strings.HasSuffix(strings.TrimRight(u.Path, "/"), "/api") {
+	if strings.Contains(u.Path, "//") || !policy.AllowAPISuffix && strings.HasSuffix(strings.TrimRight(u.Path, "/"), "/api") {
 		return fmt.Errorf("%s target must be the %s base URL before /api", policy.Adapter, policy.BaseName)
 	}
 	if (!policy.CredentialOptional || s.CredentialEnv != "") && !environmentName(s.CredentialEnv) {

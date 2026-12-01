@@ -21,7 +21,8 @@ import (
 )
 
 func configureUpdateController(c *management.Controller) {
-	if c.Policy.PublisherTrust == "" {
+	path := c.Policy.PublisherTrust
+	if path == "" {
 		return
 	}
 	cache := &releaseCache{entries: map[string]update.Resolution{}}
@@ -29,7 +30,7 @@ func configureUpdateController(c *management.Controller) {
 		if status.OS != "linux" {
 			return errors.New("managed_updates_require_linux_systemd")
 		}
-		root, e := update.LoadRoot(c.Policy.PublisherTrust, false)
+		root, e := update.LoadRoot(path, false)
 		if e != nil {
 			return e
 		}
@@ -52,11 +53,15 @@ func configureUpdateController(c *management.Controller) {
 		return checkUpdatePeers(resolved.Manifest, status, inventory, time.Now())
 	}
 }
+
 func (a *App) releaseManagement(ctx context.Context, args []string) error {
 	if len(args) == 0 {
 		return errors.New("use release verify or sign")
 	}
 	switch args[0] {
+	case "help", "--help", "-h":
+		_, err := fmt.Fprintln(a.Out, localizedSyntax("Usage: topo management release keygen|manifest|sign|verify|verify-local|mirror-receipt|catalog|refresh-catalog|rotate-root [options]"))
+		return err
 	case "rotate-root":
 		f := a.flags("management release rotate-root")
 		rootPath := f.String("trust-file", "", "previous locally trusted publisher root")
@@ -199,6 +204,31 @@ func (a *App) releaseManagement(ctx context.Context, args []string) error {
 		}
 		return printJSON(a.Out, result)
 
+	case "mirror-receipt":
+		f := a.flags("management release mirror-receipt")
+		trust := f.String("trust-file", "", "locally installed publisher root")
+		version := f.String("version", "", "exact published stable tag")
+		out := f.String("output", "", "new private receipt file to review and sign")
+		if err := parsed(f, args[1:]); err != nil {
+			return err
+		}
+		root, err := update.LoadRoot(*trust, false)
+		if err != nil {
+			return err
+		}
+		if *out == "" {
+			return errors.New("specify a new receipt output file")
+		}
+		source := update.NewGitHub()
+		defer source.Close()
+		receipt, err := source.MirrorReceipt(ctx, root, *version, time.Now())
+		if err != nil {
+			return err
+		}
+		if _, err = os.Lstat(*out); !os.IsNotExist(err) {
+			return errors.New("receipt output already exists")
+		}
+		return management.WriteLocal(*out, management.Marshal(receipt))
 	case "verify":
 		f := a.flags("management release verify")
 		path := f.String("trust-file", "", "locally installed publisher root")
@@ -223,7 +253,7 @@ func (a *App) releaseManagement(ctx context.Context, args []string) error {
 		f := a.flags("management release sign")
 		path := f.String("input", "", "reviewed metadata JSON")
 		keyPaths := f.String("key-files", "", "comma-separated local signing key files")
-		kind := f.String("kind", "", "manifest, catalog or root")
+		kind := f.String("kind", "", "manifest, publication, catalog or root")
 		out := f.String("output", "", "new signed envelope path")
 		if e := parsed(f, args[1:]); e != nil {
 			return e
@@ -232,6 +262,8 @@ func (a *App) releaseManagement(ctx context.Context, args []string) error {
 		switch *kind {
 		case "manifest":
 			domain = update.ReleaseDomain
+		case "publication":
+			domain = update.PublicationDomain
 		case "catalog":
 			domain = update.CatalogDomain
 		case "root":
@@ -400,7 +432,7 @@ func (c *releaseCache) resolve(ctx context.Context, source releaseMetadata, root
 	}
 	catalog, err := source.Catalog(ctx, root, resolved.Catalog.Version, now)
 	if err == nil {
-		err = catalog.Permits(resolved.Manifest, resolved.Artifact, resolved.Envelope)
+		err = resolved.CheckCatalog(catalog)
 	}
 	if err == nil {
 		resolved.Catalog = catalog

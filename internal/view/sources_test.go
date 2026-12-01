@@ -65,3 +65,18 @@ func TestD1SourceStatesCountsAndClocks(t *testing.T) {
 		t.Fatal(status)
 	}
 }
+
+func TestDirectStatusSamplesCountWithoutClaimingMonitorHealth(t *testing.T) {
+	now := time.Now().UTC()
+	until := now.Add(time.Minute)
+	snap := model.Snapshot{GeneratedAt: now, Direct: &model.DirectInfo{Sources: []model.DirectSource{{ID: "kuma", Adapter: "uptime-kuma", State: "connected", LastAttemptAt: &now, ContactValidUntil: &until}}}, Topology: model.Config{Checks: []model.Check{{ID: "status", External: &model.ExternalBinding{Source: "kuma", Object: "42", Report: model.ReportTypeStatus}}}}, External: []model.ExternalBindingView{{Check: "status", Source: "kuma", Object: "42", ReportType: model.ReportTypeStatus, Health: "down", Freshness: "fresh", SampledAt: now, ValidUntil: until, DataDeadline: until, ContactDeadline: until, Report: &model.ExternalReport{Status: &model.StatusReport{Status: "down"}}}}}
+	status, _ := (View{Snapshot: snap, Now: now}).SourcesStatus()
+	if status.State != "ready" || status.Counts.Current != 1 || status.Counts.Selected != 1 {
+		t.Fatal("current reported status missing from source acquisition", status)
+	}
+	snap.External[0].Freshness = "stale"
+	status, _ = (View{Snapshot: snap, Now: now}).SourcesStatus()
+	if status.State != "unavailable" || status.Counts.Stale != 1 || status.Reason != "samples_stale" {
+		t.Fatal("stale status counted as current", status)
+	}
+}

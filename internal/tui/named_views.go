@@ -31,7 +31,7 @@ func (m *Model) savedViews() {
 	for _, entry := range saved.Items {
 		items = append(items, menuItem{label: entry.Name})
 	}
-	m.modal = &modal{kind: "menu", title: "Saved views", items: items, pick: func(i int) string {
+	m.modal = &modal{kind: "menu", title: m.terminalText("Saved views"), items: items, pick: func(i int) string {
 		return m.applyNamedView(saved.Items[i])
 	}}
 }

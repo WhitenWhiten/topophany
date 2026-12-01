@@ -18,16 +18,25 @@ func DirectText(key string) string {
 
 // DirectConnection names the actual sources, including mixed-vendor profiles.
 func DirectConnection(status SourcesStatus) string {
-	adapter := ""
+	adapter, mixed, reported := "", false, false
 	for _, src := range status.Sources {
-		if adapter != "" && adapter != src.Adapter {
-			return DirectText("connection_mixed")
-		}
+		mixed = mixed || adapter != "" && adapter != src.Adapter
+		reported = reported || src.Adapter == "uptime-kuma"
 		adapter = src.Adapter
+	}
+	if mixed {
+		if reported {
+			return DirectText("connection_sources")
+		}
+		return DirectText("connection_mixed")
 	}
 	switch adapter {
 	case "beszel":
 		return DirectText("connection")
+	case "nezha":
+		return DirectText("connection_nezha")
+	case "uptime-kuma":
+		return DirectText("connection_uptime_kuma")
 	case "komari":
 		return DirectText("connection_komari")
 	case "cf-server-monitor":
@@ -35,6 +44,19 @@ func DirectConnection(status SourcesStatus) string {
 	default:
 		return DirectText("connection_mixed")
 	}
+}
+
+// DirectWord keeps resource-only presentation stable while status bindings use
+// the broader reported-data vocabulary. Neither wording asserts reachability.
+func (v View) DirectWord(key string) string {
+	for _, check := range v.Snapshot.Topology.Checks {
+		if check.External != nil && check.External.Report == "status" {
+			if word := DirectText(key + "_reported"); word != "" {
+				return word
+			}
+		}
+	}
+	return DirectText(key)
 }
 
 func (v View) DirectConnection() string {
@@ -49,9 +71,9 @@ func (v View) directVerdict() Verdict {
 	} else if status.State == "partial" {
 		glyph = "▲"
 	}
-	text := DirectText(status.State)
+	text := v.DirectWord(status.State)
 	if status.Reason == "samples_stale" {
-		text = DirectText(status.Reason)
+		text = v.DirectWord(status.Reason)
 	}
 	return Verdict{State: status.State, Glyph: glyph, Text: text}
 }

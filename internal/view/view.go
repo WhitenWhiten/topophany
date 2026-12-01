@@ -318,7 +318,7 @@ func (v View) Calm() (state, headline, more string) {
 func (v View) calm() (state, headline, more string) {
 	if v.Snapshot.Direct != nil && !v.Draft && !v.Cached {
 		verdict := v.directVerdict()
-		return verdict.State, verdict.Glyph + " " + verdict.Text, DirectText("scope")
+		return verdict.State, verdict.Glyph + " " + verdict.Text, v.DirectWord("scope")
 	}
 	switch {
 	case v.Draft:

@@ -14,6 +14,7 @@ import (
 
 	"github.com/WhitenWhiten/topophany/internal/adapters/sourceutil"
 	"github.com/WhitenWhiten/topophany/internal/model"
+	"github.com/WhitenWhiten/topophany/internal/secure"
 	"github.com/WhitenWhiten/topophany/internal/source"
 )
 
@@ -41,39 +42,11 @@ func (a Adapter) Collect(ctx context.Context, io source.IO, s model.Source, requ
 		}
 		wanted[id] = true
 	}
-	if code := sourceutil.ReadBudget(s, io.Pages(), 1); code != "" {
-		return nil, failure(code)
-	}
-	if ctx.Err() != nil {
-		return nil, failure("source_canceled")
-	}
-	token, err := io.Credential(ctx, s)
+	records, token, err := inventory(ctx, io, s, s.MaxObjects)
 	if err != nil {
-		return nil, failure(sourceutil.IOFailureCode(ctx, err))
+		return nil, err
 	}
-	if !sourceutil.ValidCredential(token, 12, 1024-len("Bearer ")) {
-		return nil, failure("nezha_credential")
-	}
-	url := strings.TrimRight(s.Target, "/") + "/api/v1/server"
-	resp, err := sourceutil.Get(ctx, io, s, url, map[string]string{
-		"Accept": "application/json", "Authorization": "Bearer " + token,
-	})
-	if err != nil {
-		return nil, failure(source.Code(err))
-	}
-	switch resp.Status {
-	case http.StatusOK:
-	case http.StatusUnauthorized, http.StatusForbidden:
-		return nil, failure("nezha_auth")
-	case http.StatusTooManyRequests:
-		return nil, failure("nezha_rate_limited")
-	default:
-		return nil, failure("nezha_http")
-	}
-	if !sourceutil.JSONContentType(resp.ContentType) {
-		return nil, failure("nezha_content_type")
-	}
-	readings, err := decodeInventory(resp.Body, wanted, s.MaxObjects)
+	readings, err := decodeInventory(records, wanted)
 	if err != nil {
 		return nil, err
 	}
@@ -99,26 +72,98 @@ func failure(code string) error {
 // and limits ignored fields before the selected resources are decoded.
 type object map[string]json.RawMessage
 
-func decodeInventory(body []byte, wanted map[uint64]bool, maxObjects int) ([]source.Reading, error) {
+func inventory(ctx context.Context, io source.IO, s model.Source, maxObjects int) ([]object, string, error) {
+	if err := (Adapter{}).Validate(s); err != nil {
+		return nil, "", err
+	}
+	if code := sourceutil.ReadBudget(s, io.Pages(), 1); code != "" {
+		return nil, "", failure(code)
+	}
+	if ctx.Err() != nil {
+		return nil, "", failure("source_canceled")
+	}
+	token, err := io.Credential(ctx, s)
+	if err != nil {
+		return nil, "", failure(sourceutil.IOFailureCode(ctx, err))
+	}
+	if !sourceutil.ValidCredential(token, 12, 1024-len("Bearer ")) {
+		return nil, "", failure("nezha_credential")
+	}
+	url := strings.TrimRight(s.Target, "/") + "/api/v1/server"
+	resp, err := sourceutil.Get(ctx, io, s, url, map[string]string{
+		"Accept": "application/json", "Authorization": "Bearer " + token,
+	})
+	if err != nil {
+		return nil, "", failure(source.Code(err))
+	}
+	switch resp.Status {
+	case http.StatusOK:
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return nil, "", failure("nezha_auth")
+	case http.StatusTooManyRequests:
+		return nil, "", failure("nezha_rate_limited")
+	default:
+		return nil, "", failure("nezha_http")
+	}
+	if !sourceutil.JSONContentType(resp.ContentType) {
+		return nil, "", failure("nezha_content_type")
+	}
+	body := resp.Body
 	if sourceutil.JSONBudget(body, 128, model.MaxSourceObjects, 32768) != nil {
-		return nil, failure("nezha_json")
+		return nil, "", failure("nezha_json")
 	}
 	var envelope object
 	if json.Unmarshal(body, &envelope) != nil || envelope == nil {
-		return nil, failure("nezha_json")
+		return nil, "", failure("nezha_json")
 	}
 	var success bool
 	if json.Unmarshal(envelope["success"], &success) != nil || !success {
-		return nil, failure("nezha_response")
+		return nil, "", failure("nezha_response")
 	}
 	// Nezha omits the data field for an empty authorized inventory.
 	var records []object
 	if raw, ok := envelope["data"]; ok && json.Unmarshal(raw, &records) != nil {
-		return nil, failure("nezha_json")
+		return nil, "", failure("nezha_json")
 	}
 	if len(records) > maxObjects {
-		return nil, failure("object_budget")
+		return nil, "", failure("object_budget")
 	}
+	return records, token, nil
+}
+
+func ValidObjectID(id string) bool {
+	n, e := strconv.ParseUint(id, 10, 64)
+	return e == nil && n != 0 && strconv.FormatUint(n, 10) == id
+}
+
+func Discover(ctx context.Context, io source.IO, s model.Source) ([]source.DiscoveredObject, error) {
+	records, token, err := inventory(ctx, io, s, 1000)
+	if err != nil {
+		return nil, err
+	}
+	seen := map[uint64]bool{}
+	result := make([]source.DiscoveredObject, 0, len(records))
+	for _, r := range records {
+		var id uint64
+		if json.Unmarshal(r["id"], &id) != nil || id == 0 || seen[id] {
+			return nil, failure("nezha_record_identity")
+		}
+		seen[id] = true
+		key := strconv.FormatUint(id, 10)
+		if strings.Contains(key, token) {
+			return nil, failure("nezha_credential_reflection")
+		}
+		var name string
+		_ = json.Unmarshal(r["name"], &name)
+		name = strings.TrimSpace(secure.Text(name))
+		if name == "" || len(name) > 128 || strings.Contains(name, token) {
+			name = "Server " + key
+		}
+		result = append(result, source.DiscoveredObject{ID: key, Name: name})
+	}
+	return result, nil
+}
+func decodeInventory(records []object, wanted map[uint64]bool) ([]source.Reading, error) {
 	readings := make([]source.Reading, 0, len(wanted))
 	seen := make(map[uint64]bool, len(records))
 	for _, record := range records {

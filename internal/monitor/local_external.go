@@ -30,7 +30,7 @@ func (l *Local) recordExternal(v model.Observation, x model.Check) {
 	v.ReceivedAt = now
 	v.External.Report = normalized
 	update := report.BeginState(l.external)
-	update.Apply(v, *x.External, model.ExternalRule{FailureThreshold: x.FailureThreshold, RecoveryThreshold: x.RecoveryThreshold, PolicyThreshold: x.PolicyThreshold})
+	update.Apply(v, *x.External, x.ExternalRule())
 	sizes, err := l.externalSizes.Updated(update)
 	if err != nil || sizes.Total > localExternalStateBytes {
 		return

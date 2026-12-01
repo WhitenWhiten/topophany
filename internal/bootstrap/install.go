@@ -29,7 +29,8 @@ type savedFile struct {
 	SHA256 string `json:"sha256,omitempty"`
 }
 type installation struct {
-	TaskXML string `json:"task_xml,omitempty"`
+	WindowsPrior *windowsServiceState `json:"windows_prior,omitempty"`
+	TaskXML      string               `json:"task_xml,omitempty"`
 
 	Manifest   Manifest    `json:"manifest"`
 	Files      []savedFile `json:"files"`
@@ -97,6 +98,9 @@ func checkBundle(dir string, v *verified) (Manifest, error) {
 	if m.Role != "client" && (!cleanTarget(m.DataDir, m.Platform) || m.Platform != "windows" && (!config.ID(m.User) || m.User == "root")) {
 		return m, errors.New("invalid data directory or service user")
 	}
+	if m.WindowsSCM && (m.Platform != "windows" || m.Role == "client") {
+		return m, errors.New("invalid SCM role")
+	}
 	if m.NamedWorker && m.Role != "worker" {
 		return m, errors.New("named-worker requires the worker role")
 	}
@@ -162,12 +166,21 @@ func checkBundle(dir string, v *verified) (Manifest, error) {
 		if err := validateObserver(m.Role, m.Observer, c); err != nil {
 			return m, err
 		}
-		name, file, expected, e := service(Options{Server: m.Server, Role: m.Role, Platform: m.Platform, User: m.User, InstallDir: m.InstallDir, DataDir: m.DataDir, Observer: m.Observer, Config: c, NamedWorker: m.NamedWorker})
+		name, file, expected, e := service(Options{legacyWindowsTask: !m.WindowsSCM, Server: m.Server, Role: m.Role, Platform: m.Platform, User: m.User, InstallDir: m.InstallDir, DataDir: m.DataDir, Observer: m.Observer, Config: c, NamedWorker: m.NamedWorker})
 		if e != nil || file != m.ServiceFile || name != m.Service {
 			return m, errors.New("unexpected service destination")
 		}
 		raw, e := secure.ReadBounded(filepath.Join(dir, "service"), 1<<20)
-		if e != nil || !bytes.Equal(raw, expected) {
+		// Pre-SCM Linux bundles used ping raw sockets. Accept only that exact
+		// historical unit, still covered by the review receipt.
+		legacy := bytes.ReplaceAll(expected, []byte("AmbientCapabilities=\nCapabilityBoundingSet=\n"), []byte("AmbientCapabilities=CAP_NET_RAW\nCapabilityBoundingSet=CAP_NET_RAW\n"))
+		compatible := false
+		for _, check := range c.Checks {
+			if m.Platform == "linux" && check.Observer == m.Observer && check.Kind == "icmp" && check.Scheduled() && bytes.Equal(raw, legacy) {
+				compatible = true
+			}
+		}
+		if e != nil || (!bytes.Equal(raw, expected) && !compatible) {
 			return m, errors.New("service differs from reviewed manifest")
 		}
 		v.service = raw
@@ -251,7 +264,7 @@ func Install(ctx context.Context, dir string, dry bool, expected string) (Manife
 		return m, "", e
 	}
 	if runtime.GOOS == "windows" {
-		if e = restrictWindowsDirectory(ctx, m.InstallDir); e != nil {
+		if e = restrictInstallWindows(ctx, m, m.InstallDir); e != nil {
 			return m, "", e
 		}
 	}
@@ -281,6 +294,13 @@ func Install(ctx context.Context, dir string, dry bool, expected string) (Manife
 	if e = secure.MkdirAll(backups, 0700); e != nil {
 		return m, "", e
 	}
+	// The backup root must have an explicit protected DACL before key
+	// creation, and before SCM removes inherited grants from the install root.
+	if runtime.GOOS == "windows" {
+		if e = restrictWindowsDirectory(ctx, backups); e != nil {
+			return m, "", e
+		}
+	}
 	key, e := rollbackKey(ctx, m.InstallDir, true)
 	if e != nil {
 		return m, "", e
@@ -291,6 +311,12 @@ func Install(ctx context.Context, dir string, dry bool, expected string) (Manife
 	}
 	record := installation{Manifest: m, WasActive: serviceActive(ctx, m), WasEnabled: serviceEnabled(ctx, m)}
 	if runtime.GOOS == "windows" && m.Role != "client" {
+		if m.WindowsSCM {
+			record.WindowsPrior, e = exportWindowsService(ctx, m)
+			if e != nil {
+				return m, backup, e
+			}
+		}
 		record.TaskXML, e = exportWindowsTask(ctx, m)
 		if e != nil {
 			return m, backup, e
@@ -385,7 +411,7 @@ func Install(ctx context.Context, dir string, dry bool, expected string) (Manife
 		case err != nil && !os.IsNotExist(err):
 			return fail(err)
 		}
-		if e = prepareDataDirectory(ctx, m.DataDir, uid, gid); e != nil {
+		if e = prepareBundleData(ctx, m, uid, gid); e != nil {
 			return fail(e)
 		}
 		// The service makes its own lock file; here it is only looked at.
@@ -400,7 +426,7 @@ func Install(ctx context.Context, dir string, dry bool, expected string) (Manife
 				return fail(e)
 			}
 		}
-		if runtime.GOOS == "windows" {
+		if runtime.GOOS == "windows" && !m.WindowsSCM {
 			if e = windowsDirectoryACL(ctx, m.DataDir, "verify"); e != nil {
 				return fail(e)
 			}

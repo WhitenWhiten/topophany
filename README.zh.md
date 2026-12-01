@@ -2,6 +2,8 @@
   <img src="docs/assets/banner.png" alt="Topophany — 场所的显现" width="100%">
 </h1>
 
+原生运维（部署、通知、恢复、同步与 Windows SCM）：[English](docs/OPERATIONS.md) · [简体中文](docs/OPERATIONS.zh.md) · [日本語](docs/OPERATIONS.ja.md)。
+
 <p align="center"><b>从哪里出发，经由哪条路径，抵达了什么——依据又是什么。</b></p>
 
 <p align="center">
@@ -35,7 +37,7 @@
 - **不只知道坏了，还知道坏在哪。** 每项检查都从你命名的观测点发起。从成都不通、从纽约正常，说明出问题的是成都那条路径，而不是服务器宕机。
 - **讲证据，不只看颜色。** 健康状态、证据来源和新鲜度分开记录。没有通过的检查就不会变绿，没人检查的服务保持 `unknown`。
 - **一个文件写清整张网络。** 一份审阅过的 JSON 拓扑，写明什么跑在哪里、每台机器怎么连上、要检查什么，旁边还有你的笔记。可以交给编程 Agent 来写，再用 `topo validate` 校验。
-- **沿着流量真正走的路径检查。** HTTP、TLS、TCP、DNS（含 DoT 和 DoH）、SSH、UDP、ICMP 和主机资源，也可以穿过多跳代理链。只读适配器支持 Mihomo、Tailscale、WireGuard、cloudflared、Cloudflare API、Beszel、Komari 和 CF-Server-Monitor；Cloudflare、Vercel、Supabase 这类边缘的应答，绝不会被当成它背后源站的应答。
+- **沿着流量真正走的路径检查。** HTTP、TLS、TCP、DNS（含 DoT 和 DoH）、SSH、UDP、ICMP 和主机资源，也可以穿过多跳代理链。只读适配器支持 Mihomo、Tailscale、WireGuard、cloudflared、Cloudflare API、Beszel、Komari、CF-Server-Monitor、哪吒监控和 Uptime Kuma 公开状态页。Cloudflare、Vercel、Supabase 这类边缘的应答，绝不会被当成它背后源站的应答。
 - **好看，也耐看。** 盲文点阵的世界地图、示意地图和网络拓扑图，每台服务器、每个服务各一张卡片。任何终端都能跑，也支持鼠标。
 - **产品模式。** 为发布 App 和网站的人准备：用户能访问到的每个部分各占一行，连同它所依赖的一切。
 - **脚本和 Agent 也能读。** `topo status`、`topo show`、`topo history` 用一行字或 JSON 作答；`topo monitor` 把状态推送给菜单栏和桌面小组件。

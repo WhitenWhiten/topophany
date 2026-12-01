@@ -26,7 +26,7 @@ func (a *App) monitor(ctx context.Context, args []string) error {
 		return a.monitorRegistry(args[0], args[1:])
 	}
 	if len(args) == 0 || len(args) == 1 && (args[0] == "--help" || args[0] == "help" || args[0] == "-h") {
-		_, e := fmt.Fprintln(a.Out, "topo monitor configure|run|show|path|preview|export|remove NAME [--monitor-dir DIR]\ntopo monitor list [--monitor-dir DIR]\ntopo monitor metrics\ntopo monitor stream [--capabilities | --profiles [--credentials PATH]]\nStream accepts requests on stdin and writes frames on stdout; client, direct or credential-free preview.\nConfigure imports a template; run starts a client or direct panel; preview reads the current output. Changes apply after restart.")
+		_, e := fmt.Fprintln(a.Out, localizedSyntax("topo monitor configure|run|show|path|preview|export|remove NAME [--monitor-dir DIR]\ntopo monitor list [--monitor-dir DIR]\ntopo monitor metrics\ntopo monitor stream [--capabilities | --profiles [--credentials PATH]]\nStream accepts requests on stdin and writes frames on stdout; client, direct or credential-free preview.\nConfigure imports a template; run starts a client or direct panel; preview reads the current output. Changes apply after restart."))
 		return e
 	}
 	if len(args) == 1 && args[0] == "metrics" {

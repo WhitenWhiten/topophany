@@ -1,14 +1,20 @@
 package update
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"time"
 
 	"github.com/WhitenWhiten/topophany/internal/management"
 )
+
+const OCIArchiveName = "topophany.oci.tar"
+const maxOCIArchiveBytes = 1 << 30
 
 const OfficialRepositoryID int64 = 1417739003
 const OfficialOwnerID int64 = 31219380
@@ -125,14 +131,20 @@ func VerifyDraft(root Root, release Release, sourceCommit, dir string) (Publicat
 	if e != nil {
 		return receipt, e
 	}
-	inspected, e := BuildManifest(root, release, sourceCommit, dir, m.RollbackFrom, m.CompatibleWorkers)
+	// Reverification after immutable publication supports retrying an interrupted
+	// registry copy without rebuilding or accepting a mutable published release.
+	inspection := release
+	if !inspection.Draft && inspection.Immutable {
+		inspection.Draft = true
+	}
+	inspected, e := BuildManifest(root, inspection, sourceCommit, dir, m.RollbackFrom, m.CompatibleWorkers)
 	if e != nil {
 		return receipt, e
 	}
 	if management.Digest(management.Marshal(inspected)) != management.Digest(management.Marshal(m)) {
 		return receipt, errors.New("signed_manifest_differs_from_uploaded_archives")
 	}
-	allowed := map[string]bool{"topophany-update.json": true, "SHA256SUMS.txt": true, "CHANGELOG.md": true, "RELEASE_NOTES.md": true}
+	allowed := map[string]bool{"topophany-update.json": true, "SHA256SUMS.txt": true, "CHANGELOG.md": true, "RELEASE_NOTES.md": true, OCIArchiveName: true}
 	for _, a := range m.Artifacts {
 		allowed[a.Name] = true
 	}
@@ -143,6 +155,11 @@ func VerifyDraft(root Root, release Release, sourceCommit, dir string) (Publicat
 			return receipt, errors.New("unexpected_release_asset")
 		}
 		seen[a.Name] = true
+		if a.Name == OCIArchiveName {
+			if e := verifyOCIAsset(dir, a); e != nil {
+				return receipt, e
+			}
+		}
 		if a.Name == "topophany-update.json" {
 			found = true
 			if a.Size != int64(len(raw)) || a.Digest != "sha256:"+management.Digest(raw) {
@@ -154,4 +171,37 @@ func VerifyDraft(root Root, release Release, sourceCommit, dir string) (Publicat
 		return receipt, errors.New("upload_signed_manifest_before_publication")
 	}
 	return PublicationReceipt{1, m.Version, m.ReleaseID, m.Commit, release.Assets, management.Digest(raw)}, nil
+}
+
+// OCI provenance and the platform index are checked by the read-only workflow.
+// This gate binds the optional fixed-name archive to GitHub's exact bytes.
+func verifyOCIAsset(dir string, asset GitHubAsset) error {
+	if asset.ID <= 0 || asset.Size <= 0 || asset.Size > maxOCIArchiveBytes || len(asset.Digest) != 71 || asset.Digest[:7] != "sha256:" || !management.HashOK(asset.Digest[7:]) {
+		return errors.New("invalid_oci_asset")
+	}
+	path := filepath.Join(dir, OCIArchiveName)
+	if err := management.ValidateLocalFile(path, false, false); err != nil {
+		return err
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() || info.Size() != asset.Size {
+		return errors.New("oci_asset_size_differs")
+	}
+	hash := sha256.New()
+	n, err := io.Copy(hash, io.LimitReader(file, asset.Size+1))
+	if err != nil {
+		return err
+	}
+	if n != asset.Size || hex.EncodeToString(hash.Sum(nil)) != asset.Digest[7:] {
+		return errors.New("oci_asset_digest_differs")
+	}
+	return nil
 }

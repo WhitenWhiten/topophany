@@ -121,13 +121,7 @@ func service(o Options) (name, file string, raw []byte, err error) {
 		if o.Role == "server" {
 			memoryMax = "256M"
 		}
-		capability := ""
-		for _, x := range o.Config.Checks {
-			if x.Observer == o.Observer && x.Kind == "icmp" && x.Scheduled() {
-				capability = "CAP_NET_RAW"
-			}
-		}
-		raw = []byte(fmt.Sprintf("[Unit]\nDescription=Topophany %s\nAfter=network-online.target\nWants=network-online.target\n[Service]\nType=simple\nUser=%s\nGroup=%s\nWorkingDirectory=%s\nEnvironmentFile=-%s\nExecStart=%s\nExecReload=/bin/kill -HUP $MAINPID\nRestart=on-failure\nRestartSec=10\nUMask=0077\nNoNewPrivileges=true\nProtectSystem=strict\nProtectHome=true\nPrivateTmp=true\nAmbientCapabilities=%s\nCapabilityBoundingSet=%s\nRestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK\nReadWritePaths=%s\nTimeoutStopSec=20\nMemoryAccounting=true\nMemoryMax=%s\nMemorySwapMax=0\n[Install]\nWantedBy=multi-user.target\n", o.Role, o.User, o.User, unitPath(o.DataDir), unitPath(targetPath(o.InstallDir, "worker.env")), strings.Join(quoted, " "), capability, capability, data, memoryMax))
+		raw = []byte(fmt.Sprintf("[Unit]\nDescription=Topophany %s\nAfter=network-online.target\nWants=network-online.target\n[Service]\nType=simple\nUser=%s\nGroup=%s\nWorkingDirectory=%s\nEnvironmentFile=-%s\nExecStart=%s\nExecReload=/bin/kill -HUP $MAINPID\nRestart=on-failure\nRestartSec=10\nUMask=0077\nNoNewPrivileges=true\nProtectSystem=strict\nProtectHome=true\nPrivateTmp=true\nAmbientCapabilities=\nCapabilityBoundingSet=\nRestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK\nReadWritePaths=%s\nTimeoutStopSec=20\nMemoryAccounting=true\nMemoryMax=%s\nMemorySwapMax=0\n[Install]\nWantedBy=multi-user.target\n", o.Role, o.User, o.User, unitPath(o.DataDir), unitPath(targetPath(o.InstallDir, "worker.env")), strings.Join(quoted, " "), data, memoryMax))
 	case "darwin":
 		escape := func(s string) string { var b bytes.Buffer; xml.EscapeText(&b, []byte(s)); return b.String() }
 		var b strings.Builder
@@ -145,11 +139,17 @@ func service(o Options) (name, file string, raw []byte, err error) {
 		b.WriteString("</array><key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>ThrottleInterval</key><integer>10</integer><key>Umask</key><integer>63</integer><key>EnvironmentVariables</key><dict><key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string></dict></dict></plist>")
 		raw = []byte(b.String())
 	case "windows":
+		key := "service"
+		if o.legacyWindowsTask {
+			key = "task"
+		} else {
+			args = append([]string{args[0], "windows-service", "--name", name, "--"}, args[1:]...)
+		}
 		quoted := []string{}
 		for _, a := range args[1:] {
 			quoted = append(quoted, windowsArg(a))
 		}
-		raw, err = json.Marshal(map[string]string{"task": name, "executable": args[0], "arguments": strings.Join(quoted, " ")})
+		raw, err = json.Marshal(map[string]string{key: name, "executable": args[0], "arguments": strings.Join(quoted, " ")})
 	}
 	return
 }

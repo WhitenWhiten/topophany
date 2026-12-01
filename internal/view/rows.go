@@ -475,20 +475,26 @@ func (v View) IncidentTitle(i model.Incident) string {
 		}
 		return ""
 	}
-	parts := strings.Split(strings.TrimSuffix(i.Scope, "/policy"), "/")
+	scope := i.Scope
+	if model.PolicyScope(scope, i.Summary) {
+		scope = strings.TrimSuffix(scope, "/policy")
+	}
+	parts := strings.Split(scope, "/")
 	what := ""
 	switch {
 	case len(parts) >= 3 && parts[1] == "path":
 		what = name(parts[2], path)
 	case len(parts) >= 3 && parts[1] == "asset":
 		what = name(parts[2], node)
+	case len(parts) >= 3 && (parts[1] == "external" || parts[1] == "check"):
+		what = name(parts[2], check)
 	case len(parts) >= 2:
 		what = name(parts[1], check)
 	default:
 		return i.Scope
 	}
 	title := name(parts[0], observer) + " → " + what
-	if strings.HasSuffix(i.Scope, "/policy") {
+	if model.PolicyScope(i.Scope, i.Summary) {
 		title += " · policy"
 	}
 	return title
@@ -515,7 +521,7 @@ func IncidentDetails(now time.Time, i model.Incident, r *model.IncidentRecord) [
 		// that succeeded against a declared state it did not meet, so it is
 		// not headed as a hypothesis.
 		heading := "Hypothesis (not a finding):"
-		if strings.HasSuffix(i.Scope, "/policy") {
+		if model.PolicyScope(i.Scope, i.Summary) {
 			heading = "Policy (not an outage):"
 		}
 		out = append(append(out, "", heading), strings.Split(i.Hypothesis, "\n")...)

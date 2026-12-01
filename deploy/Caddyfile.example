@@ -1,8 +1,27 @@
-topophany.example.net {
-	reverse_proxy 127.0.0.1:7447 {
+# Host Caddy -> compose collector published only on host loopback.
+# The backend leaf must contain DNS SAN collector.internal; copy its public
+# issuer CA (never its private key) to /etc/caddy/topophany-ca.pem.
+{$TOPO_PUBLIC_HOST:topophany.example.net} {
+	request_body {
+		max_size 1MiB
+	}
+	# Optional request-rate limiter: requires a separately reviewed/pinned build
+	# with github.com/mholt/caddy-ratelimit. Stock Caddy does not include this.
+	# rate_limit {
+	#  zone collector {
+	#   key {remote_host}
+	#   events 120
+	#   window 1m
+	#  }
+	# }
+	# Authorization is forwarded unchanged; no request buffering or access log.
+	reverse_proxy https://127.0.0.1:7447 {
 		transport http {
+			tls_server_name {$TOPO_COLLECTOR_NAME:collector.internal}
+			tls_trust_pool file {$TOPO_COLLECTOR_CA:/etc/caddy/topophany-ca.pem}
 			dial_timeout 3s
 			response_header_timeout 15s
+			max_conns_per_host 16
 		}
 	}
 }

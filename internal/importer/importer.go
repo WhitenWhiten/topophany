@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
-	"path"
 	"sort"
 	"strconv"
 	"strings"
@@ -45,6 +44,16 @@ func safeLabel(s string) string {
 	return out
 }
 func Build(format string, raw []byte, host string) (Result, error) {
+	return build(format, raw, host, nil, nil)
+}
+
+// BuildWithEnvironment imports bytes without filesystem includes. It is the
+// bounded stdin entry point for complete, externally rendered Compose JSON.
+func BuildWithEnvironment(format string, raw []byte, host string, env map[string]string) (Result, error) {
+	return build(format, raw, host, nil, env)
+}
+
+func build(format string, raw []byte, host string, ssh []sshDirective, env map[string]string) (Result, error) {
 	var r Result
 	if len(raw) > 4<<20 {
 		return r, errors.New("import source exceeds 4 MiB")
@@ -57,9 +66,9 @@ func Build(format string, raw []byte, host string) (Result, error) {
 	var err error
 	switch format {
 	case "ssh":
-		err = r.ssh(raw)
+		err = r.ssh(raw, ssh)
 	case "compose":
-		err = r.compose(raw, host)
+		err = r.compose(raw, host, env)
 	case "tailscale":
 		err = r.tailscale(raw)
 	default:
@@ -108,121 +117,6 @@ func hostOK(s string) bool {
 	return true
 }
 
-type sshBlock struct {
-	patterns          []string
-	host, port, proxy string
-	ignored           bool
-}
-
-func (b sshBlock) matches(alias string) bool {
-	if b.ignored {
-		return false
-	}
-	if len(b.patterns) == 0 {
-		return true
-	}
-	positive := false
-	for _, pattern := range b.patterns {
-		negative := strings.HasPrefix(pattern, "!")
-		pattern = strings.TrimPrefix(pattern, "!")
-		matched, err := path.Match(strings.ToLower(pattern), strings.ToLower(alias))
-		if err != nil {
-			return false
-		}
-		if matched && negative {
-			return false
-		}
-		positive = positive || matched
-	}
-	return positive
-}
-
-func (r *Result) ssh(raw []byte) error {
-	blocks := []sshBlock{{}}
-	aliases, declared := []string{}, map[string]bool{}
-	partial := false
-	for i, source := range strings.Split(string(raw), "\n") {
-		if i >= 10000 {
-			return errors.New("SSH line budget exceeded")
-		}
-		line := strings.TrimSpace(strings.SplitN(source, "#", 2)[0])
-		words := strings.Fields(strings.Replace(line, "=", " ", 1))
-		if len(words) < 2 {
-			continue
-		}
-		current := &blocks[len(blocks)-1]
-		switch strings.ToLower(words[0]) {
-		case "host":
-			blocks = append(blocks, sshBlock{patterns: words[1:]})
-			for _, alias := range words[1:] {
-				key := strings.ToLower(alias)
-				if hostOK(alias) && !declared[key] {
-					if len(aliases) >= 1024 {
-						return errors.New("SSH host budget exceeded")
-					}
-					declared[key] = true
-					aliases = append(aliases, alias)
-				}
-			}
-		case "match":
-			blocks = append(blocks, sshBlock{ignored: true})
-			partial = true
-		case "include":
-			partial = true
-		case "hostname":
-			if current.host == "" {
-				current.host = words[1]
-			}
-		case "port":
-			if current.port == "" {
-				current.port = words[1]
-			}
-		case "proxycommand", "proxyjump":
-			if current.proxy == "" {
-				current.proxy = "blocked"
-				if len(words) == 2 && strings.EqualFold(words[1], "none") {
-					current.proxy = "none"
-				}
-			}
-		}
-	}
-	if partial {
-		r.Warnings = append(r.Warnings, "ssh_conditional_or_include_not_executed")
-	}
-	for _, alias := range aliases {
-		node := r.node("ssh", alias)
-		r.service(node, alias)
-		var host, port, proxy string
-		for _, b := range blocks {
-			if !b.matches(alias) {
-				continue
-			}
-			if host == "" {
-				host = b.host
-			}
-			if port == "" {
-				port = b.port
-			}
-			if proxy == "" {
-				proxy = b.proxy
-			}
-		}
-		if host == "" && !partial {
-			host = alias
-		}
-		if port == "" {
-			port = "22"
-		}
-		n, err := strconv.Atoi(port)
-		if proxy == "blocked" || !hostOK(host) || err != nil || n < 1 || n > 65535 {
-			r.Warnings = append(r.Warnings, "ssh_target_requires_manual_route_review")
-			continue
-		}
-		r.check(node, "SSH banner "+alias, net.JoinHostPort(host, port), "ssh-banner")
-	}
-	return nil
-}
-
 type composeInventory struct {
 	Services map[string]composeService `json:"services"`
 }
@@ -231,7 +125,7 @@ type composeService struct {
 	Ports []json.RawMessage `json:"ports"`
 }
 
-func (r *Result) compose(raw []byte, host string) error {
+func (r *Result) compose(raw []byte, host string, env map[string]string) error {
 	if !hostOK(host) {
 		return errors.New("Compose requires --host with the reviewed deployment host")
 	}
@@ -245,7 +139,7 @@ func (r *Result) compose(raw []byte, host string) error {
 		if data, err = readComposeYAML(raw); err != nil {
 			return err
 		}
-		r.Warnings = append(r.Warnings, "compose_yaml_inventory_omits_includes_and_expansions")
+		r.Warnings = append(r.Warnings, "compose_static_inventory_use_rendered_json_for_full_compose_semantics")
 	}
 	if len(data.Services) > 1024 {
 		return errors.New("invalid Compose service inventory")
@@ -265,6 +159,12 @@ func (r *Result) compose(raw []byte, host string) error {
 		}
 		seen := map[string]bool{}
 		for _, rawPort := range ports {
+			expanded, err := interpolatePort(rawPort, env)
+			if err != nil {
+				r.warn("compose_variable_requires_manual_review")
+				continue
+			}
+			rawPort = expanded
 			var p struct {
 				Published json.RawMessage `json:"published"`
 				Protocol  string          `json:"protocol"`
@@ -356,4 +256,13 @@ func (r *Result) tailscale(raw []byte) error {
 	}
 	r.Warnings = append(r.Warnings, "tailscale_online_is_not_service_health", "tailscale_no_service_ports_inferred")
 	return nil
+}
+
+func (r *Result) warn(code string) {
+	for _, existing := range r.Warnings {
+		if existing == code {
+			return
+		}
+	}
+	r.Warnings = append(r.Warnings, code)
 }

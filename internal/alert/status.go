@@ -65,6 +65,9 @@ func (n *Notifier) statusLocked(at time.Time) StatusReport {
 			s.PrimaryInstance = h.PrimaryInstance
 			if !n.sender(h) {
 				s.Mode = "standby"
+				if len(q.Waiting) > 0 && h.Failover != nil && h.Failover.StandbyInstance == n.Instance {
+					s.Mode = "draining"
+				}
 			} else if h.takeover {
 				s.Mode = "failover"
 			}

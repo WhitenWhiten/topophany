@@ -10,7 +10,7 @@ import (
 
 func (a *App) profiles(args []string) error {
 	if len(args) == 0 || helpFlag(args[0]) {
-		_, err := fmt.Fprintln(a.Out, "Usage: topo profiles list | use|show|remove NAME [--credentials FILE]")
+		_, err := fmt.Fprintln(a.Out, localizedSyntax("Usage: topo profiles list | use|show|remove NAME [--credentials FILE]"))
 		return err
 	}
 	cmd := args[0]

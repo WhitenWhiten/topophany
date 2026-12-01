@@ -28,7 +28,7 @@ type localEnvelope struct {
 // never printed.
 func (a *App) local(ctx context.Context, args []string) error {
 	if len(args) > 0 && helpFlag(args[0]) {
-		_, err := fmt.Fprintln(a.Out, "Usage: topo local add|status|remove ID [options]\n       topo local list --json | inspect|save|remove --json-stdin [--local-root PATH]")
+		_, err := fmt.Fprintln(a.Out, localizedSyntax("Usage: topo local add|status|remove ID [options]\n       topo local list --json | inspect|save|remove --json-stdin [--local-root PATH]"))
 		return err
 	}
 	cmd := ""

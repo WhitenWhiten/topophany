@@ -30,11 +30,16 @@ var deliveryHosts = map[string]bool{"github.com": true, "release-assets.githubus
 type GitHub struct {
 	metadata *http.Client
 	download *http.Client
+	mirror   *http.Transport
 }
 
 func NewGitHub() *GitHub {
 	tr := &http.Transport{Proxy: nil, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}, DisableCompression: true, MaxResponseHeaderBytes: 32768, TLSHandshakeTimeout: 5 * time.Second, ResponseHeaderTimeout: 10 * time.Second, DialContext: publicDial, MaxIdleConnsPerHost: 2}
-	return &GitHub{metadata: &http.Client{Transport: tr, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, download: &http.Client{Transport: tr, Timeout: 10 * time.Minute, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+	// The operator can choose a private mirror. Use the system trust store
+	// and direct TLS, with a separate connection pool from GitHub.
+	mirror := tr.Clone()
+	mirror.DialContext = (&net.Dialer{Timeout: 5 * time.Second}).DialContext
+	return &GitHub{mirror: mirror, metadata: &http.Client{Transport: tr, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, download: &http.Client{Transport: tr, Timeout: 10 * time.Minute, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) > 3 || req.URL.Scheme != "https" || req.URL.User != nil || req.URL.Port() != "" && !strings.EqualFold(req.URL.Port(), "443") || !deliveryHosts[req.URL.Hostname()] {
 			return errors.New("release_redirect_denied")
 		}
@@ -43,7 +48,11 @@ func NewGitHub() *GitHub {
 		return nil
 	}}}
 }
-func (g *GitHub) Close() { g.metadata.CloseIdleConnections(); g.download.CloseIdleConnections() }
+func (g *GitHub) Close() {
+	g.metadata.CloseIdleConnections()
+	g.download.CloseIdleConnections()
+	g.mirror.CloseIdleConnections()
+}
 func publicDial(ctx context.Context, network, address string) (net.Conn, error) {
 	host, port, e := net.SplitHostPort(address)
 	if e != nil {
@@ -155,15 +164,35 @@ type Release struct {
 	Assets     []GitHubAsset `json:"assets"`
 }
 type Resolution struct {
-	Release    Release
-	Manifest   Manifest
-	Envelope   management.Envelope
-	Catalog    Catalog
-	Artifact   Artifact
-	ResolvedAt time.Time
+	Release     Release
+	Manifest    Manifest
+	Envelope    management.Envelope
+	Catalog     Catalog
+	Artifact    Artifact
+	ResolvedAt  time.Time
+	publication *management.Envelope
 }
 
 func (g *GitHub) Resolve(ctx context.Context, root Root, version, osName, arch string, catalogFloor uint64, now time.Time) (Resolution, error) {
+	if mirror := os.Getenv("TOPO_RELEASE_METADATA_MIRROR"); mirror != "" {
+		return g.resolveMirror(ctx, mirror, root, version, osName, arch, catalogFloor, now)
+	}
+	return g.resolveOfficial(ctx, root, version, osName, arch, catalogFloor, now)
+}
+
+func (g *GitHub) resolveOfficial(ctx context.Context, root Root, version, osName, arch string, catalogFloor uint64, now time.Time) (Resolution, error) {
+	published, err := g.officialRelease(ctx, root, version, now)
+	if err != nil {
+		return Resolution{}, err
+	}
+	catalog, err := g.readCatalog(ctx, "", root, catalogFloor, now)
+	if err != nil {
+		return Resolution{}, err
+	}
+	return resolutionFor(root, published.Release, published.Manifest, published.Envelope, catalog, osName, arch, now)
+}
+
+func (g *GitHub) officialRelease(ctx context.Context, root Root, version string, now time.Time) (Resolution, error) {
 	var result Resolution
 	if e := root.Validate(now); e != nil {
 		return result, e
@@ -252,11 +281,15 @@ func (g *GitHub) Resolve(ctx context.Context, root Root, version, osName, arch s
 	if m.ReleaseID != release.ID || m.Version != version || m.Commit != sha {
 		return result, errors.New("release_manifest_identity_mismatch")
 	}
-	catalog, e := g.Catalog(ctx, root, catalogFloor, now)
-	if e != nil {
-		return result, e
+	return Resolution{Release: release, Manifest: m, Envelope: env, ResolvedAt: now.UTC()}, nil
+}
+
+func resolutionFor(root Root, release Release, m Manifest, env management.Envelope, catalog Catalog, osName, arch string, now time.Time) (Resolution, error) {
+	var result Resolution
+	if release.ID != m.ReleaseID || release.Tag != m.Version || !release.Immutable || release.Draft || release.Prerelease || release.Published.IsZero() || release.Published.After(now.Add(30*time.Second)) || len(release.Assets) > 32 || m.RepositoryID != root.RepositoryID {
+		return result, errors.New("release_manifest_identity_mismatch")
 	}
-	name, e := ArtifactName(version, osName, arch)
+	name, e := ArtifactName(m.Version, osName, arch)
 	if e != nil {
 		return result, e
 	}
@@ -269,25 +302,42 @@ func (g *GitHub) Resolve(ctx context.Context, root Root, version, osName, arch s
 	if selected.ID == 0 {
 		return result, errors.New("release_platform_unavailable")
 	}
-	matches := 0
-	for _, a := range release.Assets {
-		if a.Name == name {
-			matches++
-			if a.ID != selected.ID || a.Size != selected.Size || a.State != "uploaded" || a.Digest != "sha256:"+selected.SHA256 {
-				return result, errors.New("release_asset_identity_mismatch")
-			}
-		}
-	}
-	if matches != 1 {
-		return result, errors.New("release_asset_missing_or_duplicate")
+	if err := matchPublishedAsset(release, selected); err != nil {
+		return result, err
 	}
 	if e = catalog.Permits(m, selected, env); e != nil {
 		return result, e
 	}
-	return Resolution{release, m, env, catalog, selected, now.UTC()}, nil
+	return Resolution{Release: release, Manifest: m, Envelope: env, Catalog: catalog, Artifact: selected, ResolvedAt: now.UTC()}, nil
 }
+func matchPublishedAsset(release Release, selected Artifact) error {
+	matches := 0
+	for _, a := range release.Assets {
+		if a.Name == selected.Name {
+			matches++
+			if a.ID != selected.ID || a.Size != selected.Size || a.State != "uploaded" || a.Digest != "sha256:"+selected.SHA256 {
+				return errors.New("release_asset_identity_mismatch")
+			}
+		}
+	}
+	if matches != 1 {
+		return errors.New("release_asset_missing_or_duplicate")
+	}
+	return nil
+}
+
 func (g *GitHub) Catalog(ctx context.Context, root Root, floor uint64, now time.Time) (Catalog, error) {
-	raw, e := g.repositoryFile(ctx, "update-metadata/security.json")
+	return g.readCatalog(ctx, os.Getenv("TOPO_RELEASE_METADATA_MIRROR"), root, floor, now)
+}
+
+func (g *GitHub) readCatalog(ctx context.Context, mirror string, root Root, floor uint64, now time.Time) (Catalog, error) {
+	var raw []byte
+	var e error
+	if mirror != "" {
+		raw, e = g.mirrorMetadata(ctx, mirror, "security.json", 512<<10)
+	} else {
+		raw, e = g.repositoryFile(ctx, "update-metadata/security.json")
+	}
 	if e != nil {
 		return Catalog{}, e
 	}
@@ -341,8 +391,12 @@ func (g *GitHub) Download(ctx context.Context, a Artifact, destination *os.File)
 	}
 	var r *http.Response
 	var e error
-	if mirror := os.Getenv("TOPO_RELEASE_MIRROR"); mirror != "" {
-		r, e = mirrorArchive(ctx, mirror, a.SHA256)
+	mirror := os.Getenv("TOPO_RELEASE_MIRROR")
+	if mirror == "" {
+		mirror = os.Getenv("TOPO_RELEASE_METADATA_MIRROR")
+	}
+	if mirror != "" {
+		r, e = g.mirrorRead(ctx, mirror, "sha256/"+a.SHA256, 10*time.Minute)
 	} else {
 		r, e = request(ctx, g.download, apiOrigin+"/repos/"+Repository+"/releases/assets/"+strconv.FormatInt(a.ID, 10), "application/octet-stream")
 	}
@@ -358,19 +412,17 @@ func (g *GitHub) Download(ctx context.Context, a Artifact, destination *os.File)
 	return destination.Sync()
 }
 
-// The local mirror only supplies archive bytes after provenance and expected
-// digest came from the official release. It receives no GitHub credentials.
-func mirrorArchive(ctx context.Context, raw, hash string) (*http.Response, error) {
+// mirrorRead sends no credentials and does not follow redirects.
+func (g *GitHub) mirrorRead(ctx context.Context, raw, path string, timeout time.Duration) (*http.Response, error) {
 	u, err := url.Parse(raw)
 	if err != nil || len(raw) > 2048 || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
 		return nil, errors.New("invalid_release_mirror")
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.JoinPath("sha256", hash).String(), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.JoinPath(path).String(), nil)
 	if err != nil {
 		return nil, errors.New("invalid_release_mirror")
 	}
-	tr := &http.Transport{DialContext: (&net.Dialer{Timeout: 5 * time.Second}).DialContext, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}, DisableKeepAlives: true, DisableCompression: true, MaxResponseHeaderBytes: 32768, TLSHandshakeTimeout: 5 * time.Second, ResponseHeaderTimeout: 10 * time.Second}
-	client := &http.Client{Transport: tr, Timeout: 10 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := &http.Client{Transport: g.mirror, Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	r, err := client.Do(req)
 	if err != nil {
 		return nil, errors.New(secure.ErrorCode(err))

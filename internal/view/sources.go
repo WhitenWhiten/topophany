@@ -47,7 +47,7 @@ func (v View) SourcesStatus() (SourcesStatus, time.Time) {
 	}
 	seen := map[string]bool{}
 	for _, x := range v.Snapshot.Topology.Checks {
-		if x.External == nil || x.External.Report != model.ReportTypeResource {
+		if x.External == nil || (x.External.Report != model.ReportTypeResource && x.External.Report != model.ReportTypeStatus) {
 			continue
 		}
 		b := x.External
@@ -66,10 +66,10 @@ func (v View) SourcesStatus() (SourcesStatus, time.Time) {
 		// makes that object current. Retain a historical sample otherwise.
 		current, had := false, false
 		for _, candidate := range v.Snapshot.External {
-			if candidate.Source != b.Source || candidate.Object != b.Object || candidate.ReportType != model.ReportTypeResource {
+			if candidate.Source != b.Source || candidate.Object != b.Object || candidate.ReportType != b.Report {
 				continue
 			}
-			had = had || candidate.Report != nil && candidate.Report.Resource != nil && !candidate.SampledAt.IsZero()
+			had = had || candidate.Report != nil && (candidate.Report.Resource != nil || candidate.Report.Status != nil) && !candidate.SampledAt.IsZero()
 			current = current || externalUsable(v, candidate)
 			bound(candidate.DataDeadline)
 			bound(candidate.ContactDeadline)

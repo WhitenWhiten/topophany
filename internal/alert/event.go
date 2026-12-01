@@ -36,7 +36,7 @@ type Event struct {
 
 func (e Event) severity() string {
 	if e.group() == "incidents" {
-		if e.Incident != nil && strings.HasSuffix(e.Incident.Scope, "/policy") {
+		if e.Incident != nil && model.PolicyScope(e.Incident.Scope, e.Incident.Summary) {
 			return "warning"
 		}
 		return "critical"
@@ -62,7 +62,7 @@ func stamp(t time.Time) string { return t.UTC().Format("2006-01-02 15:04:05 UTC"
 // names it from snapshot v.
 func incidentEvent(v view.View, kind string, r model.IncidentRecord, at time.Time) Event {
 	observer, _, _ := strings.Cut(r.Scope, "/")
-	name := v.IncidentTitle(model.Incident{Scope: r.Scope})
+	name := v.IncidentTitle(model.Incident{Scope: r.Scope, Summary: r.Summary})
 	e := Event{Kind: kind, At: at, Observer: observer, Incident: &r}
 	lines := []string{}
 	switch kind {

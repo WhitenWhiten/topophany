@@ -16,7 +16,7 @@ import (
 
 func (a *App) auth(args []string) error {
 	if len(args) == 0 || helpFlag(args[0]) {
-		_, err := fmt.Fprintln(a.Out, "Usage: topo auth add --name ID --role viewer|worker|status | list | revoke ID [--auth FILE] [--config FILE]")
+		_, err := fmt.Fprintln(a.Out, localizedSyntax("Usage: topo auth add --name ID --role viewer|worker|status | list | revoke ID [--auth FILE] [--config FILE]"))
 		return err
 	}
 	command := args[0]

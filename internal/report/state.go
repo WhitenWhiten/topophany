@@ -3,6 +3,7 @@ package report
 import (
 	"encoding/json"
 	"maps"
+	"time"
 
 	"github.com/WhitenWhiten/topophany/internal/model"
 )
@@ -104,7 +105,7 @@ func (s StateSizes) Updated(u *StateUpdate) (StateSizes, error) {
 	return next, nil
 }
 
-// ApplyRule rejudges runs only when their effective thresholds change.
+// ApplyRule reconciles a stored run with its thresholds and maintenance cutoff.
 // Confirmed evidence can outlive a run reset across a sampling gap, so replay,
 // duplicates and metadata reloads must preserve the persisted confirmation.
 func ApplyRule(state model.BindingState, rule model.ExternalRule) model.BindingState {
@@ -131,6 +132,26 @@ func ApplyRule(state model.BindingState, rule model.ExternalRule) model.BindingS
 		} else {
 			state.ConfirmedDown = state.DownRun >= int64(failure)
 		}
+	}
+	// A maintenance boundary can also be supplied on reload, after reports
+	// were accepted. Keep only the consecutive suffix with qualifying times.
+	if until := rule.MaintenanceUntil; !until.IsZero() && state.PolicyRun > 0 && state.PolicySince.Before(until) {
+		times := state.PolicyTimes
+		if len(times) == 0 && !state.Cursor.ObservedAt.Before(until) {
+			// Checkpoints written before policy run timestamps retain the last sample.
+			times = []time.Time{state.Cursor.ObservedAt}
+		}
+		first := len(times)
+		for first > 0 && !times[first-1].Before(until) {
+			first--
+		}
+		state.PolicyTimes = times[first:]
+		state.PolicyRun = int64(len(state.PolicyTimes))
+		state.PolicySince = time.Time{}
+		if state.PolicyRun > 0 {
+			state.PolicySince = state.PolicyTimes[0]
+		}
+		state.PolicyConfirmed = state.PolicyRun >= int64(max(policy, 1))
 	}
 	if max(state.PolicyThreshold, 1) != max(policy, 1) {
 		state.PolicyConfirmed = state.PolicyRun >= int64(max(policy, 1))

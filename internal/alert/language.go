@@ -45,7 +45,7 @@ func (e Event) localized(v view.View, language string) Event {
 	switch {
 	case e.Incident != nil:
 		r := e.Incident
-		name := v.IncidentTitle(model.Incident{Scope: r.Scope})
+		name := v.IncidentTitle(model.Incident{Scope: r.Scope, Summary: r.Summary})
 		checks := line(p.checks, strings.Join(r.Checks, ", "))
 		lines := []string{checks}
 		switch e.Kind {
@@ -55,7 +55,7 @@ func (e Event) localized(v view.View, language string) Event {
 				title = p.continuing
 			}
 			e.Title = "✖ " + line(title, name)
-			lines = []string{r.Summary, checks, line(p.since, stamp(r.Since))}
+			lines = []string{view.Text(language, r.Summary), checks, line(p.since, stamp(r.Since))}
 			if r.Previous > 0 {
 				lines = append(lines, line(p.previous, strconv.Itoa(r.Previous)))
 			}

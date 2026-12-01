@@ -18,22 +18,28 @@ import (
 type Probe func(context.Context, model.Config, model.Check) model.Observation
 type Sink func(model.Observation) error
 type Scheduler struct {
-	Config     model.Config
-	Observer   string
-	Workers    int
-	Boot       string
-	Probe      Probe
-	Sink       Sink
-	sequence   uint64
-	contracts  map[string]string
-	next       map[string]time.Time
-	resumed    bool
-	sourceBoot string
+	Config       model.Config
+	Observer     string
+	Workers      int
+	Boot         string
+	Probe        Probe
+	Sink         Sink
+	sequence     uint64
+	contracts    map[string]string
+	next         map[string]time.Time
+	resumed      bool
+	sourceBoot   string
+	sourceTiming map[string]sourceTiming
 
 	sources       SourceRuntime
 	sourceSink    BatchSink
 	sourceWorkers int
 }
+type sourceTiming struct {
+	due      time.Time
+	failures int
+}
+
 type completed struct {
 	index       int
 	observation model.Observation
@@ -70,14 +76,38 @@ func (s *Scheduler) Continue(previous *Scheduler) {
 	s.Boot, s.sequence, s.resumed = previous.Boot, previous.sequence, true
 	s.next = make(map[string]time.Time)
 	oldChecks := map[string]model.Check{}
-	for _, x := range previous.checks() {
-		oldChecks[x.ID] = x
+	for _, x := range previous.Config.Checks {
+		if x.Observer == s.Observer && x.Scheduled() {
+			oldChecks[x.ID] = x
+		}
 	}
 	s.contracts = config.Contracts(s.Config)
 	oldContracts := config.Contracts(previous.Config)
 	for _, x := range s.checks() {
-		if old, ok := oldChecks[x.ID]; ok && old.IntervalSeconds == x.IntervalSeconds && oldContracts[x.ID] == s.contracts[x.ID] {
+		if old, ok := oldChecks[x.ID]; ok && old.IntervalSeconds == x.IntervalSeconds && old.MaintenanceUntil.Equal(x.MaintenanceUntil) && oldContracts[x.ID] == s.contracts[x.ID] {
 			s.next[x.ID] = previous.next[x.ID]
+		}
+	}
+	s.sourceTiming = make(map[string]sourceTiming)
+	current, bindings := s.localSources()
+	_, oldBindings := previous.localSources()
+	for _, src := range current {
+		old, ok := config.Source(previous.Config, src.ID)
+		resolved, _ := config.Source(s.Config, src.ID)
+		old.Notes, old.Name = resolved.Notes, resolved.Name
+		if !ok || old != resolved || len(bindings[src.ID]) != len(oldBindings[src.ID]) {
+			continue
+		}
+		unchanged := true
+		for _, check := range bindings[src.ID] {
+			prior, found := oldChecks[check.ID]
+			if !found || !prior.MaintenanceUntil.Equal(check.MaintenanceUntil) || oldContracts[check.ID] != s.contracts[check.ID] {
+				unchanged = false
+				break
+			}
+		}
+		if unchanged {
+			s.sourceTiming[src.ID] = previous.sourceTiming[src.ID]
 		}
 	}
 }
@@ -177,7 +207,14 @@ func (s *Scheduler) Run(parent context.Context) error {
 		sourceDone = make(chan sourceResult, s.sourceWorkers)
 		sourceIdle = min(s.sourceWorkers, len(sources))
 		start := time.Now()
+		if s.sourceTiming == nil {
+			s.sourceTiming = make(map[string]sourceTiming)
+		}
 		for i := range sourceDue {
+			if previous := s.sourceTiming[sources[i].ID]; !previous.due.IsZero() {
+				sourceDue[i], sourceFailures[i] = previous.due, previous.failures
+				continue
+			}
 			sourceDue[i] = s.initialDue(start, sources[i].IntervalSeconds)
 			var first time.Time
 			for j, x := range bySource[sources[i].ID] {
@@ -188,6 +225,7 @@ func (s *Scheduler) Run(parent context.Context) error {
 			if first.After(sourceDue[i]) {
 				sourceDue[i] = first
 			}
+			s.sourceTiming[sources[i].ID] = sourceTiming{due: sourceDue[i]}
 		}
 		for range min(s.sourceWorkers, len(sources)) {
 			wg.Add(1)
@@ -227,8 +265,9 @@ func (s *Scheduler) Run(parent context.Context) error {
 	for i, x := range checks {
 		keys[i] = routeTarget{config.Target(s.Config, x), x.Path, x.BindIP, x.ResolveIP}
 		due[i] = s.next[x.ID]
-		if !due[i].After(now) {
+		if due[i].IsZero() {
 			due[i] = s.initialDue(now, x.IntervalSeconds)
+			s.next[x.ID] = due[i]
 		}
 	}
 	tick := time.NewTicker(100 * time.Millisecond)
@@ -324,6 +363,7 @@ func (s *Scheduler) Run(parent context.Context) error {
 				delay = jitter(delay)
 			}
 			sourceDue[r.index] = time.Now().Add(delay)
+			s.sourceTiming[source.ID] = sourceTiming{sourceDue[r.index], sourceFailures[r.index]}
 			handSources(time.Now())
 		case now := <-tick.C:
 			hand(now)

@@ -36,7 +36,7 @@ func (m *Model) scenarioMenu() {
 	m.modal = &modal{kind: "menu", title: "Preview scenario", items: items, sel: cur, pick: func(i int) string {
 		m.Preview.SetScenario(i, m.Now)
 		name, _ := scenarioName(list[i])
-		m.say("Scenario: "+name+" — states change as new samples arrive", false)
+		m.say(m.uiFormat("Scenario: %s — states change as new samples arrive", name), false)
 		return "refresh"
 	}}
 }

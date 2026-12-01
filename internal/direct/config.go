@@ -20,6 +20,8 @@ import (
 	"github.com/WhitenWhiten/topophany/internal/adapters/beszel"
 	"github.com/WhitenWhiten/topophany/internal/adapters/cfservermonitor"
 	"github.com/WhitenWhiten/topophany/internal/adapters/komari"
+	"github.com/WhitenWhiten/topophany/internal/adapters/nezha"
+	"github.com/WhitenWhiten/topophany/internal/adapters/uptimekuma"
 	"github.com/WhitenWhiten/topophany/internal/config"
 	"github.com/WhitenWhiten/topophany/internal/model"
 	"github.com/WhitenWhiten/topophany/internal/secure"
@@ -71,10 +73,12 @@ type SourceConfig struct {
 }
 
 // AdapterNames returns the adapters supported by direct profiles.
-func AdapterNames() []string { return []string{"beszel", "komari", cfservermonitor.Name} }
+func AdapterNames() []string {
+	return []string{"beszel", "komari", cfservermonitor.Name, "nezha", uptimekuma.Name}
+}
 
 func (s SourceConfig) AllowsAnonymous() bool {
-	return s.Adapter == "komari" || s.Adapter == cfservermonitor.Name
+	return s.Adapter == "komari" || s.Adapter == cfservermonitor.Name || s.Adapter == uptimekuma.Name
 }
 
 func (s *SourceConfig) UnmarshalJSON(b []byte) error {
@@ -87,7 +91,19 @@ func (s *SourceConfig) UnmarshalJSON(b []byte) error {
 	return nil
 }
 func (s SourceConfig) model(objects int) model.Source {
-	return model.Source{ID: s.ID, Name: s.Name, Adapter: s.Adapter, Observer: Observer, Target: s.URL, CAFile: s.CAFile, AllowInsecure: s.AllowInsecure, CredentialEnv: "TOPO_DIRECT_RESOLVED", IntervalSeconds: s.Interval, TimeoutSeconds: s.Timeout, StaleSeconds: s.Stale, MaxPages: max(1, objects), MaxObjects: max(1, objects), MaxResponseBytes: 1 << 20, MaxReportBytes: model.MaxReportBytes}
+	credential := "TOPO_DIRECT_RESOLVED"
+	if s.Adapter == uptimekuma.Name {
+		credential = ""
+	}
+	maxObjects := max(1, objects)
+	if s.Adapter == "nezha" || s.Adapter == uptimekuma.Name {
+		maxObjects = 1000
+	}
+	maxPages := max(1, objects)
+	if s.Adapter == uptimekuma.Name {
+		maxPages = max(2, objects)
+	}
+	return model.Source{ID: s.ID, Name: s.Name, Adapter: s.Adapter, Observer: Observer, Target: s.URL, CAFile: s.CAFile, AllowInsecure: s.AllowInsecure, CredentialEnv: credential, IntervalSeconds: s.Interval, TimeoutSeconds: s.Timeout, StaleSeconds: s.Stale, MaxPages: maxPages, MaxObjects: maxObjects, MaxResponseBytes: 1 << 20, MaxReportBytes: model.MaxReportBytes}
 }
 func (s SourceConfig) Validate() error {
 	if !config.ID(s.ID) || len(s.ID) > 64 || strings.TrimSpace(s.Name) == "" || len(s.Name) > 128 || secure.Text(s.Name) != s.Name || len(s.CAFile) > 1024 || secure.Text(s.CAFile) != s.CAFile || s.CAFile != "" && !filepath.IsAbs(s.CAFile) {
@@ -98,6 +114,10 @@ func (s SourceConfig) Validate() error {
 	}
 	var adapter source.Adapter
 	switch s.Adapter {
+	case "nezha":
+		adapter = nezha.Adapter{}
+	case uptimekuma.Name:
+		adapter = uptimekuma.Adapter{}
 	case "beszel":
 		adapter = beszel.Adapter{}
 	case "komari":
@@ -115,6 +135,10 @@ func (s SourceConfig) Validate() error {
 
 func (s SourceConfig) validObject(id string) bool {
 	switch s.Adapter {
+	case "nezha":
+		return nezha.ValidObjectID(id)
+	case uptimekuma.Name:
+		return uptimekuma.ValidObjectID(id)
 	case "komari":
 		return komari.ValidObjectID(id)
 	case cfservermonitor.Name:
@@ -125,7 +149,7 @@ func (s SourceConfig) validObject(id string) bool {
 }
 
 func (s SourceConfig) primaryDisk() string {
-	if s.Adapter == "komari" || s.Adapter == cfservermonitor.Name {
+	if s.Adapter == "komari" || s.Adapter == cfservermonitor.Name || s.Adapter == "nezha" {
 		return "aggregate"
 	}
 	return "root"
@@ -399,7 +423,7 @@ func (s *Store) credential(ref string) (Credential, error) {
 	if e != nil || json.Unmarshal(b, &c) != nil || c.Version == "" || c.Subject == "" || c.Mode != "env" && c.Mode != "anonymous" && !safeToken(c.Token) {
 		return c, fail("credential_storage_error")
 	}
-	if c.Mode == "anonymous" && (c.Subject != anonymousSubject("komari") && c.Subject != anonymousSubject(cfservermonitor.Name) ||
+	if c.Mode == "anonymous" && (c.Subject != anonymousSubject("komari") && c.Subject != anonymousSubject(cfservermonitor.Name) && c.Subject != anonymousSubject(uptimekuma.Name) ||
 		c.Token != "" || c.Env != "" || c.Renewable) {
 		return c, fail("credential_storage_error")
 	}
@@ -445,13 +469,22 @@ func (p Profile) Config() (model.Config, error) {
 		for i, obj := range e.Selected {
 			n := e.Nodes[i]
 			id := e.Source.ID + "." + obj
-			check := id + ".resource"
+			kind, disk := model.ReportTypeResource, e.Source.primaryDisk()
+			if src.Adapter == uptimekuma.Name {
+				kind, disk = model.ReportTypeStatus, ""
+			}
+			check := id + "." + kind
 			if !e.Source.validObject(obj) || objects[obj] || n.ID != id || n.ObjectID != obj || n.Name == "" || len(n.Name) > 128 || secure.Text(n.Name) != n.Name {
 				return c, fail("selection_invalid")
 			}
 			objects[obj] = true
-			c.Nodes = append(c.Nodes, model.Node{ID: id, Name: n.Name, Kind: "host", ResourceChecks: []string{check}})
-			c.Checks = append(c.Checks, model.Check{ID: check, Name: n.Name, Kind: "external", Observer: Observer, External: &model.ExternalBinding{Source: src.ID, Object: obj, Report: model.ReportTypeResource, Node: id, MaxAgeSeconds: e.Source.MaxAge, PrimaryDisk: e.Source.primaryDisk()}})
+			node := model.Node{ID: id, Name: n.Name, Kind: "external"}
+			if kind == model.ReportTypeResource {
+				node.Kind = "host"
+				node.ResourceChecks = []string{check}
+			}
+			c.Nodes = append(c.Nodes, node)
+			c.Checks = append(c.Checks, model.Check{ID: check, Name: n.Name, Kind: "external", Observer: Observer, External: &model.ExternalBinding{Source: src.ID, Object: obj, Report: kind, Node: id, MaxAgeSeconds: e.Source.MaxAge, PrimaryDisk: disk}})
 		}
 	}
 	if total > 256 {

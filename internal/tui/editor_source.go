@@ -48,7 +48,7 @@ func (m *Model) sourceForm(f *Form, id string, idField func(string), observers [
 	}
 	idField(s.ID)
 	f.add("Name", s.Name, fText, "")
-	f.add("Adapter", s.Adapter, fText, "E.g. beszel, komari, cf-server-monitor or nezha")
+	f.add("Adapter", s.Adapter, fText, "E.g. beszel, komari, cf-server-monitor, nezha or uptime-kuma")
 	f.add("Observer", s.Observer, fChoice, "Executor for the source and its bindings", observers...)
 	f.add("Target", s.Target, fText, "Dashboard base URL or address reference").maxRunes = model.MaxSourceTarget
 	f.add("Credential environment", s.CredentialEnv, fText, "Environment variable holding the credential")

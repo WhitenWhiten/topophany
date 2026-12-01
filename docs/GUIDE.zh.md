@@ -1,5 +1,7 @@
 # Topophany 使用指南
 
+部署、通知、恢复、同步与 Windows SCM 的完整步骤见 [原生运维指南](OPERATIONS.zh.md)。
+
 [English](GUIDE.md) · [日本語](GUIDE.ja.md)
 
 先选择要完成的任务，再逐步增加观测点。检查结果只代表实际测量到的范围；

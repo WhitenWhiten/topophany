@@ -122,6 +122,7 @@ type Server struct {
 	Auth          Auth
 	WebOrigin     string // explicit CORS origin, fixed before serving; empty disables browser access
 	ExposeMetrics bool
+	AuditDenial   func(status int, code string)
 	AlertHealth   func() model.AlertHealth
 	unauthorized  atomic.Uint64
 	forbidden     atomic.Uint64
@@ -471,22 +472,32 @@ func (s *Server) admit(r *http.Request) (authority, bool) {
 	}
 	return found, ok
 }
+func (s *Server) denied(w http.ResponseWriter, status int, code string) {
+	if status == http.StatusUnauthorized {
+		s.unauthorized.Add(1)
+	} else {
+		s.forbidden.Add(1)
+	}
+	if s.AuditDenial != nil {
+		s.AuditDenial(status, code)
+	}
+	writeError(w, status, code)
+}
+
 func (s *Server) authorize(role string, next func(http.ResponseWriter, *http.Request, authority)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		found, ok := r.Context().Value(authorityKey{}).(authority)
 		if !ok {
-			s.unauthorized.Add(1)
 			if !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
 				w.Header().Set("WWW-Authenticate", `Bearer realm="Topophany"`)
-				writeError(w, 401, "authentication_required")
+				s.denied(w, 401, "authentication_required")
 				return
 			}
-			writeError(w, 401, "invalid_token")
+			s.denied(w, 401, "invalid_token")
 			return
 		}
 		if found.Role != role {
-			s.forbidden.Add(1)
-			writeError(w, 403, "role_forbidden")
+			s.denied(w, 403, "role_forbidden")
 			return
 		}
 		w.Header().Del("Connection")
@@ -644,7 +655,8 @@ func (s *Server) ingest(w http.ResponseWriter, r *http.Request, a authority) {
 	_ = controller.SetReadDeadline(time.Time{})
 	if status, code := s.put(a, b); code != "" {
 		if status == http.StatusForbidden {
-			s.forbidden.Add(1)
+			s.denied(w, status, code)
+			return
 		}
 		if code == "topology_reloaded" || code == "observer_heartbeat_rate" {
 			w.Header().Set("Retry-After", "1")

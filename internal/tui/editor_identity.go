@@ -21,7 +21,7 @@ func (m *Model) toggleCheckPaused(id string) {
 		return errors.New("check disappeared from the draft")
 	})
 	if err != nil {
-		m.say(err.Error(), true)
+		m.say(m.editorError(err.Error()), true)
 		return
 	}
 	m.rebuild()
@@ -29,11 +29,11 @@ func (m *Model) toggleCheckPaused(id string) {
 	if paused {
 		verb = "Paused "
 	}
-	m.say(verb+id+" in the draft (u undo · ^S save)", false)
+	m.say(m.uiFormat(verb+"%s in the draft (u undo · ^S save)", id), false)
 }
 
 func (m *Model) renameForm(kind, id string) {
-	f := &Form{kind: kind, orig: id, title: "Rename " + kind + " " + id}
+	f := &Form{kind: kind, orig: id, title: m.uiFormat("Rename %s %s", m.entityKind(kind), id)}
 	f.add("ID", id, fText, "References in this topology will follow the new ID")
 	f.commit = func(c *model.Config) error {
 		return renameEntity(c, kind, id, f.val("ID"))

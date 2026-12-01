@@ -9,6 +9,8 @@ The production registry ships four host resource adapters.
   Monitor. [Guide](../internal/adapters/komari/README.md) · [Example](../examples/komari.json)
 - `cf-server-monitor` reads CPU, memory and aggregate disk from a
   CF-Server-Monitor Worker. [Guide](../internal/adapters/cfservermonitor/README.md) · [Example](../examples/cf-server-monitor.json)
+- `uptime-kuma` reads published status-page monitor status and upstream heartbeat
+  time using anonymous public endpoints. [Guide](../internal/adapters/uptimekuma/README.md)
 - `nezha` reads CPU, memory and aggregate disk reports from a Nezha Dashboard.
   [Guide](../internal/adapters/nezha/README.md)
 
@@ -290,7 +292,9 @@ The primary disk is the binding's `primary_disk`. If it is absent from the
 report, disk values are unknown; another disk is never selected automatically.
 A `disk_percent_max` assertion requires that disk.
 
-Resource assertions:
+Resource assertions apply to all resource adapters, including Nezha. Set
+`primary_disk: "aggregate"` for Nezha disk thresholds. They are evaluated on
+normalized upstream samples, not on successful HTTP collection:
 
 - a known value above a declared maximum is a policy violation;
 - if there is no violation but a required assertion field is missing, the

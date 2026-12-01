@@ -103,6 +103,16 @@ jobs:
       - name: Test
         if: runner.os == 'Windows'
         run: go test -count=1 ./...
+      - name: Native Windows SCM lifecycle (disposable runner)
+        if: runner.os == 'Windows'
+        env:
+          TOPO_TEST_SCM: "1"
+        run: go test -count=1 -v ./internal/app ./internal/bootstrap -run '^TestWindowsSCM(NativeLifecycle|BundleLifecycle|IPC)$'
+      - name: Native macOS RSS permission boundary
+        if: runner.os == 'macOS'
+        env:
+          TOPO_TEST_DARWIN_RSS: "1"
+        run: go test -count=1 -v ./internal/probe -run '^TestDarwinRSSPermissionBoundary$'
       - name: Build
         run: go build -trimpath -o ${{ runner.temp }}/topo ./cmd/topo
       - name: Kernel memory cap acceptance

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/WhitenWhiten/topophany/internal/model"
@@ -52,6 +53,11 @@ func decodeTopologyDocument(r io.Reader, budget int64) (doc topologyDocument, re
 			field := *typeErr
 			field.Field = strings.TrimPrefix(field.Field, "Config.")
 			err = &field
+		}
+		if quoted, ok := strings.CutPrefix(err.Error(), "json: unknown field "); ok {
+			if name, parseErr := strconv.Unquote(quoted); parseErr == nil && ID(name) {
+				err = underField(name, err)
+			}
 		}
 		return doc, 0, fmt.Errorf("invalid topology JSON: %w", err)
 	}

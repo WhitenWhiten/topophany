@@ -82,7 +82,7 @@ func (s *Session) Record(generation, id string, started, finished time.Time, rea
 			return fail("upstream_incompatible")
 		}
 		o.External.Report = normalized
-		update.Apply(o, *x.External, model.ExternalRule{FailureThreshold: x.FailureThreshold, RecoveryThreshold: x.RecoveryThreshold, PolicyThreshold: x.PolicyThreshold})
+		update.Apply(o, *x.External, x.ExternalRule())
 	}
 	// Reject undeclared result pairs instead of retaining arbitrary upstream keys.
 	for key := range reports {

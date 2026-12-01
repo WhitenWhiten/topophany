@@ -1,6 +1,7 @@
 package bootstrap
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -34,4 +35,11 @@ func checkDirectoryChain(path string) error {
 			return nil
 		}
 	}
+}
+
+func restrictPrivateDirectory(ctx context.Context, path string) error {
+	if err := checkDirectoryChain(path); err != nil {
+		return err
+	}
+	return restrictWindowsDirectory(ctx, path)
 }

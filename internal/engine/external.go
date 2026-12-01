@@ -66,7 +66,7 @@ func (p *Plan) currentExternal(x model.Check, ext *model.ExternalState, now time
 		view.ContactDeadline = contact
 	}
 	view.ValidUntil = report.ValidUntil(dataDeadline, view.ContactDeadline, now.Add(model.SnapshotLifetime))
-	st.Since = state.LastAcceptedAt
+	st.Since = view.SampledAt
 	if x.Disabled || x.InMaintenance(now) {
 		return st, view
 	}
@@ -116,13 +116,18 @@ func (p *Plan) currentExternal(x model.Check, ext *model.ExternalState, now time
 	}
 	if state.Last.Resource != nil {
 		policy := report.Evaluate(*x.External, *state.Last)
-		view.Policy = &model.ExternalPolicyView{Outcome: policy.Outcome, Violations: append([]string(nil), policy.Violations...), Missing: append([]string(nil), policy.Missing...), Confirmed: state.PolicyConfirmed}
-		st.PolicyConfirmed = state.PolicyConfirmed
+		state = report.ApplyRule(state, x.ExternalRule())
+		if policy.Outcome == report.PolicyViolation && !state.PolicySince.IsZero() {
+			st.Since = state.PolicySince
+		}
+		confirmed := state.PolicyConfirmed
+		view.Policy = &model.ExternalPolicyView{Outcome: policy.Outcome, Violations: append([]string(nil), policy.Violations...), Missing: append([]string(nil), policy.Missing...), Confirmed: confirmed}
+		st.PolicyConfirmed = confirmed
 		switch policy.Outcome {
 		case report.PolicyViolation:
 			st.Health = "degraded"
 			st.Reason = "reported resource policy violation: " + join(policy.Violations)
-			if !state.PolicyConfirmed {
+			if !confirmed {
 				st.Reason += "; confirmation threshold not reached"
 			}
 		case report.PolicyUnknown:

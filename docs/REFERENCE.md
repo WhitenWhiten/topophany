@@ -192,9 +192,19 @@ is evidence about; a response cannot create a node, service, check or binding.
 | `timeout_seconds` | Whole-source collection deadline; defaults to 8. |
 | `stale_seconds` | Successful-contact freshness window; defaults to three intervals. A failed read never extends it. |
 | `max_response_bytes` | Per-page encoded response budget, 1024..8388608; defaults to 1 MiB. |
-| `max_pages` | 1..20 pages per read; defaults to 1. |
+| `max_pages` | 1..20 pages per read. The default is 2 for Uptime Kuma and 1 for other sources. |
 | `max_objects` | 1..10000 parser objects; defaults to 10000. |
 | `max_report_bytes` | 1024..65536 encoded bytes per normalized report; defaults to 64 KiB. |
+
+The built-in adapters are `beszel`, `komari`, `cf-server-monitor`, `nezha` and
+`uptime-kuma`. Nezha uses a Dashboard Bearer credential and decimal server IDs;
+its resource reports support the assertions below, with `primary_disk: "aggregate"`.
+Uptime Kuma uses an anonymously accessible published `/status/SLUG` URL, decimal
+monitor IDs, `report: "status"`, no `credential_env`, and `max_pages: 2` or greater.
+Every Kuma collection confirms publication/public membership before reading
+heartbeats; upstream sample time controls freshness. Pending/maintenance are
+reported unknown, and collection failure never becomes monitor downtime.
+Direct profiles support the same vendors; see [Direct](DIRECT.md).
 
 An `external` check carries no HTTP, DNS, host, adapter, target, path or dial
 options. Its schedule and timeout are inherited from the source; an explicit
@@ -877,7 +887,7 @@ stream. There are two kinds of local check:
   `wireguard` and `cloudflared`.
 
 `topo monitor stream --capabilities` lists the adapters this binary reads in
-`local.adapters` and the limit in `local.limits.checks`.
+`local.adapters` and the limit in `local.limits.checks` (128 saved local checks).
 
 The commands use the `topo sources` envelope, bounds and exit codes:
 `{"schema":1,"request_id":"...","ok":true,"data":{...}}` or `ok:false` with
@@ -1714,7 +1724,10 @@ scheduled windows intact. Notification tests explicitly bypass these policies.
 (an HTTPS `/healthz` URL, or HTTP on literal loopback). Set `ca_file` when
 the primary uses a private CA. The standby takes over after continuous health
 failures for `after_seconds` (default 30), and returns control when a health
-request succeeds. A bounded memory buffer covers the detection interval.
+request succeeds. Already queued alerts continue to drain in order after
+failback and across restart; notification status reports `draining` until that
+queue empties, then `standby`. Quiet windows and retry/expiry rules still apply.
+A bounded memory buffer covers the detection interval.
 If the standby loses connectivity to a still-running primary, both may send.
 Use a receiver that honors the event idempotency key for such deployments.
 
@@ -1808,16 +1821,40 @@ commands or probes. All checks are paused, and every node retains provenance.
 Review identity, targets, observer context, credentials and routes before using
 `topo edit --apply` or enabling any checks. Input is limited to 4 MiB.
 
-- SSH: literal Host blocks, HostName and Port become paused SSH-banner checks.
-  IdentityFile and users are not imported. ProxyCommand/ProxyJump blocks remain
-  inventory only. Includes, Match and patterns are not expanded; ambiguous global
-  context makes the entire candidate inventory-only. This is not an OpenSSH
-  configuration interpreter, and no proxy path is inferred.
-- Compose: accepts **rendered Compose JSON**, not YAML. Supply `--host` with the
-  reviewed deployment address. Published TCP ports become paused TCP checks;
-  unpublished, UDP, ambiguous bindings and ranges require manual review. Each
-  service retains a container inventory node. Environment, images, credentials,
-  healthcheck commands and runtime state are not imported.
+- SSH: literal Host aliases, HostName and Port become paused SSH-banner checks,
+  with first-value-wins defaults, wildcard/negated Host patterns and deterministic
+  `Match all`, `Match host` and `Match originalhost` conditions. File input follows
+  local Include/glob declarations in lexical order, with cycle checks, at most
+  128 files, 16 nesting levels and an aggregate 4 MiB input budget. Relative
+  Include paths resolve from the selected root config's directory (normally
+  `~/.ssh`); `~/` paths use the current user's home. Stdin cannot resolve includes.
+  Aliases without HostName retain their declared name. User-dependent conditions,
+  canonical/final passes, tokenized include paths and `Match exec` are not evaluated;
+  warnings identify uncertainty, and ambiguous targets remain inventory-only.
+  IdentityFile and users are not imported. ProxyCommand/ProxyJump routes remain
+  inventory-only unless explicitly `none`; no SSH or proxy commands run.
+- Compose: accepts rendered Compose JSON and a bounded static YAML inventory
+  subset: block service maps, short/long ports, quoted flow port lists, anchors,
+  aliases and merge keys. Explicit service fields override merged defaults.
+  Port variables use the importing process environment and standard default,
+  alternative and required operators (`${PORT:-8080}`, `${PORT+8080}`, `${PORT:?}`);
+  `.env` files are not loaded automatically. Unresolved variables produce warnings
+  and omit only those port checks. Supply `--host` with the reviewed deployment
+  address. Published TCP ports become paused TCP checks; unpublished, UDP,
+  ambiguous bindings and ranges require manual review. Environment, images,
+  credentials, healthcheck commands and runtime state are not imported.
+  Includes, extends, custom tags and other YAML outside this subset fail with a
+  rendered-JSON instruction instead of silently losing declarations. For the
+  complete Compose language, review the source and render it explicitly with
+  your installed official Compose CLI, then pipe its bounded output into topo:
+
+  ```sh
+  docker compose -f compose.yaml config --format json | topo import --format compose --input - --host 192.0.2.10 --output candidate.json
+  ```
+
+  Rendering is an explicit external step under your control (including Compose
+  environment files and any included sources). `topo import` itself never invokes
+  Docker, starts containers, executes manifest commands, or retrieves remote files.
 - Tailscale: accepts saved `tailscale status --json` peer inventory. Peer-key
   hashes form stable IDs; reported IPs become tailnet endpoints. Online flags,
   geography, service ports, routes and application health are never inferred.

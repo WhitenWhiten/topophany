@@ -1,7 +1,7 @@
-# Direct resource reads
+# Direct resource and status reads
 
-Direct connects the `topo` process to a Beszel Hub, Komari server or
-CF-Server-Monitor Worker. It runs without a Topophany collector. The Servers
+Direct connects the `topo` process to Beszel, Komari, CF-Server-Monitor,
+Nezha Dashboard or a published Uptime Kuma status page. It runs without a Topophany collector. The Servers
 page shows CPU, memory and disk, plus the upstream's network rates, swap and
 1/5/15-minute load averages when present.
 
@@ -14,7 +14,8 @@ validated by logging into a user's Hub; arbitrary Beszel/PocketBase versions,
 SSO and complete MFA flows are not promised. Recognized MFA requires a token.
 Komari supports the pinned 1.6.0 resource schema, API keys and anonymous public
 nodes. CF-Server-Monitor supports public reads and pre-issued Worker JWTs.
-Both adapters report aggregate disk usage. A profile can mix supported
+Komari, CF-Server-Monitor and Nezha report aggregate disk usage. Uptime Kuma
+provides reported monitor status and latency, not host resource metrics. A profile can mix supported
 adapters, with separate credentials, selected nodes and polling per source.
 
 ## Configure through stdin
@@ -198,7 +199,7 @@ a 1 MiB response budget. Each poll reads `GET /api/server?id=<uuid>` for the
 selected servers. Resource readings retain the Worker's original
 `last_updated`. [Worker adapter guide](../internal/adapters/cfservermonitor/README.md)
 
-## Read current resources
+## Read current resources and reported status
 
 ```sh
 topo --source direct --profile desktop
@@ -212,10 +213,10 @@ topo show servers SOURCE_ID.OBJECT_ID --source direct --profile desktop
 view shapes and add structured source status. One-shot commands wait for all
 first attempts or an overall deadline (default 15s, `--wait 0..5m`), output what
 is known including missing/loading resources, and close their own session.
-Status exits 0 ready, 2 current resources need attention, 3 no current resources,
+Status exits 0 acquisition ready, 2 some selected samples need attention, 3 no current samples,
 4 all selected sources failed contact. Configuration/argument errors exit 1.
 `history --source direct` always returns `history_unsupported_in_direct_mode`,
-even for an unknown check. The TUI identifies resource-only direct reads and
+even for an unknown check. The TUI identifies direct reported reads and
 explains that resource history is unsupported.
 
 Each process independently polls; two processes may see different records because
@@ -240,7 +241,7 @@ that local monitor configuration; run can override it for integration tests.
 ## Stream and freshness
 
 `topo monitor stream --capabilities` advertises `direct.schema=1`, config_api=1,
-adapters=[beszel,komari,cf-server-monitor], retry and hard limits. Capability discovery does no filesystem,
+adapters=[beszel,komari,cf-server-monitor,nezha,uptime-kuma], retry and hard limits. Capability discovery does no filesystem,
 credential or Hub I/O. Do not use the binary version as a feature test.
 
 The [D1 specification and fixtures](contracts/direct-v1/contract.md) define exact
@@ -262,14 +263,15 @@ evicting old identities and retrying a replay. Permanent authentication and
 permission failures wait for explicit retry or new authentication. A refreshable
 401 permits one renewal/read retry; another 401 stops that cycle.
 
-A record's sample time is its Hub `created`, not receipt, contact or publication.
+A record's sample time is its adapter's upstream timestamp (for example Beszel
+`created`, Nezha `last_active` or Kuma heartbeat `time`), not receipt, contact or publication.
 Repeated reads can renew successful Hub contact but cannot renew that sample.
 Counts partition selected objects into current/stale/missing. When all sources
 are connected but no samples are current and at least one is expired,
 `sources_status.reason` (and the `sources.status` value) is `samples_stale`.
 This distinguishes expired readings from failed source contact without changing
 the existing state vocabulary. `attention` counts
-stale+missing servers, not incidents. Origin identifies the selected resource's
+stale+missing selected objects, including status monitors, not incidents. Origin identifies the selected resource's
 actual adapter/source/object; Beszel is not the machine's provider. Unknown
 provider/location remains unknown. Empty profiles are no_data, never ready.
 
@@ -323,3 +325,56 @@ Data sources settings. Node IDs are unchanged. In Data sources settings, choose 
 profile** to copy the original selection into the collector profile; pin sets
 are scoped per profile, so switching alone does not overwrite collector pins. Keep the direct profile until the new deployment is verified.
 There is no direct history to import and the exporter never claims to migrate it.
+
+
+## Nezha Dashboard
+
+Choose `nezha` in `topo setup --task direct`, enter the Dashboard base URL and
+supply a Bearer token from a private `--credential-file` or the masked terminal
+prompt. JSON setup accepts `auth.mode: "token"`, `"env"` or `"saved"`; password
+login and anonymous access are not supported. Token values are nonrenewable and
+environment values are fingerprint-bound: explicitly save with env auth after
+rotating the variable. Discovery offers decimal server IDs as strings, with
+sanitized server names; select only the intended IDs.
+
+```json
+{"schema":1,"request_id":"nezha-inspect","profile":"desktop","source":{"id":"nz-home","name":"Nezha Dashboard","adapter":"nezha","url":"https://nezha.example.invalid"},"auth":{"mode":"env","name":"TOPO_NEZHA_TOKEN"}}
+```
+
+Pass that object to `topo sources inspect --json-stdin`. To save it, add
+`"base_revision":""` and `"selected_objects":["42"]`, then use
+`topo sources save --json-stdin`. Subsequent changes use the returned revision.
+CPU, memory and aggregate disk keep `last_active` as their upstream sample time;
+missing fields remain unknown. Ordinary collector topology bindings can add
+resource assertions; direct setup keeps its existing resource-only selection
+contract and does not infer service availability.
+
+## Uptime Kuma public status pages
+
+Choose `uptime-kuma`, a published URL such as
+`https://status.example.invalid/status/public`, and `anonymous` authentication.
+Subdirectory mounts such as `/monitor/status/public` are supported. Only public
+status-page APIs are used; no administrator credentials, Socket.IO login, private
+monitor enumeration, or API-token endpoints are used.
+
+```json
+{"schema":1,"request_id":"kuma-inspect","profile":"desktop","source":{"id":"kuma-home","name":"Public monitors","adapter":"uptime-kuma","url":"https://status.example.invalid/status/public"},"auth":{"mode":"anonymous"}}
+```
+
+Inspect and save as above using decimal monitor IDs, for example
+`"selected_objects":["42"]`. A saved anonymous configuration can use
+`auth.mode: "saved"`; token, env and password auth are rejected. Each collection
+rechecks `config.published` and public monitor membership, then reads heartbeat
+history. The newest returned heartbeat's own UTC time controls freshness;
+repeated cached responses do not extend it. Down/up map to reported down/up;
+pending and maintenance map to unknown. Missing or malformed sample times never
+become a current report using the fetch time. A removed monitor or unpublished
+page cannot provide a fresh replacement sample.
+
+These are reported status bindings in `snapshot.external`, visible through
+checks/evidence and the direct source status. They are not CPU/memory/disk cards
+and do not manufacture native HTTP probes or measured uptime. Direct profiles
+can mix Kuma status with the resource adapters; `servers.list` and `resource.*`
+retain their resource meanings. For ordinary collector sources, use
+`max_pages: 2` (metadata plus heartbeat), no `credential_env`, `report: "status"`,
+and the same numeric monitor ID. See the [Kuma mapping](../internal/adapters/uptimekuma/README.md).

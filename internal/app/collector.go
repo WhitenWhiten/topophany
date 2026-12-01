@@ -202,6 +202,28 @@ func (a *App) serve(parent context.Context, args []string) (retErr error) {
 		a.watch(ctx, backend, settle, notifier, runtimeState)
 	}(ledger.Settle(c))
 	wg.Go(func() { a.watchStorage(ctx, st, time.Minute) })
+	wg.Go(func() {
+		apply := func(stage string, req replicaRequest) (result historySyncResult, err error) {
+			err = backend.WithHistoryConfig(func(current model.Config) error {
+				var importErr error
+				result, importErr = importReplica(ctx, stage, req, current, st, book, a.now().UTC(), *retention)
+				return importErr
+			})
+			return result, err
+		}
+		tick := time.NewTicker(time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				if err := consumeReplica(ctx, *dir, apply); err != nil && ctx.Err() == nil {
+					fmt.Fprintf(a.Err, "local replica sync: %v\n", err)
+				}
+			}
+		}
+	})
 	if *backupDir != "" {
 		var capture func() ([]byte, error)
 		if notifier != nil {
@@ -213,14 +235,23 @@ func (a *App) serve(parent context.Context, args []string) (retErr error) {
 	// wait for a slow stderr, journald or rotating log file: forward through
 	// a bounded queue and drop lines when the sink cannot keep up. The
 	// counter has already recorded the failure before the line reaches here.
-	handshakeLog := make(chan string, 128)
+	ingressLog := make(chan string, 128)
+	logIngress := func(line string) {
+		select {
+		case ingressLog <- line:
+		default:
+		}
+	}
+	backend.AuditDenial = func(status int, code string) {
+		logIngress(fmt.Sprintf("collector auth denied status=%d code=%s at=%s", status, code, time.Now().UTC().Format(time.RFC3339Nano)))
+	}
 	go func() {
 		for {
 			select {
 			case <-ctx.Done():
 				return
-			case line := <-handshakeLog:
-				fmt.Fprintln(a.Err, "collector ingress stage=tls code="+line)
+			case line := <-ingressLog:
+				fmt.Fprintln(a.Err, line)
 			}
 		}
 	}()
@@ -228,10 +259,7 @@ func (a *App) serve(parent context.Context, args []string) (retErr error) {
 		ErrorLog: log.New(io.Discard, "", 0),
 		ConnState: func(conn net.Conn, state http.ConnState) {
 			if kind := ingress.ConnectionState(conn, state); kind != "" {
-				select {
-				case handshakeLog <- kind:
-				default:
-				}
+				logIngress("collector ingress stage=tls code=" + kind)
 			}
 		}}
 	// Local checks, if any, under a topology; reloads replace them.
@@ -418,7 +446,7 @@ wait:
 			request.Done <- err
 		case <-hup:
 			if control != nil {
-				a.reloadManagementAuth(control)
+				a.reloadManagementPolicy(control, *controlPath)
 			}
 			if e := reloadTLS(); e != nil {
 				fmt.Fprintf(a.Err, "TLS reload refused: %v\n", e)

@@ -411,17 +411,6 @@ func (n *Notifier) deliver(ctx context.Context, h *hook) {
 	}
 	lastFailure := ""
 	for {
-		n.mu.Lock()
-		active := n.sender(h)
-		n.mu.Unlock()
-		if !active {
-			select {
-			case <-ctx.Done():
-				return
-			case <-h.wake:
-				continue
-			}
-		}
 		if until := h.quietDeadline(time.Now()); !until.IsZero() {
 			timer := time.NewTimer(time.Until(until))
 			select {
@@ -435,7 +424,7 @@ func (n *Notifier) deliver(ctx context.Context, h *hook) {
 		n.mu.Lock()
 		q := n.queues[h.ID]
 		var next *queued
-		if n.sender(h) && q != nil && len(q.Waiting) > 0 {
+		if q != nil && len(q.Waiting) > 0 && (n.sender(h) || h.Failover != nil && h.Failover.StandbyInstance == n.Instance) {
 			v := q.Waiting[0]
 			next = &v
 		}

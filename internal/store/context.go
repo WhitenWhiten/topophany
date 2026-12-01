@@ -33,7 +33,7 @@ func ContextFromConfig(c model.Config) TopologyContext {
 	for _, x := range c.Checks {
 		if x.Kind == "external" && x.External != nil {
 			bindings[x.ID] = *x.External
-			rules[x.ID] = model.ExternalRule{FailureThreshold: x.FailureThreshold, RecoveryThreshold: x.RecoveryThreshold, PolicyThreshold: x.PolicyThreshold}
+			rules[x.ID] = x.ExternalRule()
 		}
 	}
 	return TopologyContext{

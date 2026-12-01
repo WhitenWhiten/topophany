@@ -233,6 +233,12 @@ func ApplyHostSample(o *model.Observation, h model.HostOptions, s HostSample) er
 		o.Detail = "local host resource assertions violated: " + strings.Join(violations, ", ")
 	}
 	if len(extra.Volumes) != 0 || extra.Systemd != "" || extra.Cgroup != nil {
+		// A full host report can use all 32 wire facts. Carry the constant
+		// process scope inside the detail already being emitted in that case.
+		if len(o.Facts) >= model.MaxObservationFacts {
+			extra.ProcessScope = o.Facts["process_scope"]
+			delete(o.Facts, "process_scope")
+		}
 		raw, _ := json.Marshal(extra)
 		o.Facts["host_details"] = string(raw)
 	}
@@ -245,9 +251,10 @@ type hostVolumePercent struct {
 }
 
 type hostDetails struct {
-	Volumes []hostVolumePercent `json:"disk_volumes,omitempty"`
-	Systemd string              `json:"systemd_active_state,omitempty"`
-	Cgroup  *cgroupDetails      `json:"cgroup_v2,omitempty"`
+	ProcessScope string              `json:"process_scope,omitempty"`
+	Volumes      []hostVolumePercent `json:"disk_volumes,omitempty"`
+	Systemd      string              `json:"systemd_active_state,omitempty"`
+	Cgroup       *cgroupDetails      `json:"cgroup_v2,omitempty"`
 }
 
 func (r Runner) systemdState(ctx context.Context, name string) string {

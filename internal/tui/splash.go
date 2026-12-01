@@ -127,7 +127,11 @@ func (m *Model) splashLines(offline bool) []vline {
 	if !offline {
 		switch {
 		case m.Direct:
-			out = append(out, vline{{m.spinner() + "  ", fg(cAccent2)}, {view.DirectText("opening"), fg(cText).bold()}})
+			opening := view.DirectText("opening")
+			if m.nativeTerminal {
+				opening = m.ui(view.DirectText("opening_reported"))
+			}
+			out = append(out, vline{{m.spinner() + "  ", fg(cAccent2)}, {opening, fg(cText).bold()}})
 		case m.Preview != nil:
 			out = append(out, vline{{m.spinner() + "  ", fg(cAccent2)}, {m.ui("Starting the preview"), fg(cText).bold()}},
 				vline{{"   synthetic evidence; no collector is dialled", fg(cMuted)}})

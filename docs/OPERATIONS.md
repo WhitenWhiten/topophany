@@ -20,6 +20,30 @@ Install auxiliary utilities (such as Tailscale, WireGuard, or OpenSSH) on the ho
 
 Collectors default to loopback HTTP; configure certificate and key flags for direct HTTPS on a network listener. If fronted by an existing reverse proxy, bind the collector backend strictly to loopback, terminate TLS at the reverse proxy, forward the `Authorization` header, disable request body buffering and verbose access logging, and enforce a 1 MiB upload limit. Note that a shared reverse proxy remains a single point of failure; configuring multiple server endpoints in the client credential profile provides cleaner independent access.
 
+`deploy/compose.example.yaml` and `deploy/Caddyfile.example` compose a
+host Caddy proxy with a TLS collector published at `127.0.0.1:7447` only.
+Place the collector leaf/key and reviewed configuration in the private runtime
+directory, with ownership readable by `TOPO_RUN_AS`; create the writable data
+directory with the same owner. The leaf must have DNS SAN `collector.internal`,
+or set `TOPO_COLLECTOR_NAME` in Caddy to its actual SAN. Copy only the public CA
+certificate to `/etc/caddy/topophany-ca.pem` (override `TOPO_COLLECTOR_CA`).
+Caddy verifies that CA and SAN; do not disable certificate verification. Set
+`TOPO_PUBLIC_HOST`, point public DNS to Caddy, and allow its certificate issuance
+traffic. Run `docker compose -f deploy/compose.example.yaml config` and
+`caddy validate --config deploy/Caddyfile.example --adapter caddyfile` before
+starting services. Relative compose bind paths resolve beside the compose file;
+absolute `TOPO_RUNTIME_DIR`/`TOPO_DATA_DIR` avoid ambiguity.
+
+The example enforces a 1 MiB request body cap and 16 upstream connections.
+Its commented request-rate example (120 requests/minute per socket peer)
+requires a separately reviewed build with the third-party
+[caddy-ratelimit module](https://github.com/mholt/caddy-ratelimit); stock Caddy
+has no request-rate directive. Size the rate for batched worker deliveries,
+viewer streams and shared NATs. Keep socket-peer keys rather than trusting
+client-provided forwarded headers. Caddy's [TLS transport documentation](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy)
+describes the CA/SAN settings. After starting, verify a request through the
+public hostname and confirm direct public access to port 7447 is blocked.
+
 Set `--trusted-proxy 127.0.0.1` when a loopback reverse proxy needs more
 than 16 pending connections. The flag accepts up to 16 exact socket IPs.
 `--proxy-pending` sets the quota per listed IP from 16 to 64, with a default of
@@ -35,8 +59,12 @@ viewers keep their existing trust and enrollment. Keep the CA key offline.
 
 The release build produces a multi-architecture OCI archive for Linux
 amd64 and arm64. The protected release job verifies the archive digest and
-copies it to GHCR. Managed stable releases retain their separate promotion
-process and skip automatic OCI publication.
+copies it to GHCR. Managed stable builds attach the same attested
+`topophany.oci.tar` to their draft. The separate protected promotion workflow
+verifies its provenance and digest, publishes the immutable release, then copies
+all platforms to GHCR with preserved manifest digests. Interrupted copies can be
+retried against that immutable release; no second image build occurs. Older
+drafts without this optional asset publish without a container image.
 
 Replacing a worker's credential file and sending SIGHUP reloads the token
 and CA for its original profile. Collector addresses, authenticated
@@ -67,19 +95,52 @@ When an aggregated worker dispatch is permanently rejected by a collector, the w
 Start the collector with `--backup-dir DIRECTORY --backup-every 24h` to
 create consistent backups while it runs. Use `topo backup --data COLLECTOR_DATA`
 to request an immediate backup at the configured destination and wait for its
-receipt. The data directory must be writable by the local operator. A live
+receipt. Run local IPC commands as the collector account or an administrator,
+as described below. A live
 backup contains the checkpoint, collector identity, ledger and any notification
 queue. Back up the reviewed topology and private configuration separately.
 When copying files directly, stop the owning process first. Verify restoration
 on an isolated compatible collector before returning it to service.
 
-To backfill a replica, stop its writer and run `topo sync --from SOURCE_SNAPSHOT
---to REPLICA_DATA --config topology.json` with the replica's storage limits.
-The command replays retained, contract-compatible observations and keeps their
-sample IDs and timestamps. Rerunning it safely deduplicates receipts. Supply
-`--retention` and `--since` to select the acceptable window. Historical
-rollup buckets beyond raw evidence, heartbeats, incidents and alert queues
-stay local to their collectors.
+To backfill a replica, run `topo sync --from SOURCE_SNAPSHOT --to REPLICA_DATA
+--config topology.json` with the stopped replica's storage limits. Add `--live`
+for a running destination; its active topology and storage limits apply. A
+running source is snapshotted through its configured `--backup-dir`; `--wait`
+bounds waiting for the snapshot and destination receipt. Requests that time out may still
+complete; inspect the receipt and collector log before retrying.
+
+On Unix, run live sync/backup as the service account (`sudo -u topophany --
+topo backup --data /var/lib/topophany`) or as root. Root transfers newly created
+requests and staging files to the collector identity recorded by its private
+`writer.lock`; files remain 0600 and directories 0700. Root can coordinate two
+collectors with different service UIDs. Other operators with directory ACL
+access must still invoke the command as the collector account. Offline sync
+writes the destination store directly and must run as its owning account.
+
+On Windows, use the same local account for an interactive collector, or an
+elevated administrator for an installed virtual-account service. The command
+checks the protected collector data DACL and `writer.lock` owner, then grants
+only that exact service SID, SYSTEM and Administrators access to the published
+request/staging files. This does not require logging on interactively as
+`NT SERVICE\...`, and does not grant Users or Everyone access. Administrator
+reads of service-owned identities and receipts use the same checked service
+identity. Keep the installation's protected data DACL; do not loosen credential
+permissions to make these commands work.
+
+Sync replays all retained, contract-compatible observations independently of
+the destination raw-history limit, keeping sample IDs and timestamps. Normal
+raw-history quotas still retain the newest rows, while every admitted sample
+contributes once to rollups. Reruns deduplicate receipts. `--retention` and
+`--since` select raw evidence; sealed archive buckets older than the destination
+raw ingestion window and completed incident episodes are also imported.
+Archive overlap is never summed: the local bucket wins, with conflicts counted;
+`--prefer-source-archive` replaces conflicting buckets only at identical bounds.
+Incident episodes overlapping a local episode remain local. Archive and ledger
+capacity failures preserve their existing contents and are explicit errors;
+already committed raw batches remain durable and can safely be retried. The
+three stores are not one transaction. Heartbeats, active incidents and alert
+queues remain local. A missing recent bucket whose original samples have already
+been discarded cannot safely be merged until it is outside the ingestion window.
 
 Worker state consists of `pending/`, `quarantine/`, and `writer.lock`. Quarantined items use a separate rotating forensic budget: globally the larger of the pending budget and 16 MiB, and per recipient the larger of one eighth of the pending budget and 2 MiB. There are also limits of 1024 records per recipient and 8192 records globally to bound directory work. Oldest quarantine records are deleted first, including on restart; pending observations are never deleted by this retention policy. Reserve disk space for both budgets plus an atomic-write record. If quarantined items accumulate, stop the worker, archive the directory, examine whether errors stem from mismatched measurement contracts, clock drift, or authorization failures, and resolve manually. **Never modify `SampledAt` timestamps to make historical records appear fresh.** Changing collector endpoints modifies target recipient IDs while retaining existing queued deliveries; flush or archive queues prior to endpoint migrations, as unacknowledged records are not remapped automatically.
 
@@ -92,6 +153,27 @@ Six topology fields are new in 1.4.0 and older binaries refuse a file that conta
 Start with a default check interval of 60 seconds; critical paths can be configured to 30 seconds. Do not probe entire external proxy provider lists by default, and do not use heavy bulk file downloads as health checks. Timeouts, concurrency, response bodies, history retention, deduplication receipts, and outbox sizes are strictly budgeted; resource exhaustion errors are reported independently from network reachability failures.
 
 Active incidents displayed in the dashboard represent current aggregations derived from the latest snapshot; historical raw samples can be queried via `/v1/history`. Each collector also keeps an incident ledger, `incidents.json` in its data directory: every two seconds, whether or not anyone is looking, it judges the evidence of all observers as a snapshot of them would, records an incident when it opens, marks it recovering while its failed checks pass again short of their recovery threshold (a failure then is a relapse of the same incident), and closes it as `recovered`, `unconfirmed` (its evidence lapsed or no longer confirms it), `paused` or `changed` (what its checks measure changed, or they were removed). Each change is logged, such as `incident opened: home/path/direct (3f2a9c1b04de/home/path/direct); checks: home-http`. For as long as its stalest check takes to lapse (10 seconds to 15 minutes) after it starts, a collector keeps open an incident whose evidence has lapsed, so its workers can deliver what they queued. The ledger holds at most 1,000 records and drops closed ones after 90 days; it is written atomically on every change, and one the collector cannot read stops it from starting rather than being replaced, so move it aside to start a new one. Collectors keep their ledgers independently. Configure `--alerts` to deliver incident and observer notifications. Routes support JSON webhooks, chat services, push and incident platforms, and SMTP email. Each route can select event severity, scope and timing. [Alert destinations and options](REFERENCE.md#alerts) Worker and storage errors are logged to standard error for collection by systemd journal or host operations tooling; background collection continues uninterrupted when the TUI is closed.
+
+Notification failback stops admitting new standby notifications to its delivery
+queue, but alerts already queued during takeover continue in order, including
+opening/closing pairs. `topo alerts status --data DATA --json` reports `draining`
+while that durable queue empties, then `standby`; configured quiet windows and
+retry/expiry rules still apply. Restarting a standby also resumes its persisted
+queue. Primary/standby network partitions can still produce duplicate deliveries;
+use the stable event idempotency key at the receiver.
+
+Collector authorization denials emit bounded asynchronous stderr records:
+`collector auth denied status=401 code=invalid_token at=...`. The fixed codes
+are `authentication_required`, `invalid_token`, `role_forbidden`,
+`observer_scope_violation` and `heartbeat_scope_violation` (the latter three
+return 403).
+They contain no supplied token, URL, query, identity or request body. A saturated
+log queue may discard log lines; `/metrics`, when enabled, retains aggregate
+401/403 counters. Logs do not grant access or substitute for authorization.
+Authenticated snapshots and `topo status` (JSON and text) expose aggregate
+notification pending/failing-destination counts and queue durability. A queue
+write failure also makes `/healthz` return 503; delivery failures alone do not
+mean the collector lost its stored monitoring evidence.
 
 ## Proxy and Transport Verification
 
@@ -147,9 +229,9 @@ On a worker, use `topo init --role worker --config topology.json --observer clou
 
 Review `manifest.json`, `payload/topology.json` and `service`. `topo install --bundle worker-bundle --dry-run` verifies payload hashes and prints paths plus a `bundle_sha256` review receipt without writing. Retain that receipt outside the bundle after reviewing its contents. `--verify` additionally checks HTTPS trust, project and worker/viewer authorization against the collector without emitting measurements or heartbeats. Worker verification uses authenticated `GET /v1/worker`, which returns only the token's project and observer. It grants no topology read or remote execution rights.
 
-`topo install --bundle DIR --bundle-sha256 REVIEW_RECEIPT` installs the exact reviewed bundle locally. Any change to payloads, checksums, service definition or installation options invalidates the receipt. Privileged installations also reject bundle paths writable by other accounts. Linux and macOS service installation needs an administrator and runs the actual service under an unprivileged user. Linux defaults to `/etc/topophany`, with systemd and `/var/lib/topophany-ROLE` data; macOS defaults to the current user's config directory and a system LaunchDaemon; Windows uses a limited current-user logon task with restart settings. A client starts no background process; its default installation directory is the OS config directory `/topophany`, so existing `topo` clients immediately use the saved credentials. The bundled binary is under `INSTALL_DIR/bin`; add that directory to PATH if installing the CLI for the first time.
+`topo install --bundle DIR --bundle-sha256 REVIEW_RECEIPT` installs the exact reviewed bundle locally. Any change to payloads, checksums, service definition or installation options invalidates the receipt. Privileged installations also reject bundle paths writable by other accounts. Linux and macOS service installation needs an administrator and runs the actual service under an unprivileged user. Linux defaults to `/etc/topophany`, with systemd and `/var/lib/topophany-ROLE` data; macOS defaults to the current user's config directory and a system LaunchDaemon; Windows uses an automatic native SCM service under a dedicated virtual account and requires an elevated administrator. A client starts no background process; its default installation directory is the OS config directory `/topophany`, so existing `topo` clients immediately use the saved credentials. The bundled binary is under `INSTALL_DIR/bin`; add that directory to PATH if installing the CLI for the first time.
 
-Use `--platform`, `--binary`, `--install-dir`, `--data-dir` and `--user` to generate for another host. A cross-platform bundle requires a matching binary and explicit target paths. Installation checks the native platform, payload permissions and regenerated service definition. Unix service users cannot be root. Windows directories are restricted to the current user, SYSTEM and administrators.
+Use `--platform`, `--binary`, `--install-dir`, `--data-dir` and `--user` to generate for another host. A cross-platform bundle requires a matching binary and explicit target paths. Installation checks the native platform, payload permissions and regenerated service definition. Unix service users cannot be root. Windows installation and rollback material is restricted to administrators and SYSTEM (and the installing user before SCM registration). Each virtual service account receives read/execute access to its executable and role configuration and full control only of its own data directory; client credentials and rollback secrets are excluded.
 
 For multiple workers on one host, generate each bundle with
 `topo init --role worker --observer ID --named-worker` and its own enrollment.
@@ -190,7 +272,19 @@ Use the corresponding `serve` arguments for a collector. The name in the
 command line must match the registered SCM name. After a role initializes,
 SCM reports it running. `Stop-Service` cancels the role and waits for its
 normal shutdown. Check the managed log and collector readiness to diagnose
-startup. Bundle installation continues to use the current-user logon task.
+startup. New bundles install this wrapper automatically, using the virtual account
+`NT SERVICE\Topophany-ROLE` (or the generated named-worker service name),
+without storing a password. The installer backs up any matching current-user
+interactive task, starts the SCM service, then removes the task. A failed
+installation or explicit rollback restores the prior SCM configuration or
+interactive task, including its prior running state. Tasks belonging to another
+user or executable are rejected. Previously reviewed logon-task bundles remain
+installable with their original behavior; generate a new bundle to migrate.
+
+Native CI exercises SCM initialization and graceful stop on disposable Windows
+runners, ICMPv4/v6 loopback, and isolated Job Object enforcement. The SCM test
+creates a temporary demand-start service and removes it afterwards; it is gated
+by `TOPO_TEST_SCM=1` and should not be enabled on a production machine.
 [PowerShell New-Service](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.management/new-service)
 
 ## Monitor panels and managed logs

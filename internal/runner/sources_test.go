@@ -97,6 +97,51 @@ func statusReadings(c model.Config, at time.Time) []source.Reading {
 	return out
 }
 
+func TestReloadPreservesSourceCadenceAndBackoff(t *testing.T) {
+	cfg := sourceRunnerConfig(t, 1, model.ReportTypeStatus)
+	sourceID := cfg.Sources[0].ID
+	rt := &fakeSourceRuntime{err: errors.New("offline")}
+	scheduler := func(c model.Config) *Scheduler {
+		t.Helper()
+		s, err := New(c, "home", 1, func(context.Context, model.Config, model.Check) model.Observation {
+			return model.Observation{}
+		}, func(model.Observation) error { return nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s.WithSources(rt, func([]model.Observation) error { return nil }, 1)
+	}
+	old := scheduler(cfg)
+	// One failed poll is due now. Run must record both the new due time and
+	// its failure count before the stopped scheduler hands over its state.
+	old.sourceTiming = map[string]sourceTiming{sourceID: {due: time.Now().Add(-time.Second), failures: 3}}
+	ctx, cancel := context.WithCancel(t.Context())
+	old.sourceSink = func([]model.Observation) error { cancel(); return nil }
+	if err := old.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	expected := old.sourceTiming[sourceID]
+	if expected.failures != 4 || !expected.due.After(time.Now()) || rt.calls.Load() != 1 {
+		t.Fatal("failure backoff was not recorded", expected)
+	}
+	cfg = sourceRunnerConfig(t, 1, model.ReportTypeStatus)
+	cfg.Sources[0].Name = "Renamed panel"
+	next := scheduler(cfg)
+	next.Continue(old)
+	ctx, stop := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer stop()
+	if err := next.Run(ctx); err != nil || next.sourceTiming[sourceID] != expected || rt.calls.Load() != 1 {
+		t.Fatal("metadata-only reload restarted the source", err, next.sourceTiming)
+	}
+	changed := sourceRunnerConfig(t, 1, model.ReportTypeStatus)
+	changed.Checks[0].External.Object = "different-machine"
+	rebound := scheduler(changed)
+	rebound.Continue(next)
+	if timing := rebound.sourceTiming[sourceID]; !timing.due.IsZero() || timing.failures != 0 {
+		t.Fatal("rebound source inherited the previous object's backoff", timing)
+	}
+}
+
 func TestSourceOnceFansOutOneHundredBindingsFromOneRead(t *testing.T) {
 	c := sourceRunnerConfig(t, 100, model.ReportTypeStatus)
 	now := time.Now().UTC()

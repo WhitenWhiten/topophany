@@ -119,3 +119,41 @@ func abs(n int) int {
 	}
 	return n
 }
+
+// Exercise libproc's real cross-user restriction, not just parser fixtures.
+// Only disposable CI runners opt into starting this temporary root process.
+func TestDarwinRSSPermissionBoundary(t *testing.T) {
+	if os.Getenv("TOPO_TEST_DARWIN_RSS") != "1" {
+		t.Skip("requires disposable macOS runner with passwordless sudo")
+	}
+	dir := t.TempDir()
+	binary := filepath.Join(dir, "topo-rss")
+	raw, err := os.ReadFile("/bin/sleep")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(binary, raw, 0755); err != nil {
+		t.Fatal(err)
+	}
+	child := exec.Command("sudo", "-n", binary, "30")
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer child.Wait()
+	defer exec.Command("sudo", "-n", "pkill", "-f", binary).Run()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		sample, err := sampleHostRuntime(t.Context(), []string{"topo-rss"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		match := sample.matches["topo-rss"]
+		if match.count > 0 {
+			if !match.rssUnavailable {
+				t.Fatalf("cross-user RSS was represented as available: %+v", match)
+			}
+			return
+		}
+	}
+	t.Fatal("root helper did not appear in native process table")
+}

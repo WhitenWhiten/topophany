@@ -70,6 +70,85 @@ func TestControllerReloadsAuthWithoutReplacingItsState(t *testing.T) {
 		t.Fatal("credential rotation changed the installation registry")
 	}
 }
+
+func TestReloadPolicyReplacesInventoryAndKeepsDurableSequenceFloors(t *testing.T) {
+	_, trust, key, cmd := fixture(t)
+	dir := t.TempDir()
+	first := Registration{cmd.Installation, cmd.Project, cmd.Role, cmd.Observer}
+	second := Registration{"worker-b", cmd.Project, "worker", "b"}
+	tokenA, tokenB := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	authFile := func(reg Registration, token string) string {
+		return put(t, dir, reg.ID+".json", Auth{1, []ManagementPrincipal{{Role: "management-agent", Hash: Digest([]byte(token)), Project: reg.Project, Installation: reg.ID}}})
+	}
+	policy := ControllerPolicy{Schema: 1, Enabled: true, ID: trust.ID, Epoch: trust.Epoch, Data: filepath.Join(dir, "data"),
+		SignKey: put(t, dir, "signer.json", SigningKey{"one", base64.RawURLEncoding.EncodeToString(key)}), Auth: authFile(first, tokenA), Registrations: []Registration{first}}
+	controller, err := NewController(policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if controller != nil {
+			controller.Close()
+		}
+	})
+	status := func(token string) int {
+		r := httptest.NewRequest("GET", "/management/v1/capabilities", nil)
+		r.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		controller.ServeHTTP(w, r)
+		return w.Code
+	}
+	desired := signed(t, key, cmd)
+	node := NodeRecord{Registration: first, Sequence: 9, Generation: 4, UpdateGeneration: 2, Desired: &desired, Status: &NodeStatus{ConfigSession: "previous-session"}}
+	controller.state.Nodes[first.ID] = node
+	if err := controller.save(); err != nil {
+		t.Fatal(err)
+	}
+	next := policy
+	next.Registrations, next.ObservationSeconds, next.InventoryComplete = []Registration{second}, 60, true
+	if err := controller.ReloadPolicy(next, nil); err == nil || status(tokenA) != 200 {
+		t.Fatal("invalid authorization silently replaced the active policy", err)
+	}
+	next.Auth = authFile(second, tokenB)
+	invalid := next
+	invalid.Cert, invalid.Key = next.Auth, next.SignKey
+	if err := controller.ReloadPolicy(invalid, nil); err == nil || status(tokenA) != 200 {
+		t.Fatal("invalid TLS pair revoked the working credentials", err)
+	}
+	invalid = next
+	invalid.Listen = "127.0.0.1:9999"
+	if err := controller.ReloadPolicy(invalid, nil); err == nil {
+		t.Fatal("reload silently changed the bound listener")
+	}
+	if err := controller.ReloadPolicy(next, nil); err != nil || status(tokenA) != 401 || status(tokenB) != 200 || controller.Policy.ObservationSeconds != 60 {
+		t.Fatal("inventory and credentials did not change together", err)
+	}
+	if _, ok := controller.state.Nodes[first.ID]; ok {
+		t.Fatal("removed node still visible to fleet operations")
+	}
+	disabled := next
+	disabled.Enabled = false
+	if err := controller.ReloadPolicy(disabled, nil); err != nil || status(tokenB) != 403 {
+		t.Fatal("disabled controller still accepts requests", err)
+	}
+	if err := controller.ReloadPolicy(next, nil); err != nil || status(tokenB) != 200 {
+		t.Fatal("controller failed to resume", err)
+	}
+	if err := controller.Close(); err != nil {
+		t.Fatal(err)
+	}
+	controller, err = NewController(next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := controller.ReloadPolicy(policy, nil); err != nil || status(tokenA) != 200 {
+		t.Fatal("could not re-enroll original registration", err)
+	}
+	restored := controller.state.Nodes[first.ID]
+	if restored.Sequence != 9 || restored.Generation != 4 || restored.UpdateGeneration != 2 || restored.Desired != nil || restored.Status != nil {
+		t.Fatal("retired registration lost its floors or revived a pending command", restored)
+	}
+}
 func TestControllerAgentConfigurationTransaction(t *testing.T) {
 	p, trust, key, _ := fixture(t)
 	root := t.TempDir()

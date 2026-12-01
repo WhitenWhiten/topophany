@@ -1,3 +1,6 @@
+# Run Caddy on the host using Caddyfile.example; this TLS port is never public.
+# server.pem must have SAN collector.internal (or TOPO_COLLECTOR_NAME in Caddy).
+# The host Caddy user needs the public CA only, not server-key.pem or auth.json.
 services:
   collector:
     build:

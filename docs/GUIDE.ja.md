@@ -1,5 +1,7 @@
 # Topophany ユーザーガイド
 
+デプロイ、通知、復旧、同期、Windows SCM の手順は [ネイティブ運用ガイド](OPERATIONS.ja.md) を参照してください。
+
 [English](GUIDE.md) · [简体中文](GUIDE.zh.md)
 
 Topophany は、観測点ごとの測定結果を確認するためのツールです。Worker

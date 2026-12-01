@@ -172,7 +172,7 @@ func (m *Model) businessMenu() {
 					return
 				}
 				id := ids[i]
-				m.confirm("Delete application "+id+"?", []string{"Referenced applications cannot be deleted.", "y delete · Esc keep"}, func() string {
+				m.confirm(m.uiFormat("Delete application %s?", id), []string{"Referenced applications cannot be deleted.", "y delete · Esc keep"}, func() string {
 					err := m.Edit.Apply(func(c *model.Config) error { return remove(c, "application", id) })
 					if err != nil {
 						m.say(err.Error(), true)

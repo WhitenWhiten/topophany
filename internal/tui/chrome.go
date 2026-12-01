@@ -58,7 +58,7 @@ func (m *Model) headerBar(cv *Canvas, x0, y, w int, touch bool) {
 		}
 	} else {
 		if m.Direct {
-			add(m.view().DirectConnection(), cText)
+			add(m.terminalText(m.view().DirectConnection()), cText)
 			if m.Snapshot.Direct != nil {
 				add(" / "+m.Snapshot.Direct.Profile, cMuted)
 			}
@@ -303,7 +303,7 @@ func (m *Model) statusBar(cv *Canvas, x0, y, w int) {
 		if left := noticeFor - m.Now.Sub(m.noticeAt); left < noticeFade {
 			c = Mix(cInk, c, float64(left)/float64(noticeFade))
 		}
-		cv.Text(x, y, g+m.notice, fg(c), w-2)
+		cv.Text(x, y, g+m.terminalText(m.notice), fg(c), w-2)
 		return
 	}
 	if m.Error != "" {
@@ -336,7 +336,7 @@ func (m *Model) statusBar(cv *Canvas, x0, y, w int) {
 	}
 	if m.Snapshot.Direct != nil {
 		status, _ := m.view().SourcesStatus()
-		text := viewpkg.DirectConnection(status) + " · " + status.State + " · " + itoa(status.Counts.Current) + "/" + itoa(status.Counts.Selected) + " " + viewpkg.DirectText("counts")
+		text := m.terminalText(viewpkg.DirectConnection(status)) + " · " + status.State + " · " + itoa(status.Counts.Current) + "/" + itoa(status.Counts.Selected) + " " + m.terminalText(m.view().DirectWord("counts"))
 		cv.Text(x, y, text, fg(cText), w-2)
 		return
 	}
@@ -369,6 +369,13 @@ func (m *Model) statusBar(cv *Canvas, x0, y, w int) {
 	count('○', cUnknown, unk, "unknown")
 	// Handshake failures are about delivery into the collector, not about any
 	// target, so they sit beside the counts rather than among them.
+	if alerts := m.Snapshot.Alerts; m.nativeTerminal && alerts != nil && x < end-8 {
+		style := fg(cMuted)
+		if !alerts.QueueDurable || alerts.FailingDestinations > 0 {
+			style = fg(cWarn).bold()
+		}
+		x += cv.Text(x, y, m.ui("Notifications")+" "+viewpkg.AlertSummary(m.Language, *alerts)+"  ", style, end-x-1)
+	}
 	if x < end-24 && m.Snapshot.Ingress != nil && m.Snapshot.Ingress.Failures > 0 {
 		x += cv.Text(x, y, "│   ", fg(cLine), -1)
 		cv.Set(x, y, '⚠', fg(cWarn))

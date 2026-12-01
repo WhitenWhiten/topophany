@@ -1,5 +1,5 @@
 // Package local owns this machine's own checks: a private store of at most
-// sixteen, and the session a local stream runs them in. An engine check reads
+// 128, and the session a local stream runs them in. An engine check reads
 // a proxy engine's controller on a loopback address and never changes it; a
 // network check asks a website, a port, a certificate or a host the user
 // named, from this machine. Nothing either reads is sent anywhere else.
@@ -26,7 +26,7 @@ import (
 )
 
 const (
-	MaxChecks    = 16
+	MaxChecks    = 128
 	MaxInput     = 256 << 10
 	MaxOutput    = 1 << 20
 	MaxGroups    = 64
@@ -65,7 +65,7 @@ var messages = map[string]string{
 	"unsupported_response_shape": "The engine's response is not supported by this adapter.",
 	"response_too_large":         "The engine's response exceeds the adapter's bounds.",
 	"profile_conflict":           "Local checks have changed. List them before retrying.",
-	"check_limit":                "At most sixteen local checks can be saved.",
+	"check_limit":                "At most 128 local checks can be saved.",
 	"not_found":                  "Local check not found.",
 	"storage_error":              "Local check storage is unavailable.",
 	"credential_storage_error":   "Private secret storage is unavailable.",

@@ -9,7 +9,7 @@ import (
 
 func fileOwner(os.FileInfo) (int, int) { return -1, -1 }
 
-// Windows tasks run as the installing user, so nothing changes owner.
+// Windows ownership and virtual-account access are managed by the DACL scripts.
 func lchown(string, int, int) error { return nil }
 
 // writerBusy reports whether a process holds the writer lock at path; no

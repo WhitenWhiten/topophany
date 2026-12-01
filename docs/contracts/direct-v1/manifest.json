@@ -4,7 +4,7 @@
   "files": [
     {
       "path": "fixtures/capabilities.json",
-      "sha256": "713978c9ed02347ebe36eba1bfb2cc26f03e49b774c29611f70a69ae4e4bd1a0"
+      "sha256": "9c236cf0265967f27a45d27e17d50f77eecdd2cf23ba23e7e0340e7c651c3de2"
     },
     {
       "path": "fixtures/request-direct.json",

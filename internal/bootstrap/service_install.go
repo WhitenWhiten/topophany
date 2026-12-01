@@ -22,6 +22,9 @@ func serviceActive(ctx context.Context, m Manifest) bool {
 		b, e := exec.CommandContext(ctx, "launchctl", "print", "system/"+m.Service).Output()
 		return e == nil && strings.Contains(string(b), "state = running")
 	case "windows":
+		if m.WindowsSCM {
+			return scmOperation(ctx, m, "active", nil, nil) == nil || windowsTask(ctx, m, "active", nil) == nil
+		}
 		return windowsTask(ctx, m, "active", nil) == nil
 	}
 	return false
@@ -49,6 +52,11 @@ func stopService(ctx context.Context, m Manifest) error {
 			return run(ctx, "launchctl", "bootout", "system/"+m.Service)
 		}
 	case "windows":
+		if m.WindowsSCM {
+			if err := scmOperation(ctx, m, "stop", nil, nil); err != nil {
+				return err
+			}
+		}
 		return windowsTask(ctx, m, "stop", nil)
 	}
 	return nil
@@ -66,6 +74,12 @@ func startService(ctx context.Context, m Manifest, raw []byte) error {
 		}
 		return run(ctx, "launchctl", "bootstrap", "system", m.ServiceFile)
 	case "windows":
+		if m.WindowsSCM {
+			if err := scmOperation(ctx, m, "install", raw, nil); err != nil {
+				return err
+			}
+			return windowsTask(ctx, m, "remove", nil)
+		}
 		return windowsTask(ctx, m, "install", raw)
 	}
 	return nil
@@ -95,6 +109,21 @@ func restoreService(ctx context.Context, r installation) error {
 			return run(ctx, "launchctl", "bootstrap", "system", m.ServiceFile)
 		}
 	case "windows":
+		if m.WindowsSCM {
+			// Returning to an interactive task must also return its user's
+			// access: SCM installation changed the root to administrator-owned.
+			if r.WindowsPrior == nil && r.TaskXML != "" {
+				if err := restrictInstallWindows(ctx, m, m.InstallDir); err != nil {
+					return err
+				}
+				if err := restrictInstallWindows(ctx, m, m.DataDir); err != nil {
+					return err
+				}
+			}
+			if err := scmOperation(ctx, m, "restore", nil, r.WindowsPrior); err != nil {
+				return err
+			}
+		}
 		raw, _ := json.Marshal(map[string]any{"task": m.Service, "xml": r.TaskXML, "was_active": r.WasActive})
 		return windowsTask(ctx, m, "restore", raw)
 	}
@@ -105,26 +134,27 @@ const taskScript = `param($ManifestPath,$Operation)
 $ErrorActionPreference='Stop'
 $m=Get-Content -LiteralPath $ManifestPath -Raw | ConvertFrom-Json
 $name=$m.task
-$task=Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
+$task=Get-ScheduledTask -TaskPath '\' -TaskName $name -ErrorAction SilentlyContinue
 switch($Operation){
  'active' {if($null -eq $task -or $task.State -ne 'Running'){exit 1}}
- 'stop' {if($task){Stop-ScheduledTask -TaskName $name}}
- 'remove' {if($task){Unregister-ScheduledTask -TaskName $name -Confirm:$false}}
+ 'stop' {if($task){Stop-ScheduledTask -TaskPath '\' -TaskName $name}}
+ 'remove' {if($task){Unregister-ScheduledTask -TaskPath '\' -TaskName $name -Confirm:$false}}
  'export' {if($task){
+ if($task.Actions.Count -ne 1 -or ![string]::Equals($task.Actions[0].Execute,$m.executable,[StringComparison]::OrdinalIgnoreCase)){throw 'Task belongs to a different installation'}
  if($task.Principal.LogonType -ne 'Interactive'){throw 'Only current-user interactive tasks can be replaced'}
  $u=[Security.Principal.WindowsIdentity]::GetCurrent()
  if($task.Principal.UserId -ne $u.Name -and $task.Principal.UserId -ne $u.User.Value){throw 'Task belongs to another user'}
- [System.IO.File]::WriteAllText($m.export_path,(Export-ScheduledTask -TaskName $name),[System.Text.UTF8Encoding]::new($false))
+ [System.IO.File]::WriteAllText($m.export_path,(Export-ScheduledTask -TaskPath '\' -TaskName $name),[System.Text.UTF8Encoding]::new($false))
  }}
- 'restore' {if($m.xml){Register-ScheduledTask -TaskName $name -Xml $m.xml -Force | Out-Null;if($m.was_active){Start-ScheduledTask -TaskName $name}}elseif($task){Unregister-ScheduledTask -TaskName $name -Confirm:$false}}
+ 'restore' {if($m.xml){Register-ScheduledTask -TaskPath '\' -TaskName $name -Xml $m.xml -Force | Out-Null;if($m.was_active){Start-ScheduledTask -TaskPath '\' -TaskName $name}}elseif($task){Unregister-ScheduledTask -TaskPath '\' -TaskName $name -Confirm:$false}}
  'install' {
  $user=[Security.Principal.WindowsIdentity]::GetCurrent().Name
  $action=New-ScheduledTaskAction -Execute $m.executable -Argument $m.arguments
  $trigger=New-ScheduledTaskTrigger -AtLogOn -User $user
  $principal=New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
  $settings=New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1)
- Register-ScheduledTask -TaskName $name -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
- Start-ScheduledTask -TaskName $name
+ Register-ScheduledTask -TaskPath '\' -TaskName $name -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
+ Start-ScheduledTask -TaskPath '\' -TaskName $name
  }
 }
 `
@@ -153,7 +183,7 @@ func exportWindowsTask(ctx context.Context, m Manifest) (string, error) {
 	}
 	defer os.RemoveAll(dir)
 	output := filepath.Join(dir, "task.xml")
-	raw, _ := json.Marshal(map[string]string{"task": m.Service, "export_path": output})
+	raw, _ := json.Marshal(map[string]string{"task": m.Service, "export_path": output, "executable": targetPath(m.InstallDir, "bin/topo.exe")})
 	if e = windowsTask(ctx, m, "export", raw); e != nil {
 		return "", e
 	}

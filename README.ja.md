@@ -2,6 +2,8 @@
   <img src="docs/assets/banner.png" alt="Topophany — 場所の顕現" width="100%">
 </h1>
 
+ネイティブ運用（デプロイ、通知、復旧、同期、Windows SCM）：[English](docs/OPERATIONS.md) · [简体中文](docs/OPERATIONS.zh.md) · [日本語](docs/OPERATIONS.ja.md)。
+
 <p align="center"><b>どこから、どの経路で、何に届いたのか — そして、何を根拠に。</b></p>
 
 <p align="center">
@@ -35,7 +37,7 @@
 - **壊れたことだけでなく、どこで壊れたのかを。** チェックはすべて、名前を付けた観測点から行います。大阪からは届かないのにニューヨークからは届くなら、それはサーバーダウンではなく、大阪からの経路の障害です。
 - **色ではなく根拠を。** 健全性、根拠の出どころ、鮮度はそれぞれ別に扱います。成功したチェックがなければ緑にはならず、誰もチェックしていないサービスは `unknown` のままです。
 - **ネットワークをファイル 1 つに。** 何がどこで動き、各マシンにどうたどり着き、何をチェックするのか。レビュー済みの JSON のトポロジーに、メモと一緒にまとまります。コーディングエージェントに書かせることもでき、`topo validate` で検証します。
-- **通信が通る道のままにチェック。** HTTP、TLS、TCP、DNS (DoT・DoH を含む)、SSH、UDP、ICMP、ホストのリソースを、複数段のプロキシチェーン越しにも。読み取り専用のアダプターで Mihomo、Tailscale、WireGuard、cloudflared、Cloudflare API、Beszel、Komari、CF-Server-Monitor を読みます。Cloudflare、Vercel、Supabase などのエッジからの応答を、その後ろのオリジンの応答と取り違えることはありません。
+- **通信が通る道のままにチェック。** HTTP、TLS、TCP、DNS (DoT・DoH を含む)、SSH、UDP、ICMP、ホストのリソースを、複数段のプロキシチェーン越しにも。読み取り専用のアダプターで Mihomo、Tailscale、WireGuard、cloudflared、Cloudflare API、Beszel、Komari、CF-Server-Monitor、Nezha と Uptime Kuma の公開ステータスページを読み取れます。Cloudflare、Vercel、Supabase などのエッジからの応答を、その後ろのオリジンの応答と取り違えることはありません。
 - **眺めていたくなる画面。** 点字で描く世界地図、模式図、ネットワークグラフ、サーバーとサービスごとのカード。どのターミナルでも動き、マウスも使えます。
 - **プロダクトモード。** アプリやサイトを運営する人のために、ユーザーが触れる部分ごとに 1 行、それが載っているものすべてと一緒に並べます。
 - **スクリプトやエージェントからも。** `topo status`、`topo show`、`topo history` が 1 行か JSON で答え、`topo monitor` はメニューバーやデスクトップウィジェットに状態を届けます。

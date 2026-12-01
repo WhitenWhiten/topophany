@@ -83,7 +83,8 @@ func windowsEcho(ip, bind netip.Addr, nonce []byte, millis uintptr) error {
 	if err := windowsEchoStatus(n, err, reply[28:32]); err != nil {
 		return err
 	}
-	if !bytes.Equal(reply[8:24], dst.Addr[:]) || !bytes.Equal(reply[36:36+len(nonce)], nonce) {
+	// IPV6_ADDRESS_EX packs the address immediately after the 2-byte port and 4-byte flow information.
+	if !bytes.Equal(reply[6:22], dst.Addr[:]) || !bytes.Equal(reply[36:36+len(nonce)], nonce) {
 		return &failure{Stage: "icmp", Code: "payload_mismatch"}
 	}
 	return nil

@@ -232,7 +232,7 @@ func (rb *rowBuilder) rememberedRows(recovering bool) []Row {
 	s := rb.view.Snapshot
 	out := []Row{}
 	for _, r := range s.Ledger {
-		row := Row{Kind: "incident", ID: r.ID, Title: v.IncidentTitle(model.Incident{Scope: r.Scope}), Meta: r.Summary, Cols: []string{Age(v.Now, r.Since), Plural(len(r.Checks), "check")}, Details: RecordDetails(v.Now, r)}
+		row := Row{Kind: "incident", ID: r.ID, Title: v.IncidentTitle(model.Incident{Scope: r.Scope, Summary: r.Summary}), Meta: r.Summary, Cols: []string{Age(v.Now, r.Since), Plural(len(r.Checks), "check")}, Details: RecordDetails(v.Now, r)}
 		switch {
 		case r.State == "recovering":
 			row.Health, row.Note = "degraded", "recovering"

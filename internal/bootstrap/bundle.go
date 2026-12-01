@@ -23,6 +23,7 @@ import (
 )
 
 type Options struct {
+	legacyWindowsTask                                                   bool
 	Role, Platform, User, InstallDir, DataDir, Server, Observer, Binary string
 	TLSHosts                                                            []string
 	Config                                                              model.Config
@@ -38,6 +39,7 @@ type File struct {
 	Private bool   `json:"private"`
 }
 type Manifest struct {
+	WindowsSCM  bool   `json:"windows_scm,omitempty"`
 	Server      string `json:"server,omitempty"`
 	NamedWorker bool   `json:"named_worker,omitempty"`
 
@@ -70,6 +72,7 @@ func Generate(dir string, o Options) (Manifest, error) {
 		m.Platform = runtime.GOOS
 		o.Platform = m.Platform
 	}
+	m.WindowsSCM = o.Platform == "windows" && o.Role != "client"
 	if o.DataDir == o.InstallDir && o.Role != "client" {
 		return m, errors.New("data and installation directories must differ")
 	}
@@ -285,7 +288,7 @@ func Generate(dir string, o Options) (Manifest, error) {
 	if e = write("manifest.json", raw, 0600); e != nil {
 		return m, e
 	}
-	instructions := fmt.Sprintf("Topophany %s %s bundle (%s)\n\nReview manifest.json, payload/topology.json (when present), and service.\nReview on the target platform: topo install --bundle %q --dry-run\nKeep the bundle_sha256 from the reviewed output outside the bundle.\nInstall with that receipt: topo install --bundle %q --bundle-sha256 REVIEWED_SHA256\nService installation on Linux/macOS needs an administrator; the service runs unprivileged.\nClient installation does not start a background process.\nThe installer prints a private backup directory; rollback with topo install --rollback DIR.\nWorker endpoint changes require draining/archiving pending outboxes first.\nWindows services are current-user logon tasks.\nKeep authority/ca-key.pem with the administrator; it is never installed.\nKeep enrollment bundles private; each has one observer-scoped worker token.\n", model.Version, o.Role, o.Platform, dir, dir)
+	instructions := fmt.Sprintf("Topophany %s %s bundle (%s)\n\nReview manifest.json, payload/topology.json (when present), and service.\nReview on the target platform: topo install --bundle %q --dry-run\nKeep the bundle_sha256 from the reviewed output outside the bundle.\nInstall with that receipt: topo install --bundle %q --bundle-sha256 REVIEWED_SHA256\nService installation on Linux/macOS needs an administrator; the service runs unprivileged.\nClient installation does not start a background process.\nThe installer prints a private backup directory; rollback with topo install --rollback DIR.\nWorker endpoint changes require draining/archiving pending outboxes first.\nWindows worker and collector services start automatically under dedicated virtual service accounts. Installation requires an elevated administrator.\nKeep authority/ca-key.pem with the administrator; it is never installed.\nKeep enrollment bundles private; each has one observer-scoped worker token.\n", model.Version, o.Role, o.Platform, dir, dir)
 	if !certExpiry.IsZero() {
 		instructions += fmt.Sprintf("The collector's TLS certificate expires on %s. Renew it with the original private CA:\n  topo renew --bundle %q --output NEW_PRIVATE_DIRECTORY\nInstall the new certificate and key at the collector's configured paths, then reload the collector. Workers and viewers can keep their current CA and credentials.\n", certExpiry.UTC().Format("2006-01-02"), dir)
 	}

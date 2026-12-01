@@ -115,6 +115,9 @@ jobs:
             --tag "topophany:$VERSION" --provenance=true --sbom=true \
             --output "type=oci,dest=$image/topophany.oci.tar" .
           sha256sum "$image/topophany.oci.tar" | cut -d ' ' -f 1 > "$image/digest"
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-path: ${{ steps.image.outputs.directory }}/topophany.oci.tar
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: image-artifact
         with:
@@ -135,6 +138,11 @@ jobs:
         with:
           artifact-ids: ${{ needs.build.outputs.artifact-id }}
           path: dist
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.image-id }}
+          path: image
           merge-multiple: true
       - name: Verify and publish inert release archives
         env:
@@ -202,6 +210,14 @@ jobs:
           done
           read -r kind sha <<< "$object"
           [[ "$kind" == commit && "$sha" == "$SOURCE_SHA" ]] || { echo 'Release tag differs from built source' >&2; exit 1; }
+          image_assets=()
+          if [[ "${MANAGED_RELEASES:-false}" == true && "$VERSION" != *-* ]]; then
+            [[ -f ../image/digest && ! -L ../image/digest && -f ../image/topophany.oci.tar && ! -L ../image/topophany.oci.tar ]]
+            read -r image_digest < ../image/digest
+            [[ "$image_digest" =~ ^[a-f0-9]{64}$ ]]
+            printf '%s  %s\n' "$image_digest" ../image/topophany.oci.tar | sha256sum --check --strict
+            image_assets+=(../image/topophany.oci.tar)
+          fi
           release_flags=(--verify-tag)
           # Managed stable releases remain drafts until the separately protected
           # publication workflow verifies offline signatures and provenance.
@@ -211,14 +227,8 @@ jobs:
           if [[ "$VERSION" == *-* ]]; then
             release_flags+=(--prerelease --latest=false)
           fi
-          gh release create "$VERSION" "${archives[@]}" ./SHA256SUMS.txt ./CHANGELOG.md ./RELEASE_NOTES.md --title "Topophany $VERSION" --target "$SOURCE_SHA" --notes-file ./RELEASE_NOTES.md "${release_flags[@]}"
+          gh release create "$VERSION" "${image_assets[@]}" "${archives[@]}" ./SHA256SUMS.txt ./CHANGELOG.md ./RELEASE_NOTES.md --title "Topophany $VERSION" --target "$SOURCE_SHA" --notes-file ./RELEASE_NOTES.md "${release_flags[@]}"
 
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: vars.TOPOPHANY_MANAGED_RELEASES != 'true' || contains(github.ref_name, '-')
-        with:
-          artifact-ids: ${{ needs.build.outputs.image-id }}
-          path: image
-          merge-multiple: true
       - name: Publish the reviewed OCI archive
         if: vars.TOPOPHANY_MANAGED_RELEASES != 'true' || contains(github.ref_name, '-')
         env:

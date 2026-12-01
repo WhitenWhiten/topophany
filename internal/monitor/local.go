@@ -57,7 +57,7 @@ func (l *Local) Reload(c model.Config) {
 	if l.external != nil {
 		for id, state := range l.external.Bindings {
 			if x, ok := l.checks[id]; ok && state.Contract == contracts[id] {
-				next.Bindings[id] = report.ApplyRule(state, model.ExternalRule{FailureThreshold: x.FailureThreshold, RecoveryThreshold: x.RecoveryThreshold, PolicyThreshold: x.PolicyThreshold})
+				next.Bindings[id] = report.ApplyRule(state, x.ExternalRule())
 			}
 		}
 		for id, state := range l.external.Sources {

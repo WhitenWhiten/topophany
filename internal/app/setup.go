@@ -28,14 +28,14 @@ func (a *App) startSetup(ctx context.Context, args []string) error {
 	scanner := bufio.NewScanner(io.LimitReader(a.In, 64<<10))
 	scanner.Buffer(make([]byte, 1024), 4096)
 	ask := func(label string) (string, error) {
-		fmt.Fprint(a.Err, label+": ")
+		fmt.Fprint(a.Err, cliText(label)+": ")
 		if !scanner.Scan() {
 			return "", errors.New("setup input ended; no additional changes were applied")
 		}
 		return strings.TrimSpace(scanner.Text()), nil
 	}
 	if *task == "" {
-		fmt.Fprintln(a.Out, "Choose what to do:\n  website — monitor an HTTP(S) application from this machine\n  direct  — read external resources without a collector\n  network — prepare a reviewed multi-location deployment")
+		fmt.Fprintln(a.Out, localizedSyntax("Choose what to do:\n  website — monitor an HTTP(S) application from this machine\n  direct  — read external resources without a collector\n  network — prepare a reviewed multi-location deployment"))
 		choice, err := ask("Task")
 		if err != nil {
 			return err
@@ -61,7 +61,7 @@ func (a *App) startSetup(ctx context.Context, args []string) error {
 		}
 		return a.init(flags)
 	case "network":
-		fmt.Fprintln(a.Out, "Use the same reviewed topology on each collector and worker. Setup prepares an installation bundle; review it before installing.")
+		fmt.Fprintln(a.Out, localizedSyntax("Use the same reviewed topology on each collector and worker. Setup prepares an installation bundle; review it before installing."))
 		role, err := ask("Role (server/worker/client)")
 		if err != nil {
 			return err
@@ -110,7 +110,7 @@ func (a *App) setupDirect(ctx context.Context, root, secretFile string, ask func
 		value *string
 	}{
 		{"Profile name", &r.Profile}, {"Source ID", &r.Source.ID}, {"Source display name", &r.Source.Name},
-		{"Source type (" + strings.Join(direct.AdapterNames(), "/") + ")", &r.Source.Adapter}, {"Source URL", &r.Source.URL},
+		{fmt.Sprintf(cliText("Source type (%s)"), strings.Join(direct.AdapterNames(), "/")), &r.Source.Adapter}, {"Source URL", &r.Source.URL},
 	} {
 		v, err := ask(field.label)
 		if err != nil {
@@ -127,9 +127,19 @@ func (a *App) setupDirect(ctx context.Context, root, secretFile string, ask func
 	if err := r.Source.Validate(); err != nil {
 		return err
 	}
-	mode, err := ask("Authentication (token/password/anonymous)")
+	authPrompt := "Authentication (token/password/anonymous)"
+	if r.Source.Adapter == "uptime-kuma" {
+		authPrompt = "Authentication (anonymous)"
+	}
+	if r.Source.Adapter == "nezha" {
+		authPrompt = "Authentication (token)"
+	}
+	mode, err := ask(authPrompt)
 	if err != nil {
 		return err
+	}
+	if r.Source.Adapter == "uptime-kuma" && mode != "anonymous" {
+		return errors.New("Uptime Kuma public status pages require anonymous authentication")
 	}
 	r.Auth.Mode = mode
 	switch mode {
@@ -161,7 +171,7 @@ func (a *App) setupDirect(ctx context.Context, root, secretFile string, ask func
 			if a.TerminalIn == nil || a.TerminalOut == nil {
 				return errors.New("use --credential-file outside a terminal")
 			}
-			fmt.Fprintln(a.Err, "Credential (not echoed):")
+			fmt.Fprintln(a.Err, localizedSyntax("Credential (not echoed):"))
 			secret, err = tui.ReadSecret(ctx, a.TerminalIn, a.TerminalOut)
 			if err != nil {
 				return err
@@ -208,7 +218,7 @@ func (a *App) setupDirect(ctx context.Context, root, secretFile string, ask func
 	for _, system := range systems {
 		fmt.Fprintf(a.Out, "%s  %s\n", secure.Text(system.ID), secure.Text(system.Name))
 	}
-	ids, err := ask("Server IDs to save (comma-separated, at most 20)")
+	ids, err := ask("Object IDs to save (comma-separated, at most 20)")
 	if err != nil {
 		return err
 	}
@@ -221,9 +231,10 @@ func (a *App) setupDirect(ctx context.Context, root, secretFile string, ask func
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(a.Out, "Saved profile %s. Open: topo --source direct --profile %s\nResource reads do not establish server availability; direct mode has no stored history.\n", saved.Profile, saved.Profile)
+	fmt.Fprintf(a.Out, cliText("Saved profile %s. Open it with topo --source direct --profile %s.")+"\n", saved.Profile, saved.Profile)
+	fmt.Fprintln(a.Out, cliText("Direct mode shows the latest upstream reports."))
 	if root != "" {
-		fmt.Fprintf(a.Out, "Use the same private configuration root: --direct-root %q\n", root)
+		fmt.Fprintf(a.Out, cliText("Use --direct-root %q with this profile.")+"\n", root)
 	}
 	return nil
 }

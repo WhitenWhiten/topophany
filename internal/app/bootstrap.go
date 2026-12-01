@@ -127,6 +127,13 @@ func (a *App) setup(args []string) error {
 			}
 		} else {
 			base, e := os.UserConfigDir()
+			if *platform == "windows" && *role != "client" {
+				base = os.Getenv("ProgramData")
+				if base == "" {
+					return errors.New("set --install-dir for the Windows service")
+				}
+				e = nil
+			}
 			if e != nil {
 				return e
 			}

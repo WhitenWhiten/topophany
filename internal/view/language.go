@@ -2,6 +2,7 @@ package view
 
 import (
 	"fmt"
+	"github.com/WhitenWhiten/topophany/internal/model"
 	"strings"
 )
 
@@ -22,41 +23,61 @@ func Text(language, text string) string {
 }
 
 var uiWords = map[string][2]string{
-	"Check":           {"检查", "チェック"},
-	"Contract":        {"检查契约", "計測契約"},
-	"Samples":         {"样本", "サンプル"},
-	"newest first":    {"最新在前", "新しい順"},
-	"SAMPLED":         {"采样时间", "計測時刻"},
-	"AGE":             {"距今", "経過"},
-	"OUTCOME":         {"结果", "結果"},
-	"EVIDENCE":        {"证据", "証拠"},
-	"STAGE":           {"阶段", "段階"},
-	"CODE":            {"代码", "コード"},
-	"ELAPSED":         {"耗时", "所要時間"},
-	"DETAIL":          {"详情", "詳細"},
-	"Kept since":      {"保留起点", "保存開始"},
-	"Rollups":         {"汇总", "集計"},
-	"Total":           {"总计", "合計"},
-	"FROM":            {"起点", "開始"},
-	"FOR":             {"时段", "期間"},
-	"UP":              {"正常", "正常"},
-	"MEASURED":        {"有测量", "計測済み"},
-	"DOWN":            {"故障", "障害"},
-	"INCONCLUSIVE":    {"无法判定", "判定不能"},
-	"SAMPLES":         {"样本", "サンプル"},
-	"STATE":           {"状态", "状態"},
-	"SERVICE":         {"服务", "サービス"},
-	"HOST":            {"主机", "ホスト"},
-	"ENDPOINTS":       {"端点", "エンドポイント"},
-	"OBSERVER":        {"观测点", "観測点"},
-	"LAST SEEN":       {"最近联系", "最終応答"},
-	"Needs a look":    {"需要处理", "要確認"},
-	"Coverage":        {"覆盖说明", "監視範囲"},
-	"nothing":         {"无", "なし"},
-	"live":            {"在线", "オンライン"},
-	"none":            {"无", "なし"},
-	"DECLARED TARGET": {"声明目标", "宣言された対象"},
-	"INCIDENTS":       {"事件", "インシデント"},
+	"REPORTED DATA CURRENT":     {"上游报告有效", "上流レポートは有効"},
+	"LOADING REPORTED DATA":     {"正在读取上游报告", "上流レポート読込中"},
+	"REPORTED DATA PARTIAL":     {"部分上游报告缺失", "一部の上流レポートが不足"},
+	"NO REPORTED DATA":          {"暂无上游报告", "上流レポートなし"},
+	"REPORTED SAMPLES EXPIRED":  {"上游报告样本已过期", "上流レポートの期限切れ"},
+	"REPORTED DATA UNAVAILABLE": {"无法读取上游报告", "上流レポートを取得できません"},
+	"Upstream reported status does not establish reachability from this observer.": {"上游报告状态不能证明此观测点的可达性。", "上流の報告状態だけではこの観測点からの到達性を判断できません。"},
+	"Opening direct snapshot":  {"正在打开直连快照", "直接接続スナップショットを開いています"},
+	"Direct sources":           {"直连来源", "直接接続ソース"},
+	"reported samples current": {"上游报告有效样本", "有効な上流レポートサンプル"},
+	"resource samples current": {"资源有效样本", "有効なリソースサンプル"},
+
+	"reported resource policy violation":                        {"报告的资源策略异常", "報告されたリソースポリシー違反"},
+	"confirmed failure of the listed checks from this observer": {"此观测点已确认所列检查失败", "この観測点からの一覧のチェックで障害を確認"},
+	"observed policy constraint violation":                      {"观测到策略约束异常", "ポリシー制約違反を観測"},
+	"pending":                                                   {"条待发", "件待機中"},
+	"Notifications":                                             {"通知", "通知"},
+	"durable":                                                   {"已落盘", "保存済み"},
+	"queue write failed":                                        {"队列写入失败", "キュー書き込み失敗"},
+	"failing destinations":                                      {"个投递目标失败", "件の送信先で失敗"},
+	"Check":                                                     {"检查", "チェック"},
+	"Contract":                                                  {"检查契约", "計測契約"},
+	"Samples":                                                   {"样本", "サンプル"},
+	"newest first":                                              {"最新在前", "新しい順"},
+	"SAMPLED":                                                   {"采样时间", "計測時刻"},
+	"AGE":                                                       {"距今", "経過"},
+	"OUTCOME":                                                   {"结果", "結果"},
+	"EVIDENCE":                                                  {"证据", "証拠"},
+	"STAGE":                                                     {"阶段", "段階"},
+	"CODE":                                                      {"代码", "コード"},
+	"ELAPSED":                                                   {"耗时", "所要時間"},
+	"DETAIL":                                                    {"详情", "詳細"},
+	"Kept since":                                                {"保留起点", "保存開始"},
+	"Rollups":                                                   {"汇总", "集計"},
+	"Total":                                                     {"总计", "合計"},
+	"FROM":                                                      {"起点", "開始"},
+	"FOR":                                                       {"时段", "期間"},
+	"UP":                                                        {"正常", "正常"},
+	"MEASURED":                                                  {"有测量", "計測済み"},
+	"DOWN":                                                      {"故障", "障害"},
+	"INCONCLUSIVE":                                              {"无法判定", "判定不能"},
+	"SAMPLES":                                                   {"样本", "サンプル"},
+	"STATE":                                                     {"状态", "状態"},
+	"SERVICE":                                                   {"服务", "サービス"},
+	"HOST":                                                      {"主机", "ホスト"},
+	"ENDPOINTS":                                                 {"端点", "エンドポイント"},
+	"OBSERVER":                                                  {"观测点", "観測点"},
+	"LAST SEEN":                                                 {"最近联系", "最終応答"},
+	"Needs a look":                                              {"需要处理", "要確認"},
+	"Coverage":                                                  {"覆盖说明", "監視範囲"},
+	"nothing":                                                   {"无", "なし"},
+	"live":                                                      {"在线", "オンライン"},
+	"none":                                                      {"无", "なし"},
+	"DECLARED TARGET":                                           {"声明目标", "宣言された対象"},
+	"INCIDENTS":                                                 {"事件", "インシデント"},
 
 	"warning":       {"警告", "警告"},
 	"all observers": {"所有观测点", "すべての観測点"}, "LIVE": {"实时", "ライブ"}, "PREVIEW": {"演示", "プレビュー"}, "Project": {"项目", "プロジェクト"}, "Collector": {"采集器", "コレクター"}, "Updated": {"更新时间", "更新時刻"},
@@ -111,4 +132,12 @@ func coverageLine(language string, c Coverage) string {
 		return fmt.Sprintf("サービス可用性：%d/%d 確認済み · 観測点：%s", c.Known, c.Services, observer)
 	}
 	return ""
+}
+
+func AlertSummary(lang string, health model.AlertHealth) string {
+	durable := Text(lang, "durable")
+	if !health.QueueDurable {
+		durable = Text(lang, "queue write failed")
+	}
+	return fmt.Sprintf("%d %s · %d %s · %s", health.Pending, Text(lang, "pending"), health.FailingDestinations, Text(lang, "failing destinations"), durable)
 }

@@ -433,7 +433,7 @@ func (p *Plan) buildSnapshot(instance, view string, now time.Time, allStates map
 		if inc == nil {
 			inc = &model.Incident{ID: p.incidents[base] + "/" + scope, Scope: scope, Summary: "confirmed failure of the listed checks from this observer", Checks: []string{}, CounterEvidence: []string{}, Since: s.Since}
 			if policy {
-				inc.Summary = "observed policy constraint violation"
+				inc.Summary = model.NativePolicySummary
 			}
 			incidents[scope] = inc
 		}

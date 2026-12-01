@@ -237,7 +237,7 @@ func TestOfficialReleaseResolutionAndPrereleaseRejection(t *testing.T) {
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(b)), Header: http.Header{}}, nil
 	})}
-	g := &GitHub{client, client}
+	g := &GitHub{metadata: client, download: client}
 	resolved, e := g.Resolve(context.Background(), root, "v1.7.0", "linux", "amd64", 0, now)
 	if e != nil {
 		t.Fatal(e)
@@ -245,6 +245,18 @@ func TestOfficialReleaseResolutionAndPrereleaseRejection(t *testing.T) {
 	if resolved.Artifact.SHA256 != a.SHA256 {
 		t.Fatal("wrong artifact")
 	}
+	t.Run("mirror receipt is checked against the published GitHub release", func(t *testing.T) {
+		t.Setenv("TOPO_RELEASE_METADATA_MIRROR", "https://unused.invalid")
+		receipt, err := g.MirrorReceipt(t.Context(), root, m.Version, now)
+		if err != nil || receipt.Commit != m.Commit || receipt.Release.ID != m.ReleaseID {
+			t.Fatal(receipt, err)
+		}
+		release.Draft = true
+		defer func() { release.Draft = false }()
+		if _, err := g.MirrorReceipt(t.Context(), root, m.Version, now); err == nil {
+			t.Fatal("issued a publication receipt for a draft")
+		}
+	})
 	release.Prerelease = true
 	if _, e = g.Resolve(context.Background(), root, "v1.7.0", "linux", "amd64", 0, now); e == nil {
 		t.Fatal("prerelease accepted")

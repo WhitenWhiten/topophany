@@ -12,8 +12,9 @@ const completionCommands = "address alerts auth backup capacity compare completi
 var completionSubcommands = map[string]string{
 	"local": "add list inspect save remove status", "sources": "list inspect save remove export", "alerts": "status test quiet resume", "auth": "add list revoke",
 	"profiles": "list use show remove", "monitor": "configure run show path preview export list remove metrics stream", "views": "list save open remove",
-	"management":        "init credential keys enroll inspect enable disable constraints revert-local serve nodes config deployment update release helper",
-	"management config": "plan publish", "management deployment": "quiesce activate cancel", "management update": "publish activate cancel",
+	"management":         "init credential keys enroll inspect enable disable constraints revert-local serve nodes config deployment update release helper",
+	"management release": "keygen manifest verify-local mirror-receipt verify sign catalog refresh-catalog rotate-root",
+	"management config":  "plan publish", "management deployment": "quiesce activate cancel", "management update": "publish activate cancel",
 	"show": "overview topology servers services paths checks incidents observers map products", "preferences": "show set reset", "completion": "bash zsh fish powershell",
 }
 

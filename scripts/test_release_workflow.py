@@ -1,4 +1,5 @@
 """Exercise the actual publication argument selection without publishing."""
+import datetime
 import hashlib
 import io
 import json
@@ -160,7 +161,7 @@ class ManagedPromotion(unittest.TestCase):
         self.assertIn("environment: release", publish)
         script = "\n".join(line[10:] for line in publish.split('          python3 - "$VERSION" <<\'PY\'\n')[1].split("          PY\n")[0].splitlines())
         asset = {"id": 8, "name": "topophany_1.7.1_linux_arm64.tar.gz", "size": 42, "digest": "sha256:"+"a"*64, "state": "uploaded"}
-        for poison in (None, "tag", "id", "digest", "draft", "prerelease", "extra"):
+        for poison in (None, "tag", "id", "digest", "draft", "prerelease", "extra", "immutable-retry"):
             with self.subTest(poison=poison), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 (root / "receipt").mkdir()
@@ -170,12 +171,93 @@ class ManagedPromotion(unittest.TestCase):
                 if poison == "id": current["id"] += 1
                 if poison == "digest": current["assets"][0]["digest"] = "sha256:"+"b"*64
                 if poison == "draft": current["draft"] = False
+                if poison == "immutable-retry": current.update(draft=False, immutable=True)
                 if poison == "prerelease": current["prerelease"] = True
                 if poison == "extra": current["assets"].append({**asset, "id": 9, "name": "install.sh"})
                 (root / "receipt/managed-release-receipt.json").write_text(json.dumps(receipt))
                 (root / "current.json").write_text(json.dumps(current))
                 result = subprocess.run(["python3", "-c", script, "v1.7.1"], cwd=root, capture_output=True, text=True)
-                self.assertEqual(result.returncode == 0, poison is None, result.stderr)
+                self.assertEqual(result.returncode == 0, poison in (None, "immutable-retry"), result.stderr)
+
+
+class ManagedOCI(unittest.TestCase):
+    def test_archive_provenance_and_postpublication_identity(self):
+        source = (ROOT / '.github/workflows/managed-release.yml').read_text()
+        verify, publish = source.split('\n  publish:\n')
+        self.assertIn('--pattern topophany.oci.tar', verify)
+        self.assertIn('gh attestation verify "$work/assets/topophany.oci.tar"', verify)
+        self.assertIn("release['immutable'] and not release['draft']", publish)
+        self.assertIn('sha256sum --check --strict', publish)
+        self.assertIn('skopeo copy --all --preserve-digests', publish)
+        self.assertNotIn('docker build', publish)
+        code = publish.split('skopeo inspect --raw "$archive" | python3 -c \'\n')[1].split("          '\n")[0]
+        code = '\n'.join(line[10:] for line in code.splitlines())
+        for platforms in ([('linux','amd64'),('linux','arm64')], [('linux','amd64')], [('darwin','arm64')]):
+            index = {'manifests':[{'platform':{'os':o,'architecture':a}} for o,a in platforms]}
+            result = subprocess.run(['python3','-c',code],input=json.dumps(index),text=True,capture_output=True)
+            self.assertEqual(result.returncode==0,len(platforms)==2,result.stderr)
+
+
+class CatalogRefresh(unittest.TestCase):
+    def test_credentials_and_signed_history_are_separated(self):
+        source = (ROOT / ".github/workflows/catalog-refresh.yml").read_text()
+        sign, publish = source.split("\n  publish:\n")
+        self.assertIn("TOPOPHANY_CATALOG_REFRESH == 'true'", sign)
+        self.assertIn("management release refresh-catalog", sign)
+        self.assertIn("--previous", sign)
+        self.assertNotIn("contents: write", sign)
+        self.assertIn("secrets.TOPOPHANY_CATALOG_KEY", sign)
+        self.assertNotIn("secrets.", publish)
+        for forbidden in ("actions/checkout", "go build", "go run", "./topo"):
+            self.assertNotIn(forbidden, publish)
+        self.assertIn("'force':False", publish)
+        self.assertIn("'parents':[receipt['base']]", publish)
+
+    def test_actual_publication_cas_refuses_concurrent_revocation(self):
+        source = (ROOT / ".github/workflows/catalog-refresh.yml").read_text()
+        publish = source.split("\n  publish:\n")[1]
+        script = "\n".join(line[10:] for line in publish.split("        run: |\n")[1].splitlines())
+        for race in (False, True):
+            with self.subTest(race=race), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / "publication").mkdir()
+                data = b'{"signed":"fixture"}'
+                receipt = {"schema":1,"base":"a"*40,"tree":"b"*40,"previous_blob":"c"*40,"sha256":hashlib.sha256(data).hexdigest(),"expires_at":(datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(hours=1)).isoformat()}
+                (root / "publication/security.json").write_bytes(data)
+                (root / "publication/receipt.json").write_text(json.dumps(receipt))
+                tools = root / "tools"
+                tools.mkdir()
+                gh = tools / "gh"
+                gh.write_text('''#!/usr/bin/env python3
+import json, os, pathlib, sys
+args=sys.argv[1:]
+endpoint=next(a for a in args if a.startswith('repos/'))
+if endpoint.endswith('/git/ref/heads/main'):
+    print('a'*40)
+elif endpoint.endswith('/git/blobs'):
+    print(json.dumps({'sha':'d'*40}))
+elif endpoint.endswith('/git/trees'):
+    body=json.load(open('tree-request.json'))
+    assert body['base_tree']=='b'*40
+    assert body['tree'][0]['path']=='update-metadata/security.json'
+    print(json.dumps({'sha':'e'*40}))
+elif endpoint.endswith('/git/commits'):
+    body=json.load(open('commit-request.json'))
+    assert body['parents']==['a'*40]
+    print(json.dumps({'sha':'f'*40}))
+elif endpoint.endswith('/git/refs/heads/main'):
+    body=json.load(open('ref-request.json'))
+    assert body=={'sha':'f'*40,'force':False}
+    if os.environ['RACE']=='1':
+        sys.exit('409: main now contains a concurrent revocation')
+    pathlib.Path('published').touch()
+else: raise AssertionError(endpoint)
+''')
+                gh.chmod(0o755)
+                env = {**os.environ, "PATH":str(tools)+os.pathsep+os.environ['PATH'],"GH_REPO":"fixture/repo","RACE":str(int(race))}
+                result = subprocess.run(['bash','-c',script],cwd=root,env=env,capture_output=True,text=True)
+                self.assertEqual(result.returncode==0,not race,result.stderr)
+                self.assertEqual((root/'published').exists(),not race)
 
 
 if __name__ == "__main__":

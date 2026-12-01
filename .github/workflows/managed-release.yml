@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Exact stable draft tag after uploading topophany-update.json
+        description: Exact stable tag with signed manifest (draft or immutable retry)
         required: true
         type: string
 
@@ -65,6 +65,22 @@ jobs:
           for archive in "$work"/assets/topophany_*.tar.gz "$work"/assets/topophany_*.zip; do
             gh attestation verify "$archive" --repo "$GH_REPO" --signer-workflow "$GH_REPO/.github/workflows/release.yml" --source-ref "refs/tags/$VERSION" --source-digest "$sha" --deny-self-hosted-runners
           done
+          # Older drafts have no OCI archive. Never rebuild one during promotion.
+          if python3 - "$work/release.json" <<'PYOCI'
+          import json, sys
+          sys.exit(0 if any(a['name'] == 'topophany.oci.tar' for a in json.load(open(sys.argv[1]))['assets']) else 1)
+          PYOCI
+          then
+            gh release download "$VERSION" --dir "$work/assets" --pattern topophany.oci.tar
+            gh attestation verify "$work/assets/topophany.oci.tar" --repo "$GH_REPO" --signer-workflow "$GH_REPO/.github/workflows/release.yml" --source-ref "refs/tags/$VERSION" --source-digest "$sha" --deny-self-hosted-runners
+            sudo apt-get update
+            sudo apt-get install --yes --no-install-recommends skopeo
+            skopeo inspect --raw "oci-archive:$work/assets/topophany.oci.tar" | python3 -c '
+          import json, sys
+          platforms = {(p.get("os"), p.get("architecture")) for m in json.load(sys.stdin)["manifests"] for p in [m.get("platform", {})]}
+          assert {("linux", "amd64"), ("linux", "arm64")} <= platforms, "Missing release platforms"
+          '
+          fi
           # Build the verifier from protected main, never execute downloaded code.
           go build -trimpath -o "$work/verifier" ./cmd/topo
           "$work/verifier" management release verify-local --trust-file "$GITHUB_WORKSPACE/.github/topophany-publisher.json" --release-json "$work/release.json" --artifacts-dir "$work/assets" --commit "$sha" --output "$work/receipt.json"
@@ -83,6 +99,7 @@ jobs:
     environment: release
     permissions:
       contents: write
+      packages: write
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -103,7 +120,7 @@ jobs:
           receipt = json.load(open('receipt/managed-release-receipt.json'))
           current = json.load(open('current.json'))
           assert receipt['schema'] == 1
-          assert current['draft'] and not current['prerelease']
+          assert (current['draft'] or current.get('immutable') is True) and not current['prerelease']
           assert current['tag_name'] == receipt['version'] == sys.argv[1]
           assert current['id'] == receipt['release_id']
           fields = ('id', 'name', 'size', 'digest', 'state')
@@ -120,8 +137,54 @@ jobs:
           read -r kind sha <<< "$object"
           expected=$(python3 -c 'import json; print(json.load(open("receipt/managed-release-receipt.json"))["commit"])')
           [[ "$kind" == commit && "$sha" == "$expected" ]]
-          gh release edit "$VERSION" --draft=false
+          if python3 -c 'import json,sys; sys.exit(0 if json.load(open("current.json"))["draft"] else 1)'; then
+            gh release edit "$VERSION" --draft=false
+          fi
           # Repository immutable releases must be enabled by its administrator.
           # Nodes independently refuse any release that remains mutable.
           gh api "repos/$GH_REPO/releases/tags/$VERSION" --jq '.immutable' > immutable.txt
           test "$(cat immutable.txt)" = true
+      - name: Copy the verified immutable OCI archive to GHCR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          # Re-fetch after promotion: no mutable asset may feed the registry.
+          gh api "repos/$GH_REPO/releases/tags/$VERSION" > immutable-release.json
+          python3 - <<'PY'
+          import json
+          receipt = json.load(open('receipt/managed-release-receipt.json'))
+          release = json.load(open('immutable-release.json'))
+          assert release['immutable'] and not release['draft'] and not release['prerelease']
+          assert release['id'] == receipt['release_id'] and release['tag_name'] == receipt['version']
+          fields = ('id', 'name', 'size', 'digest', 'state')
+          assert sorted(tuple(a[k] for k in fields) for a in release['assets']) == sorted(tuple(a[k] for k in fields) for a in receipt['assets'])
+          images = [a for a in receipt['assets'] if a['name'] == 'topophany.oci.tar']
+          assert len(images) <= 1
+          if images:
+              a = images[0]
+              assert a['state'] == 'uploaded' and 0 < a['size'] <= 1 << 30
+              assert a['digest'].startswith('sha256:') and len(a['digest']) == 71
+              open('oci-digest', 'w').write(a['digest'][7:])
+          PY
+          if [ ! -f oci-digest ]; then
+            echo 'Legacy release has no attested OCI archive; skipping GHCR without rebuilding.'
+            exit 0
+          fi
+          mkdir image
+          gh release download "$VERSION" --dir image --pattern topophany.oci.tar
+          expected=$(cat oci-digest)
+          [[ "$expected" =~ ^[a-f0-9]{64}$ ]]
+          printf '%s  %s\n' "$expected" image/topophany.oci.tar | sha256sum --check --strict
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends skopeo
+          archive="oci-archive:$PWD/image/topophany.oci.tar"
+          skopeo inspect --raw "$archive" | python3 -c '
+          import json, sys
+          platforms = {(p.get("os"), p.get("architecture")) for m in json.load(sys.stdin)["manifests"] for p in [m.get("platform", {})]}
+          assert {("linux", "amd64"), ("linux", "arm64")} <= platforms, "Missing release platforms"
+          '
+          printf '%s' "$GH_TOKEN" | skopeo login --username "$GITHUB_ACTOR" --password-stdin ghcr.io
+          skopeo copy --all --preserve-digests "$archive" "docker://ghcr.io/${GH_REPO,,}:$VERSION"

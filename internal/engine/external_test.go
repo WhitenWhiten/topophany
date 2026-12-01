@@ -205,6 +205,41 @@ func TestExternalResourcePolicyUsesIndependentStats(t *testing.T) {
 	}
 }
 
+func TestExternalIncidentRetainsUpstreamOnsetAfterMaintenance(t *testing.T) {
+	c := externalEngineConfig(t, model.ReportTypeResource, &model.ResourceAssertions{CPUPercentMax: new(80.0)})
+	x := &c.Checks[len(c.Checks)-1]
+	end := time.Date(2026, 10, 21, 12, 0, 0, 0, time.UTC)
+	x.MaintenanceUntil, x.PolicyThreshold = end, 2
+	contract := config.Contract(c, *x)
+	plan := NewPlan(c)
+	for _, lag := range []time.Duration{time.Second, 4 * time.Second} {
+		state := report.BeginState(nil)
+		for i := -1; i <= model.MaxConfirmationSamples+2; i++ {
+			at := end.Add(time.Duration(i) * time.Second)
+			rep := resourceReport(at, 91)
+			rep.SampleID = ""
+			r, err := report.Normalize(rep, c.Sources[0].MaxReportBytes)
+			if err != nil {
+				t.Fatal(err)
+			}
+			received := at.Add(lag)
+			state.Apply(model.Observation{Check: x.ID, Contract: contract, ReceivedAt: received, External: &model.ExternalObservation{
+				Source: x.External.Source, AttemptedAt: received, Contact: true, Report: &r,
+			}}, *x.External, x.ExternalRule())
+			s := plan.PrepareExternal(nil, nil, nil, state.State).Build("replica", "", received)
+			if i < 1 {
+				if len(s.Incidents) != 0 {
+					t.Fatalf("maintenance report counted before two new samples: %+v", s.Incidents)
+				}
+				continue
+			}
+			if len(s.Incidents) != 1 || !s.Incidents[0].Since.Equal(end) {
+				t.Fatalf("sample %d with delivery lag %s changed the incident onset: %+v", i, lag, s.Incidents)
+			}
+		}
+	}
+}
+
 func TestExternalDataAndContactDeadlinesAreIndependent(t *testing.T) {
 	c := externalEngineConfig(t, model.ReportTypeStatus, nil)
 	// Make data age small and contact stale large.

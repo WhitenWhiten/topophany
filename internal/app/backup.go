@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/WhitenWhiten/topophany/internal/api"
+	"github.com/WhitenWhiten/topophany/internal/bootstrap"
 	"github.com/WhitenWhiten/topophany/internal/secure"
 )
 
@@ -33,6 +34,9 @@ func publishCollectorBackup(dir string, now time.Time, capture func() (func(stri
 		return "", err
 	}
 	defer os.RemoveAll(stage)
+	if err = bootstrap.RestrictPrivateDirectory(context.Background(), stage); err != nil {
+		return "", err
+	}
 	write, err := capture()
 	if err != nil {
 		return "", err
@@ -78,7 +82,7 @@ func (a *App) runCollectorBackups(ctx context.Context, backend *api.Server, aler
 
 func readBackupReceipt(path string) (backupReceipt, error) {
 	var receipt backupReceipt
-	raw, err := secure.PrivateRead(path)
+	raw, err := readCollectorIPC(filepath.Dir(path), path)
 	if err == nil {
 		err = secure.Decode(bytes.NewReader(raw), &receipt, 16<<10)
 	}
@@ -112,11 +116,24 @@ func requestBackup(data string) (backupReceipt, func() error, error) {
 	if err != nil {
 		return backupReceipt{}, nil, err
 	}
+	if err = prepareCollectorIPC(context.Background(), data, requestPath+".lock"); err != nil {
+		unlock()
+		return backupReceipt{}, nil, err
+	}
 	receipt, err := readBackupReceipt(requestPath)
+	existing := err == nil
 	if errors.Is(err, os.ErrNotExist) {
 		receipt.ID, err = secure.Token()
 		if err == nil {
-			err = publishBackupReceipt(requestPath, receipt)
+			err = publishBackupRequest(data, requestPath, receipt)
+		}
+	}
+	if err == nil && existing {
+		// Also repair a valid request left pending by an older administrator-only
+		// writer, so retrying after an upgrade does not wait forever.
+		err = prepareCollectorIPC(context.Background(), data, requestPath)
+		if errors.Is(err, os.ErrNotExist) {
+			err = nil
 		}
 	}
 	if err != nil {
@@ -156,27 +173,59 @@ func (a *App) backup(ctx context.Context, args []string) error {
 	if *wait < time.Second || *wait > 5*time.Minute {
 		return errors.New("backup wait must be 1s..5m")
 	}
-	request, unlock, err := requestBackup(*data)
+	receipt, err := awaitLiveBackup(ctx, *data, *wait)
 	if err != nil {
 		return err
 	}
+	return printJSON(a.Out, receipt)
+}
+
+func awaitLiveBackup(ctx context.Context, data string, wait time.Duration) (backupReceipt, error) {
+	request, unlock, err := requestBackup(data)
+	if err != nil {
+		return backupReceipt{}, err
+	}
 	defer unlock()
-	ctx, cancel := context.WithTimeout(ctx, *wait)
+	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	tick := time.NewTicker(200 * time.Millisecond)
 	defer tick.Stop()
 	for {
-		receipt, err := readBackupReceipt(filepath.Join(*data, backupResultFile))
+		receipt, err := readBackupReceipt(filepath.Join(data, backupResultFile))
 		if err == nil && receipt.ID == request.ID {
 			if receipt.Code != "" {
-				return errors.New("collector could not complete the backup")
+				return backupReceipt{}, errors.New("collector could not complete the backup")
 			}
-			return printJSON(a.Out, receipt)
+			return receipt, nil
 		}
 		select {
 		case <-ctx.Done():
-			return errors.New("backup is pending. Check the live collector's --backup-dir and logs")
+			return backupReceipt{}, errors.New("backup is pending. Check the live collector's --backup-dir and logs")
 		case <-tick.C:
 		}
 	}
+}
+
+// Set ownership/ACLs before publication: the daemon never observes a request
+// that only the submitting administrator can read.
+func publishBackupRequest(data, path string, receipt backupReceipt) error {
+	stage, err := os.MkdirTemp(data, ".backup-request-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(stage)
+	if err = bootstrap.RestrictPrivateDirectory(context.Background(), stage); err != nil {
+		return err
+	}
+	temp := filepath.Join(stage, "request.json")
+	if err = publishBackupReceipt(temp, receipt); err != nil {
+		return err
+	}
+	if err = prepareCollectorIPC(context.Background(), data, temp); err != nil {
+		return err
+	}
+	if err = os.Rename(temp, path); err != nil {
+		return err
+	}
+	return secure.SyncDir(data)
 }

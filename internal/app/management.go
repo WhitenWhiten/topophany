@@ -29,7 +29,7 @@ func (a *App) management(ctx context.Context, args []string) error {
 	}
 	switch args[0] {
 	case "help", "--help", "-h":
-		_, e := fmt.Fprintln(a.Out, "management init|credential|keys|enroll|inspect|enable|disable|constraints|revert-local|serve|nodes|config|deployment|update|release|helper\nConfiguration and updates are independently disabled until locally enabled. Use each command with --help; see docs/MANAGEMENT.md.")
+		_, e := fmt.Fprintln(a.Out, localizedSyntax("management init|credential|keys|enroll|inspect|enable|disable|constraints|revert-local|serve|nodes|config|deployment|update|release|helper\nConfiguration and updates are independently disabled until locally enabled. Use each command with --help; see docs/MANAGEMENT.md."))
 		return e
 
 	case "credential":
@@ -352,7 +352,7 @@ func (a *App) management(ctx context.Context, args []string) error {
 		}
 		defer c.Close()
 		configureUpdateController(c)
-		return a.serveManagement(ctx, c)
+		return a.serveManagement(ctx, c, *path)
 	case "nodes", "config", "deployment", "update":
 		return a.managementRequest(ctx, args)
 	default:
@@ -360,7 +360,7 @@ func (a *App) management(ctx context.Context, args []string) error {
 	}
 }
 
-func (a *App) serveManagement(ctx context.Context, controller *management.Controller) error {
+func (a *App) serveManagement(ctx context.Context, controller *management.Controller, path string) error {
 	hup, stopHup := a.hangups()
 	defer stopHup()
 	done := make(chan error, 1)
@@ -372,17 +372,29 @@ func (a *App) serveManagement(ctx context.Context, controller *management.Contro
 		case <-ctx.Done():
 			return <-done
 		case <-hup:
-			a.reloadManagementAuth(controller)
+			a.reloadManagementPolicy(controller, path)
 		}
 	}
 }
 
-func (a *App) reloadManagementAuth(controller *management.Controller) {
-	if err := controller.ReloadAuth(); err != nil {
-		fmt.Fprintf(a.Err, "management auth reload refused: %v\n", err)
+func (a *App) reloadManagementPolicy(controller *management.Controller, path string) {
+	policy, err := management.LoadControllerPolicy(path)
+	if err == nil {
+		err = controller.ReloadPolicy(policy, func(next *management.Controller) error {
+			if path := next.Policy.PublisherTrust; path != "" {
+				if _, err := update.LoadRoot(path, false); err != nil {
+					return err
+				}
+			}
+			configureUpdateController(next)
+			return nil
+		})
+	}
+	if err != nil {
+		fmt.Fprintf(a.Err, "management policy reload refused: %v\n", err)
 		return
 	}
-	fmt.Fprintln(a.Err, "management auth reloaded")
+	fmt.Fprintln(a.Err, "management policy and credentials reloaded")
 }
 func (a *App) managementRequest(ctx context.Context, args []string) error {
 	operation := args[0]
@@ -396,7 +408,7 @@ func (a *App) managementRequest(ctx context.Context, args []string) error {
 		action := args[0]
 		if helpFlag(action) {
 			actions := map[string]string{"config": "plan|publish", "deployment": "quiesce|activate|cancel", "update": "publish|activate|cancel"}
-			_, e := fmt.Fprintf(a.Out, "Usage: topo management %s %s [--server URL] [--credential-file FILE] [--ca-file FILE] --request-file FILE\n", operation, actions[operation])
+			_, e := fmt.Fprintf(a.Out, localizedSyntax("Usage: topo management %s %s [--server URL] [--credential-file FILE] [--ca-file FILE] --request-file FILE\n"), operation, actions[operation])
 			return e
 		}
 		args = args[1:]

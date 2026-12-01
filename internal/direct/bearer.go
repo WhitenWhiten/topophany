@@ -9,7 +9,9 @@ import (
 
 	"github.com/WhitenWhiten/topophany/internal/adapters/cfservermonitor"
 	"github.com/WhitenWhiten/topophany/internal/adapters/komari"
+	"github.com/WhitenWhiten/topophany/internal/adapters/nezha"
 	"github.com/WhitenWhiten/topophany/internal/adapters/sourceutil"
+	"github.com/WhitenWhiten/topophany/internal/adapters/uptimekuma"
 	"github.com/WhitenWhiten/topophany/internal/model"
 	"github.com/WhitenWhiten/topophany/internal/probe"
 	"github.com/WhitenWhiten/topophany/internal/secure"
@@ -26,9 +28,9 @@ func anonymousSubject(adapter string) string { return adapter + ":anonymous" }
 // to the credential accepted during discovery, including environment values.
 func bearerSubject(adapter, token string) string {
 	switch adapter {
-	case "komari":
+	case "komari", "nezha":
 		if sourceutil.ValidCredential(token, 12, 1024-len("Bearer ")) {
-			return "komari:key:" + secure.Hash(token)
+			return adapter + ":key:" + secure.Hash(token)
 		}
 	case cfservermonitor.Name:
 		if cfservermonitor.ValidJWT(token) {
@@ -71,6 +73,9 @@ func (s *Store) authenticateBearer(r Request) (Credential, Connection, error) {
 	if err := r.Source.Validate(); err != nil {
 		return Credential{}, nil, err
 	}
+	if r.Source.Adapter == uptimekuma.Name && r.Auth.Mode != "anonymous" && r.Auth.Mode != "saved" {
+		return Credential{}, nil, fail("auth_method_unsupported")
+	}
 	c := Credential{Mode: r.Auth.Mode, Token: r.Auth.Token, Env: r.Auth.Name}
 	if c.Mode == "saved" {
 		p, err := s.Load(r.Profile)
@@ -93,6 +98,9 @@ func (s *Store) authenticateBearer(r Request) (Credential, Connection, error) {
 		}
 	} else {
 		if c.Mode == "anonymous" {
+			if !r.Source.AllowsAnonymous() {
+				return c, nil, fail("auth_method_unsupported")
+			}
 			c.Subject = anonymousSubject(r.Source.Adapter)
 		} else {
 			token, err := bearerValue(c)
@@ -118,7 +126,12 @@ func (h *bearerConnection) Discover(ctx context.Context, c Credential) ([]System
 		src.CredentialEnv = ""
 	}
 	discover := komari.Discover
-	if src.Adapter == cfservermonitor.Name {
+	switch src.Adapter {
+	case "nezha":
+		discover = nezha.Discover
+	case uptimekuma.Name:
+		discover = uptimekuma.Discover
+	case cfservermonitor.Name:
 		discover = cfservermonitor.Discover
 		src.MaxPages = 2
 	}
@@ -154,9 +167,9 @@ func discoveryError(err error) error {
 		return fail("tls_error")
 	case "transport_error", "source_canceled":
 		return fail("connection_failed")
-	case "komari_discovery_budget", "cfsm_discovery_budget", "response_budget":
+	case "kuma_discovery_budget", "object_budget", "komari_discovery_budget", "cfsm_discovery_budget", "response_budget":
 		return fail("discovery_limit")
-	case "cfsm_auth":
+	case "nezha_auth", "cfsm_auth":
 		return fail("auth_required")
 	default:
 		return fail("upstream_incompatible")

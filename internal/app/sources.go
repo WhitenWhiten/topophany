@@ -24,7 +24,7 @@ type sourceEnvelope struct {
 
 func (a *App) sources(ctx context.Context, args []string) error {
 	if len(args) > 0 && helpFlag(args[0]) {
-		_, err := fmt.Fprintln(a.Out, "Usage: topo sources list --json | inspect|save|remove --json-stdin | export [--direct-root PATH]")
+		_, err := fmt.Fprintln(a.Out, localizedSyntax("Usage: topo sources list --json | inspect|save|remove --json-stdin | export [--direct-root PATH]"))
 		return err
 	}
 	if len(args) > 0 && args[0] == "export" {

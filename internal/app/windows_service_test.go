@@ -32,3 +32,16 @@ func TestWindowsServiceRejectsUnsupervisedCommands(t *testing.T) {
 		}
 	}
 }
+
+func TestWindowsServiceNameAcceptsNamedWorkers(t *testing.T) {
+	for _, name := range []string{"Topophany-worker-" + strings.Repeat("a", 64) + "-012345678901-012345678901", strings.Repeat("a", 256)} {
+		if !validWindowsServiceName(name) {
+			t.Fatalf("valid SCM name rejected: %s", name)
+		}
+	}
+	for _, name := range []string{"", strings.Repeat("a", 257), "a/b", "a'", "a b"} {
+		if validWindowsServiceName(name) {
+			t.Fatalf("unsafe SCM name accepted: %q", name)
+		}
+	}
+}

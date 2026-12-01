@@ -8,12 +8,13 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 func (a *App) importTopology(args []string) error {
 	f := a.flags("import")
 	format := f.String("format", "", "ssh, compose (YAML or rendered JSON), or tailscale (status JSON)")
-	input := f.String("input", "", "local inventory file; no commands are executed")
+	input := f.String("input", "", "local inventory file, or - for stdin; no commands are executed")
 	output := f.String("output", "", "new topology path; omit for candidate report")
 	into := f.String("into", "", "merge paused candidates into a reviewed topology")
 	host := f.String("host", "", "reviewed deployment host for Compose published ports")
@@ -24,23 +25,27 @@ func (a *App) importTopology(args []string) error {
 	if len(pos) > 0 || *input == "" {
 		return errors.New("use topo import --format FORMAT --input FILE [--output NEW_FILE]")
 	}
-	file, err := os.Open(*input)
-	if err != nil {
-		return err
+	env := map[string]string{}
+	if *format == "compose" {
+		for _, entry := range os.Environ() {
+			key, value, _ := strings.Cut(entry, "=")
+			env[key] = value
+		}
 	}
-	defer file.Close()
-	info, err := file.Stat()
-	if err != nil {
-		return err
+	var result importer.Result
+	if *input == "-" {
+		reader := a.In
+		if reader == nil {
+			reader = os.Stdin
+		}
+		raw, readErr := io.ReadAll(io.LimitReader(reader, (4<<20)+1))
+		if readErr != nil {
+			return readErr
+		}
+		result, err = importer.BuildWithEnvironment(*format, raw, *host, env)
+	} else {
+		result, err = importer.BuildFile(*format, *input, *host, env)
 	}
-	if !info.Mode().IsRegular() {
-		return errors.New("import input must be a regular local file")
-	}
-	raw, err := io.ReadAll(io.LimitReader(file, (4<<20)+1))
-	if err != nil {
-		return err
-	}
-	result, err := importer.Build(*format, raw, *host)
 	if err != nil {
 		return err
 	}

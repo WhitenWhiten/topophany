@@ -349,8 +349,8 @@ func (m *Model) drawModal(cv *Canvas) {
 		if md.kind == "info" {
 			m.button(cv, x+w-8, by, "OK", "btn:ok", true)
 		} else {
-			n := m.button(cv, x+w-24, by, "y Yes", "btn:yes", true)
-			m.button(cv, x+w-24+n+2, by, "Esc No", "btn:no", false)
+			n := m.button(cv, x+w-24, by, m.terminalText("y Yes"), "btn:yes", true)
+			m.button(cv, x+w-24+n+2, by, m.terminalText("Esc No"), "btn:no", false)
 		}
 	case "menu":
 		mw, hint, keyed := 60, 0, false
@@ -395,7 +395,11 @@ func (m *Model) drawModal(cv *Canvas) {
 				}
 				lx = x + 5
 			}
-			cv.Text(lx, line, it.label, st, x+w-1-lx)
+			label := it.label
+			if it.key != "" {
+				label = m.terminalText(label)
+			}
+			cv.Text(lx, line, label, st, x+w-1-lx)
 			m.hit(x-1, line, w+2, "menu:"+itoa(i))
 		}
 	case "form":
@@ -417,7 +421,7 @@ func (m *Model) drawForm(cv *Canvas, f *Form) {
 	}
 	// The dialog widens for a long label, as far as the stage allows, so
 	// a label reads whole beside a value column of some sixty cells.
-	x, y, w, h := m.modalBox(cv, max(86, labelW+64), len(order)+8, f.title)
+	x, y, w, h := m.modalBox(cv, max(86, labelW+64), len(order)+8, m.terminalText(f.title))
 	bg := Style{BG: cPanelBG}
 	visible := max(1, h-5)
 	if at := slices.Index(order, f.focus); at >= 0 {
@@ -495,7 +499,7 @@ func (m *Model) drawForm(cv *Canvas, f *Form) {
 				cv.Set(cxp, ry, ch, Style{FG: cDeep, BG: cAccent})
 			}
 			if fd.readonly {
-				cv.Text(vx+vw-8, ry, "(fixed)", bg.Fg(cFaint), -1)
+				cv.Text(vx+vw-8, ry, m.terminalText("(fixed)"), bg.Fg(cFaint), -1)
 			}
 		}
 		m.hit(x, ry, w, "field:"+itoa(j))

@@ -33,6 +33,9 @@ func defaultSources(c *model.Config) {
 		}
 		if s.MaxPages == 0 {
 			s.MaxPages = 1
+			if s.Adapter == "uptime-kuma" {
+				s.MaxPages = 2 // public membership and heartbeats
+			}
 		}
 		if s.MaxObjects == 0 {
 			s.MaxObjects = model.MaxSourceObjects

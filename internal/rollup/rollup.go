@@ -372,9 +372,11 @@ func floor(t, w int64) int64 { return t - ((t%w)+w)%w }
 // cannot hold. A collector settles its rollups every minute and before it
 // writes them.
 func (r *Store) Settle(now time.Time) {
-	n := now.UnixMilli()
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.settleLocked(now.UnixMilli())
+}
+func (r *Store) settleLocked(n int64) {
 	for _, s := range r.series {
 		r.discardBoundaries(s, n-r.reorder)
 	}

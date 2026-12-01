@@ -14,6 +14,8 @@ type ExternalState struct {
 
 const ExternalStateSchema = 1
 
+const MaxConfirmationSamples = 20
+
 func NewExternalState() *ExternalState {
 	return &ExternalState{Schema: ExternalStateSchema, Sources: map[string]SourceState{}, Bindings: map[string]BindingState{}}
 }
@@ -80,9 +82,13 @@ type BindingState struct {
 	ConfirmedDown     bool `json:"confirmed_down,omitempty"`
 	PolicyConfirmed   bool `json:"policy_confirmed,omitempty"`
 
-	UpRun     int64 `json:"up_run,omitempty"`
-	DownRun   int64 `json:"down_run,omitempty"`
-	PolicyRun int64 `json:"policy_run,omitempty"`
+	UpRun       int64     `json:"up_run,omitempty"`
+	DownRun     int64     `json:"down_run,omitempty"`
+	PolicyRun   int64     `json:"policy_run,omitempty"`
+	PolicySince time.Time `json:"policy_since,omitzero"`
+	// Recent violation sample times allow a newly installed maintenance boundary
+	// to be applied to already accepted evidence, up to the largest threshold.
+	PolicyTimes []time.Time `json:"policy_times,omitempty"`
 
 	ReportSamples   int64 `json:"report_samples,omitempty"`
 	ResourceSamples int64 `json:"resource_samples,omitempty"`
@@ -133,6 +139,7 @@ func CloneBindingState(in BindingState) BindingState {
 		v := CloneExternalReport(*in.Last)
 		out.Last = &v
 	}
+	out.PolicyTimes = append([]time.Time(nil), in.PolicyTimes...)
 	out.Seen = append([]SeenSample(nil), in.Seen...)
 	out.RetiredEpochs = append([]string(nil), in.RetiredEpochs...)
 	return out
@@ -142,7 +149,13 @@ func CloneBindingState(in BindingState) BindingState {
 // external binding's confirmation. They are not part of its measurement
 // contract, so editing them preserves history but re-applies to stored runs.
 type ExternalRule struct {
+	MaintenanceUntil  time.Time
 	FailureThreshold  int
 	RecoveryThreshold int
 	PolicyThreshold   int
+}
+
+// ExternalRule returns the local confirmation policy for the binding.
+func (x Check) ExternalRule() ExternalRule {
+	return ExternalRule{MaintenanceUntil: x.MaintenanceUntil, FailureThreshold: x.FailureThreshold, RecoveryThreshold: x.RecoveryThreshold, PolicyThreshold: x.PolicyThreshold}
 }

@@ -2,6 +2,8 @@
   <img src="docs/assets/banner.png" alt="Topophany — the appearance of a place" width="100%">
 </h1>
 
+Native operations: [English](docs/OPERATIONS.md) · [简体中文](docs/OPERATIONS.zh.md) · [日本語](docs/OPERATIONS.ja.md).
+
 <p align="center"><b>From where, via which path, reaching what — and on what evidence.</b></p>
 
 <p align="center">
@@ -35,7 +37,7 @@
 - **Where it breaks, not just that it broke.** Every check runs from a vantage point you name. Down from Seattle but fine from New York is a fault on Seattle's path, not a server outage.
 - **Evidence, not colors.** Health, where the evidence came from and how fresh it is are kept apart. Nothing turns green without a passing check, and a service nobody checks stays `unknown`.
 - **Your network in one file.** A reviewed JSON topology says what runs where, how each machine is reached and what to check, with your notes beside it. Your coding agent can write it, and `topo validate` checks it.
-- **Checks along the path your traffic takes.** HTTP, TLS, TCP, DNS (with DoT and DoH), SSH, UDP, ICMP and host resources, through proxy chains of several hops. Read-only adapters cover Mihomo, Tailscale, WireGuard, cloudflared, the Cloudflare API, Beszel, Komari and CF-Server-Monitor, and an answer from an edge such as Cloudflare, Vercel or Supabase is never taken for the origin behind it.
+- **Checks along the path your traffic takes.** HTTP, TLS, TCP, DNS (with DoT and DoH), SSH, UDP, ICMP and host resources, through proxy chains of several hops. Read-only adapters cover Mihomo, Tailscale, WireGuard, cloudflared, the Cloudflare API, Beszel, Komari, CF-Server-Monitor, Nezha and public Uptime Kuma status pages, and an answer from an edge such as Cloudflare, Vercel or Supabase is never taken for the origin behind it.
 - **Made to be looked at.** A braille world map, a schematic map and a network graph, and a card for every server and service, in any terminal, mouse included.
 - **Products mode.** For people who ship apps and sites: a row for each part a user reaches, and everything it rests on.
 - **Readable by scripts and agents.** `topo status`, `topo show` and `topo history` answer in a line or in JSON, and `topo monitor` feeds menu bars and desktop widgets.

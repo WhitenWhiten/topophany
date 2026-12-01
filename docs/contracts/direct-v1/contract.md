@@ -31,12 +31,12 @@ Old `--profiles` remains exclusively collector client profiles.
 |---|---|---|
 | profile | nonempty config.ID string | required for direct; stable configuration ID |
 | source.id | config.ID, at most 64 bytes | required; clients generate bs- + lowercase UUID hex |
-| source.name / adapter / url | strings | required. Detect support for beszel, komari and cf-server-monitor through capabilities |
+| source.name / adapter / url | strings | required. Detect support for beszel, komari, cf-server-monitor, nezha and uptime-kuma through capabilities |
 | source.ca_file | string | omitted = empty |
 | source.allow_insecure | boolean | omitted = false; true explicitly permits non-loopback HTTP for this source; null or a non-boolean is invalid |
 | source.interval_seconds / timeout_seconds | integers | omitted = 60 / 8; zero is invalid |
 | source.stale_seconds / max_age_seconds | integers | omitted = 180 / 180; zero is invalid |
-| object_id | adapter-specific string | Beszel uses a 15-character lowercase ASCII alphanumeric systems.id. Komari and CF-Server-Monitor use canonical lowercase UUIDs |
+| object_id | adapter-specific string | Beszel uses a 15-character lowercase ASCII alphanumeric systems.id. Komari and CF-Server-Monitor use canonical lowercase UUIDs; Nezha and Uptime Kuma use canonical positive decimal strings |
 | node.id | string | source.id + "." + object_id; object_id retained separately |
 | profile_revision | opaque string | empty on request = latest; nonempty = exact CAS installation fence |
 | dataset_id | opaque string | stable across restarts/renames/token renewals; changes on profile, Hub, subject or selected set changes |
@@ -65,11 +65,13 @@ secret. Unknown fields are ignored; known fields must have the declared type.
 
 Auth is an exclusive union: password={mode,identity,password}, token={mode,token},
 saved={mode}, env={mode,name}, anonymous={mode}. Beszel accepts password auth.
-Komari and CF-Server-Monitor accept anonymous auth for public data. Komari
+Komari and CF-Server-Monitor accept anonymous auth for public data. Uptime Kuma
+accepts only anonymous or saved anonymous auth for published /status/SLUG pages.
+Nezha accepts token/env or saved Bearer credentials; it has no anonymous mode. Komari
 token/env values are raw administrator API keys. CF-Server-Monitor token/env
 values are pre-issued Worker JWTs. Password is command-local. Saved requires
 an existing profile/source with the same adapter and exact URL. Env persists
-the reference. Komari keys and CF-Server-Monitor JWTs are nonrenewable and
+the reference. Komari/Nezha keys and CF-Server-Monitor JWTs are nonrenewable and
 bound by a local fingerprint. Save with explicit env auth after changing the
 credential value.
 Save reauthenticates, discovers trusted names and upserts only one source.
@@ -89,14 +91,22 @@ history_unsupported_in_direct_mode. Unknown codes require generic presentation.
 
 ## Stream and status
 
-Capabilities retain protocol:1 and add sources=[client,preview,direct] and
-`direct:{schema:1,config_api:1,adapters:[beszel,komari,cf-server-monitor],allow_insecure:true,retry:true,limits:{sources_per_profile:64,objects_per_source:20,objects_per_profile:256,template_rows:128}}`.
+Capabilities retain protocol:1 and add sources=[client,preview,direct,local] and
+`direct:{schema:1,config_api:1,adapters:[beszel,komari,cf-server-monitor,nezha,uptime-kuma],allow_insecure:true,retry:true,limits:{sources_per_profile:64,objects_per_source:20,objects_per_profile:256,template_rows:128}}`.
 Discovery does no I/O to config, credentials or network. Metrics advertise exact
 supported sources. Direct supports `sources.status`, `servers.list`,
 `server.card` and the node-scoped `resource.*` metrics. Server cards may
 include `network`, `swap` and `load` in their resources. List entries may
 include `resource_metrics` with those readings and their own sample time and
 deadline. Absent readings omit their optional fields.
+
+Nezha selections create resource bindings with aggregate disk. Uptime Kuma
+selections create status bindings, no resource_checks or primary disk, and retain
+heartbeat sample time. Kuma polls public metadata and heartbeat in two bounded
+GETs, confirming the page is published and the selected IDs are still public.
+Reported status remains separate from measured native availability; source success
+is not an assertion that the reported monitor is up. Existing saved Beszel,
+Komari and CF-Server-Monitor credential formats and subject bindings are unchanged.
 
 Direct requests require profile; credentials/scenario/lang cannot carry meaningful
 client/preview values. Each request reloads public config and optionally checks
@@ -125,7 +135,9 @@ State precedence: selected=0 => no_data; all sources unattempted => loading;
 all connected and current=selected => ready; current>0 => partial; all connected
 and missing=selected => no_data; otherwise unavailable. Empty sources never ready.
 current/stale/missing partition selected; attention=stale+missing. Stale means a
-previous usable sample has expired. Missing means none has been usable. Source
+previous usable sample has expired. Both resource and status selections count;
+a current down/unknown status is still current data, not a source failure.
+Missing means none has been usable. Source
 errors never imply a machine is down. Ready health=up, partial=degraded, others
 unknown. These describe data acquisition, not network availability.
 `reason` is additive: older readers retain the same state and counts. A
@@ -191,7 +203,7 @@ its private root. File monitor output is still owned only by file monitor mode.
 Current-state CLI/TUI/status/show/monitor use the same Session and view projection.
 Once retains observation semantics. History always refuses direct explicitly.
 One-shot reads wait at most 15s by default (--wait overrides), then close.
-Status exits: 0 ready, 2 current resources need attention, 3 no current resources,
+Status exits: 0 acquisition ready, 2 some selected samples need attention, 3 no current samples,
 4 all selected sources failed contact; config/argument errors 1.
 
 ## Reproducible evidence
@@ -214,3 +226,5 @@ The canonical manifest lists fixture paths and lowercase SHA-256 hashes. Product
 serialization tests check fixture bytes. HANDOFF.md records actual completed
 verification and remaining limitations. scripts/direct-contract.py owns a literal
 loopback synthetic Hub and uses isolated temporary roots; no real Hub login.
+
+The local source has a separate limit of 128 saved local checks; this does not change direct profile selection limits.

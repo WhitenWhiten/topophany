@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/WhitenWhiten/topophany/internal/config"
@@ -95,6 +97,10 @@ type controllerState struct {
 	Blobs  map[string]int64      `json:"blobs"`
 }
 type Controller struct {
+	retired           map[string]NodeRecord
+	disabled          bool
+	policyMu          sync.RWMutex
+	certificate       atomic.Pointer[tls.Certificate]
 	actorInstallation string
 	failed            bool
 	actor             string
@@ -131,7 +137,7 @@ func LoadControllerPolicy(path string) (ControllerPolicy, error) {
 	}
 	return p, nil
 }
-func NewController(p ControllerPolicy) (*Controller, error) {
+func prepareController(p ControllerPolicy) (*Controller, error) {
 	p.Registrations = slices.Clone(p.Registrations)
 	if p.ObservationSeconds == 0 {
 		p.ObservationSeconds = 300
@@ -171,6 +177,15 @@ func NewController(p ControllerPolicy) (*Controller, error) {
 	if e != nil {
 		return nil, e
 	}
+	return c, nil
+}
+
+func NewController(p ControllerPolicy) (*Controller, error) {
+	c, e := prepareController(p)
+	if e != nil {
+		return nil, e
+	}
+	p = c.Policy
 	if e = MakePrivateDirectory(p.Data, false); e != nil {
 		return nil, e
 	}
@@ -181,24 +196,20 @@ func NewController(p ControllerPolicy) (*Controller, error) {
 	if e != nil {
 		return nil, e
 	}
-	b, e = ReadLocal(filepath.Join(p.Data, "control.json"), 32<<20, false, true)
+	b, e := ReadLocal(filepath.Join(p.Data, "control.json"), 32<<20, false, true)
 	if e == nil {
 		var old controllerState
 		if e = Decode(b, &old, 32<<20); e == nil {
 			if old.Schema != 1 || old.ID != p.ID || old.Epoch != p.Epoch {
 				e = errors.New("controller_state_identity_mismatch")
 			} else {
-				for id, v := range c.state.Nodes {
-					if prev, ok := old.Nodes[id]; ok {
-						if prev.Registration != v.Registration {
-							e = errors.New("installation_identity_changed")
-							break
-						}
-						prev.Received = time.Time{}
-						c.state.Nodes[id] = prev
-					}
-				}
+				var changed bool
+				changed, e = c.restoreInventory(old.Nodes, true)
 				c.state.Blobs = old.Blobs
+				if e == nil && changed {
+					c.pruneBlobs()
+					e = c.save()
+				}
 			}
 		}
 	} else if os.IsNotExist(e) {
@@ -211,8 +222,22 @@ func NewController(p ControllerPolicy) (*Controller, error) {
 	return c, nil
 }
 func (c *Controller) Close() error { return c.unlock() }
+
+// Keep only active registrations in the live inventory. Reuse the original
+// on-disk node representation for retired sequence and generation floors.
+func (c *Controller) persistedNodes() map[string]NodeRecord {
+	if len(c.retired) == 0 {
+		return c.state.Nodes
+	}
+	nodes := maps.Clone(c.state.Nodes)
+	maps.Copy(nodes, c.retired)
+	return nodes
+}
+
 func (c *Controller) save() error {
-	b := Marshal(c.state)
+	disk := c.state
+	disk.Nodes = c.persistedNodes()
+	b := Marshal(disk)
 	if len(b) > 32<<20 {
 		return errors.New("control_storage_budget")
 	}
@@ -336,6 +361,8 @@ func readControllerAuth(p ControllerPolicy) (map[string]ManagementPrincipal, err
 // ReloadAuth validates the full local credentials file before publishing it.
 // Requests already admitted may finish under the preceding policy.
 func (c *Controller) ReloadAuth() error {
+	c.policyMu.RLock()
+	defer c.policyMu.RUnlock()
 	next, err := readControllerAuth(c.Policy)
 	if err != nil {
 		return err
@@ -384,6 +411,12 @@ func (c *Controller) rejectUnauthenticated(w http.ResponseWriter, status int, co
 }
 
 func (c *Controller) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	c.policyMu.RLock()
+	defer c.policyMu.RUnlock()
+	if c.disabled {
+		c.rejectUnauthenticated(w, 403, "management_disabled")
+		return
+	}
 	if r.Header.Get("Origin") != "" {
 		c.rejectUnauthenticated(w, 403, "management_browser_forbidden")
 		return
@@ -803,10 +836,17 @@ func (c *Controller) pruneBlobs() {
 	}
 }
 func ServeController(ctx context.Context, c *Controller) error {
-	if _, e := ReadLocal(c.Policy.Key, 1<<20, false, true); e != nil {
+	c.policyMu.Lock()
+	pair, e := controllerCertificate(c.Policy)
+	listen := c.Policy.Listen
+	if e == nil {
+		c.certificate.Store(pair)
+	}
+	c.policyMu.Unlock()
+	if e != nil {
 		return e
 	}
-	server := &http.Server{TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12}, Addr: c.Policy.Listen, Handler: c, ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 40 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16384}
+	server := &http.Server{TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return c.certificate.Load(), nil }}, Addr: listen, Handler: c, ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 40 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16384}
 	server.ConnContext = func(ctx context.Context, conn net.Conn) context.Context {
 		if tlsConn, ok := conn.(*tls.Conn); ok {
 			conn = tlsConn.NetConn()
@@ -827,12 +867,12 @@ func ServeController(ctx context.Context, c *Controller) error {
 		case <-done:
 		}
 	}()
-	listener, e := net.Listen("tcp", c.Policy.Listen)
+	listener, e := net.Listen("tcp", listen)
 	if e != nil {
 		return e
 	}
 	defer listener.Close()
-	e = server.ServeTLS(&connectionBudget{Listener: listener, slots: make(chan struct{}, 512), perPeer: 32}, c.Policy.Cert, c.Policy.Key)
+	e = server.ServeTLS(&connectionBudget{Listener: listener, slots: make(chan struct{}, 512), perPeer: 32}, "", "")
 	if e == http.ErrServerClosed {
 		return nil
 	}

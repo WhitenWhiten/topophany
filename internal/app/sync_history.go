@@ -13,22 +13,32 @@ import (
 	"time"
 
 	"github.com/WhitenWhiten/topophany/internal/api"
+	"github.com/WhitenWhiten/topophany/internal/bootstrap"
 	"github.com/WhitenWhiten/topophany/internal/config"
+	"github.com/WhitenWhiten/topophany/internal/ledger"
 	"github.com/WhitenWhiten/topophany/internal/model"
+	"github.com/WhitenWhiten/topophany/internal/rollup"
 	"github.com/WhitenWhiten/topophany/internal/secure"
 	"github.com/WhitenWhiten/topophany/internal/store"
 )
 
 type historySyncResult struct {
-	Submitted      int `json:"submitted"`
-	OutsideWindow  int `json:"outside_window"`
-	OtherContracts int `json:"other_contracts"`
+	ArchiveBuckets   int `json:"archive_buckets_added,omitempty"`
+	ArchiveConflicts int `json:"archive_conflicts,omitempty"`
+	IncidentSkipped  int `json:"incidents_skipped,omitempty"`
+	Incidents        int `json:"closed_incidents_added,omitempty"`
+	Submitted        int `json:"submitted"`
+	OutsideWindow    int `json:"outside_window"`
+	OtherContracts   int `json:"other_contracts"`
 }
 
 func (a *App) syncHistory(ctx context.Context, args []string) error {
 	f := a.flags("sync")
-	from := f.String("from", "", "stopped source collector snapshot or data directory")
-	to := f.String("to", "", "stopped destination collector data directory")
+	live := f.Bool("live", false, "apply to a running destination collector")
+	wait := f.Duration("wait", time.Minute, "maximum wait for a live snapshot or sync receipt")
+	authoritative := f.Bool("prefer-source-archive", false, "use the source for conflicting sealed buckets of equal width")
+	from := f.String("from", "", "source snapshot or collector data directory (live sources require --backup-dir)")
+	to := f.String("to", "", "destination collector data directory (use --live while running)")
 	filename := f.String("config", defaultTopologyPath(), "destination's reviewed topology")
 	retention := f.Duration("retention", 24*time.Hour, "destination collector retention")
 	maxHistory := f.Int("max-history", 20000, "destination raw history limit")
@@ -42,16 +52,17 @@ func (a *App) syncHistory(ctx context.Context, args []string) error {
 	if *from == "" || *to == "" || *retention < time.Minute || *retention > 30*24*time.Hour {
 		return errors.New("sync requires source and destination collector directories and retention of 1m..720h")
 	}
+	if *wait < time.Second || *wait > 10*time.Minute {
+		return errors.New("sync wait must be 1s..10m")
+	}
 	now := a.now().UTC()
-	earliest := now.Add(-*retention)
+	var sinceTime time.Time
 	if *since != "" {
 		start, err := time.Parse(time.RFC3339, *since)
 		if err != nil || start.After(now) {
 			return errors.New("since must be an RFC3339 timestamp at or before now")
 		}
-		if start.After(earliest) {
-			earliest = start
-		}
+		sinceTime = start
 	}
 	c, err := config.Load(*filename)
 	if err != nil {
@@ -68,63 +79,122 @@ func (a *App) syncHistory(ctx context.Context, args []string) error {
 	if sourceID == targetID {
 		return errors.New("source and destination must have different collector identities")
 	}
-	tmp, err := os.MkdirTemp("", "topophany-history-sync-")
+	request := replicaRequest{Source: sourceID, Target: targetID, Project: c.Project, Revision: config.Revision(c), Since: sinceTime, PreferSource: *authoritative}
+	request.ID, err = secure.Token()
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(tmp)
-	unlock, err := secure.Lock(filepath.Join(*from, "writer.lock"))
-	if err != nil {
-		return errors.New("stop the source writer or use a completed collector snapshot")
+	parent := ""
+	if *live {
+		parent = *to
 	}
-	_, _, _, copyErr := copyRecoveryData(ctx, *from, tmp, 1<<30)
-	if err := errors.Join(copyErr, unlock()); err != nil {
+	stage, err := os.MkdirTemp(parent, ".replica-stage-")
+	if err != nil {
 		return err
+	}
+	defer os.RemoveAll(stage)
+	if err = bootstrap.RestrictPrivateDirectory(ctx, stage); err != nil {
+		return err
+	}
+	src := *from
+	unlock, err := secure.Lock(filepath.Join(src, "writer.lock"))
+	if errors.Is(err, secure.ErrLocked) {
+		receipt, e := awaitLiveBackup(ctx, src, *wait)
+		if e != nil {
+			return e
+		}
+		src = receipt.Path
+		unlock, err = secure.Lock(filepath.Join(src, "writer.lock"))
+	}
+	if err != nil {
+		return err
+	}
+	err = errors.Join(copyReplicaFiles(ctx, src, stage), unlock())
+	if err != nil {
+		return err
+	}
+	if *live {
+		result, err := submitReplica(ctx, *to, stage, request, *wait)
+		if err != nil {
+			_ = printJSON(a.Out, result)
+			return err
+		}
+		return printJSON(a.Out, result)
 	}
 	opts := store.Options{ExpectedProject: c.Project, Now: func() time.Time { return now }, Observers: observerIDs(c), ObserverWeights: config.StorageWeights(c),
 		Retention: *retention, MaxHistory: *maxHistory, MaxReceipts: *maxReceipts, MaxStateBytes: *stateBytes, RollupBytes: *rollupBytes}.WithTopology(c)
-	readOptions := opts
-	readOptions.Retention = 30 * 24 * time.Hour
-	source, err := store.Open(tmp, readOptions)
-	if err != nil {
-		return err
-	}
-	if _, err := source.ValidateProject(c.Project); err != nil {
-		_ = source.Close()
-		return err
-	}
-	rows, _ := source.View()
-	if err := source.Close(); err != nil {
-		return err
-	}
-	batches, report, err := prepareHistorySync(ctx, c, rows, now, earliest)
-	if err != nil {
-		return err
-	}
 	target, err := store.Open(*to, opts)
 	if err != nil {
 		return err
 	}
 	defer target.Close()
-	if target.CollectorID() != targetID {
-		return errors.New("destination identity changed during sync")
+	book, err := ledger.Open(filepath.Join(*to, "incidents.json"))
+	if err != nil {
+		return err
+	}
+	result, err := importReplica(ctx, stage, request, c, target, book, now, *retention)
+	if err != nil {
+		_ = printJSON(a.Out, result)
+		return err
+	}
+	if err = target.Close(); err != nil {
+		return err
+	}
+	return printJSON(a.Out, result)
+}
+
+func importReplica(ctx context.Context, stage string, request replicaRequest, c model.Config, target *store.Store, book *ledger.Ledger, now time.Time, retention time.Duration) (historySyncResult, error) {
+	var result historySyncResult
+	if request.Project != c.Project || request.Revision != config.Revision(c) || request.Target != target.CollectorID() || request.Target == request.Source || request.Since.After(now) {
+		return result, errors.New("sync collector identity, topology or time window changed")
+	}
+	// Opening a source copy must preserve every retained source row, independently
+	// of the receiver's quotas. The staging copy is bounded to 1 GiB.
+	opts := store.Options{ExpectedProject: c.Project, Now: func() time.Time { return now }, Retention: 30 * 24 * time.Hour,
+		MaxHistory: 1 << 30, MaxReceipts: 1 << 30, RollupBytes: rollup.MaxLimit}.WithTopology(c)
+	source, err := store.Open(stage, opts)
+	if err != nil {
+		return result, err
+	}
+	defer source.Close()
+	if source.CollectorID() != request.Source {
+		return result, errors.New("source identity changed during sync")
+	}
+	if _, err := source.ValidateProject(c.Project); err != nil {
+		return result, err
 	}
 	if _, err := target.ValidateProject(c.Project); err != nil {
-		return err
+		return result, err
 	}
-	for _, b := range batches {
-		if err := ctx.Err(); err != nil {
-			return fmt.Errorf("after submitting %d samples: %w", report.Submitted, err)
+	sourceBook, err := ledger.Open(filepath.Join(stage, "incidents.json"))
+	if err != nil {
+		return result, err
+	}
+	rows, _ := source.View()
+	earliest := now.Add(-retention)
+	if request.Since.After(earliest) {
+		earliest = request.Since
+	}
+	batches, result, err := prepareHistorySync(ctx, c, rows, now, earliest)
+	if err != nil {
+		return result, err
+	}
+	for _, batch := range batches {
+		if err = ctx.Err(); err == nil {
+			err = target.Put(batch)
 		}
-		if err := target.Put(b); err != nil {
-			return fmt.Errorf("after submitting %d samples: %w", report.Submitted, err)
+		if err != nil {
+			return result, fmt.Errorf("after submitting %d samples: %w", result.Submitted, err)
 		}
-		report.Submitted += len(b.Observations)
+		result.Submitted += len(batch.Observations)
 	}
-	if err := target.Close(); err != nil {
-		return err
+	result.ArchiveBuckets, result.ArchiveConflicts, err = target.Backfill(source, request.Since, now, request.PreferSource)
+	if err == nil && book != nil {
+		records := sourceBook.Records()
+		result.Incidents, err = book.Backfill(records, request.Since, now)
+		result.IncidentSkipped = len(records) - result.Incidents
 	}
-	return printJSON(a.Out, report)
+	return result, err
 }
 
 func readSyncCollectorID(dir string) (string, error) {
@@ -136,7 +206,7 @@ func readSyncCollectorID(dir string) (string, error) {
 	if err != nil || !lock.Mode().IsRegular() {
 		return "", errors.New("sync requires each collector's regular writer.lock marker")
 	}
-	raw, err := secure.PrivateRead(filepath.Join(dir, "collector-id"))
+	raw, err := readCollectorIPC(dir, filepath.Join(dir, "collector-id"))
 	if err != nil {
 		return "", err
 	}

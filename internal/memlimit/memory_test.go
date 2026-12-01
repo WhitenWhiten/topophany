@@ -39,8 +39,8 @@ func TestParseAndValidation(t *testing.T) {
 }
 
 func TestUnsupportedHardCapFailsClosed(t *testing.T) {
-	if runtime.GOOS == "linux" {
-		t.Skip("Linux has a kernel implementation")
+	if runtime.GOOS == "linux" || runtime.GOOS == "windows" {
+		t.Skip("kernel limit implemented on this platform")
 	}
 	old := debug.SetMemoryLimit(-1)
 	if stop, e := Apply(64<<20, 128<<20); e == nil {
