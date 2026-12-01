@@ -12,7 +12,7 @@ import (
 
 func TestPreferenceCLIOverridesAndPersistence(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "preferences.json")
-	_, _, err := invoke("", "preferences", "set", "--preferences", path, "--page", "servers", "--uniform-cards", "--service-cards", "--groups-collapsed", "--full-map", "--map-mode", "geo", "--nerd-font-icons")
+	_, _, err := invoke("", "preferences", "set", "--preferences", path, "--lang", "zh", "--page", "servers", "--uniform-cards", "--service-cards", "--groups-collapsed", "--full-map", "--map-mode", "geo", "--nerd-font-icons")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,7 +29,7 @@ func TestPreferenceCLIOverridesAndPersistence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Settings.Page != "overview" || got.Settings.UniformCards || !got.Settings.ServiceCards || got.Settings.FullMap || !got.Settings.GroupsCollapsed || got.Settings.MapMode != "geo" || !got.Settings.NerdFontIcons {
+	if got.Settings.Page != "overview" || got.Settings.UniformCards || !got.Settings.ServiceCards || got.Settings.FullMap || !got.Settings.GroupsCollapsed || got.Settings.MapMode != "geo" || !got.Settings.NerdFontIcons || got.Language != "zh" {
 		t.Fatal(got)
 	}
 	after, _ := os.ReadFile(path)
@@ -41,7 +41,7 @@ func TestPreferenceCLIOverridesAndPersistence(t *testing.T) {
 		t.Fatal(err)
 	}
 	saved, err := preferences.Load(path)
-	if err != nil || saved.Page != "servers" || saved.UniformCards || saved.ServiceCards {
+	if err != nil || saved.Page != "servers" || saved.UniformCards || saved.ServiceCards || saved.Language != "zh" {
 		t.Fatal(saved, err)
 	}
 	_, _, err = invoke("", "preferences", "set", "--preferences", path, "--page", "invalid")

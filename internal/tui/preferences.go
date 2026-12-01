@@ -104,6 +104,9 @@ func (m *Model) preferencesKey(k string) string {
 					return ""
 				}
 			}
+			if saved, err := preferences.Load(path); err == nil {
+				s.Language = saved.Language
+			}
 			if err := preferences.Save(path, s); err != nil {
 				f.err = err.Error()
 				return ""

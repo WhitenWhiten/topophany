@@ -15,6 +15,7 @@
 | A configured standby buffers changes in memory and takes over after sustained primary health failure. It yields when primary health returns. | `TestStandbyTakesOverAfterContinuousPrimaryFailure` |
 | An application can be edited and deleted from the editor. Changing a probe kind discards fields owned by the old kind and validates the new options. | `TestEditorApplicationLifecycleAndProbeKindChanges` |
 | Login verifies private-file and environment credentials and preserves the profile's other replicas and aliases. | `TestLoginPreservesReplicasAndCredentialReferences` |
+| A saved language survives unrelated preference changes. History applies the selected language to its text labels. | `TestPreferenceCLIOverridesAndPersistence`, `TestReadCommandsAgainstACollector` |
 
 ## Opt-in management regressions (1.7.0)
 

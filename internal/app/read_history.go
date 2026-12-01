@@ -34,7 +34,7 @@ func (t *text) samples(s *view.Strip, failed string, now time.Time) {
 	t.line()
 }
 
-func (a *App) history(ctx context.Context, r reader, check string, limit int, asJSON bool, now func() time.Time) error {
+func (a *App) history(ctx context.Context, r reader, check string, limit int, asJSON bool, now func() time.Time, language string) error {
 	h, server, e := r.history(ctx, check, limit)
 	if e != nil {
 		return e
@@ -47,12 +47,12 @@ func (a *App) history(ctx context.Context, r reader, check string, limit int, as
 		}{h, server, check})
 	}
 	at := now()
-	t := &text{w: a.Out}
+	t := &text{w: a.Out, language: language}
 	t.kv("Project", h.Project)
 	t.kv("Collector", server)
 	t.kv("Check", check)
 	t.kv("Contract", short(h.Contract))
-	t.kv("Samples", strconv.Itoa(len(h.Entries))+", newest first")
+	t.kv("Samples", strconv.Itoa(len(h.Entries))+", "+view.Text(language, "newest first"))
 	t.line()
 	cells := [][]string{{"SAMPLED", "AGE", "OUTCOME", "EVIDENCE", "STAGE", "CODE", "ELAPSED", "DETAIL"}}
 	for _, o := range h.Entries {
@@ -65,7 +65,7 @@ func (a *App) history(ctx context.Context, r reader, check string, limit int, as
 // rollups prints how a check fared, slot by slot, from the collector's
 // rollups: the share of each slot measured and up, and what passing
 // samples took.
-func (a *App) rollups(ctx context.Context, r reader, check, step, span string, asJSON bool, now func() time.Time) error {
+func (a *App) rollups(ctx context.Context, r reader, check, step, span string, asJSON bool, now func() time.Time, language string) error {
 	h, server, e := r.rollups(ctx, check, step, span)
 	if e != nil {
 		return e
@@ -76,7 +76,7 @@ func (a *App) rollups(ctx context.Context, r reader, check, step, span string, a
 			Server string `json:"server"`
 		}{h, server})
 	}
-	t := &text{w: a.Out}
+	t := &text{w: a.Out, language: language}
 	t.kv("Project", h.Project)
 	t.kv("Collector", server)
 	t.kv("Check", check)

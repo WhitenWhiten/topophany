@@ -301,10 +301,10 @@ func (a *App) read(ctx context.Context, cmd string, args []string, pv *previewed
 		now = func() time.Time { return pv.now }
 	}
 	if cmd == "history" && *step != "" {
-		return a.rollups(ctx, r, pos[0], *step, *span, *asJSON, now)
+		return a.rollups(ctx, r, pos[0], *step, *span, *asJSON, now, *language)
 	}
 	if cmd == "history" {
-		return a.history(ctx, r, pos[0], *limit, *asJSON, now)
+		return a.history(ctx, r, pos[0], *limit, *asJSON, now, *language)
 	}
 	snap, server, e := r.snapshot(ctx, *observer)
 	if e != nil {

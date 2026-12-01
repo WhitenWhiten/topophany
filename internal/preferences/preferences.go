@@ -16,6 +16,7 @@ import (
 )
 
 type Settings struct {
+	Language string `json:"language,omitempty"`
 	// Mode is what the Overview shows first: "network" or "products". The
 	// network is saved as no mode at all, as before there were modes, so a
 	// file older binaries read stays readable.
@@ -35,6 +36,9 @@ var Modes = []string{"network", "products"}
 
 func Defaults() Settings { return Settings{Mode: "network", Page: "overview", MapMode: "auto"} }
 func (s Settings) Validate() error {
+	if s.Language != "" && s.Language != "en" && s.Language != "zh" && s.Language != "ja" {
+		return errors.New("language must be en, zh or ja")
+	}
 	if !slices.Contains(Pages, s.Page) {
 		return fmt.Errorf("invalid page %q; choose %s", s.Page, strings.Join(Pages, ", "))
 	}

@@ -73,6 +73,8 @@ func (p *preferenceFlags) resolveWith(lenient bool) (tui.Startup, error) {
 	overrides := []string{}
 	p.flags.Visit(func(f *flag.Flag) {
 		switch f.Name {
+		case "lang":
+			s.Language = *p.language
 		case "mode":
 			s.Mode = p.values.Mode
 		case "page":
@@ -94,11 +96,15 @@ func (p *preferenceFlags) resolveWith(lenient bool) (tui.Startup, error) {
 		}
 		overrides = append(overrides, f.Name)
 	})
-	return tui.Startup{Language: *p.language, Search: *p.search, RelatedIncidents: *p.related, Settings: s, Path: path, Overrides: overrides, Notice: notice}, s.Validate()
+	language := s.Language
+	if language == "" {
+		language = *p.language
+	}
+	return tui.Startup{Language: language, Search: *p.search, RelatedIncidents: *p.related, Settings: s, Path: path, Overrides: overrides, Notice: notice}, s.Validate()
 }
 func (a *App) preferences(args []string) error {
 	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" {
-		_, err := fmt.Fprintln(a.Out, "Usage: topo preferences show|set|reset [--preferences PATH]\nSet flags: --mode network|products --page PAGE --groups-collapsed=BOOL --uniform-cards=BOOL --service-cards=BOOL --full-map=BOOL --map-mode MODE --nerd-font-icons=BOOL")
+		_, err := fmt.Fprintln(a.Out, "Usage: topo preferences show|set|reset [--preferences PATH]\nSet flags: --lang en|zh|ja --mode network|products --page PAGE --groups-collapsed=BOOL --uniform-cards=BOOL --service-cards=BOOL --full-map=BOOL --map-mode MODE --nerd-font-icons=BOOL")
 		return err
 	}
 	command := args[0]

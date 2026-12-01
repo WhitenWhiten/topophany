@@ -305,6 +305,10 @@ func TestReadCommandsAgainstACollector(t *testing.T) {
 	if e != nil || json.Unmarshal([]byte(out), &history) != nil || len(history.Entries) != 3 || !history.Entries[0].SampledAt.After(history.Entries[2].SampledAt) {
 		t.Fatalf("history as JSON: %v\n%s", e, out)
 	}
+	out, e = read("history", "home-http", "--lang", "zh")
+	if e != nil || !strings.Contains(out, "采样时间") || !strings.Contains(out, "最新在前") {
+		t.Fatalf("localized history: %v\n%s", e, out)
+	}
 	if _, e = read("history", "no-such-check"); e == nil || exitCode(e) == ExitUnreachable {
 		t.Fatal("an unknown check is a refusal, not an outage:", e)
 	}
