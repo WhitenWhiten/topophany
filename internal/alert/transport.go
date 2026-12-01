@@ -28,7 +28,7 @@ func validateDelivery(w Webhook) error {
 		}
 	}
 	if w.URL != "" {
-		if err := checkURL(w.URL, w.AllowInsecure); err != nil {
+		if err := w.validateURL(); err != nil {
 			return err
 		}
 	}
@@ -86,7 +86,15 @@ func (w Webhook) resolvedDelivery() (Webhook, error) {
 	if !validBearer(w.Bearer) {
 		return w, errors.New("invalid webhook bearer")
 	}
-	return w, checkURL(w.URL, w.AllowInsecure)
+	return w, w.validateURL()
+}
+
+func (w Webhook) validateURL() error {
+	if w.Format == "smtp" {
+		_, err := smtpURL(w.URL)
+		return err
+	}
+	return checkURL(w.URL, w.AllowInsecure)
 }
 
 func (w Webhook) httpClient() (*http.Client, error) {

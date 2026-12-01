@@ -58,6 +58,8 @@ type Webhook struct {
 	Recipient        string            `json:"recipient,omitempty"`
 	RecipientEnv     string            `json:"recipient_env,omitempty"`
 	JSONTemplate     string            `json:"json_template,omitempty"`
+	SMTPFrom         string            `json:"smtp_from,omitempty"`
+	SMTPUserEnv      string            `json:"smtp_user_env,omitempty"`
 	Events           []string          `json:"events,omitempty"`
 	Observers        []string          `json:"observers,omitempty"`
 	AllowInsecure    bool              `json:"allow_insecure,omitempty"`
@@ -65,7 +67,7 @@ type Webhook struct {
 
 // Formats and event groups a webhook may name.
 var (
-	Formats = []string{"json", "ntfy", "slack", "discord", "telegram", "bark", "feishu", "wecom", "dingtalk", "gotify", "pushover", "pagerduty"}
+	Formats = []string{"json", "ntfy", "slack", "discord", "telegram", "bark", "feishu", "wecom", "dingtalk", "gotify", "pushover", "pagerduty", "smtp"}
 	Groups  = []string{"incidents", "observers"}
 )
 

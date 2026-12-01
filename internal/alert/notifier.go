@@ -535,6 +535,9 @@ func (n *Notifier) post(ctx context.Context, w Webhook, e Event) (int, string) {
 	if err != nil {
 		return 0, "alert_destination_unavailable"
 	}
+	if w.Format == "smtp" {
+		return w.postMail(ctx, e, n.Project)
+	}
 	req, err := w.request(ctx, e, n.Project, n.Instance)
 	if err != nil {
 		return 0, "invalid request"

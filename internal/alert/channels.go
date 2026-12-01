@@ -15,6 +15,12 @@ import (
 )
 
 func validateFormat(w Webhook) error {
+	if w.Format == "smtp" {
+		return validateMail(w)
+	}
+	if w.SMTPFrom != "" || w.SMTPUserEnv != "" {
+		return errors.New("SMTP options require smtp format")
+	}
 	if w.Recipient != "" && w.RecipientEnv != "" || len(w.Recipient) > 256 || secure.Text(w.Recipient) != w.Recipient || w.RecipientEnv != "" && !config.SecretEnvName(w.RecipientEnv) {
 		return errors.New("invalid or conflicting recipient fields")
 	}

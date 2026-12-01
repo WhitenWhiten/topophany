@@ -1534,6 +1534,28 @@ redirect policy. No test notification is sent during setup or status inspection.
 
 ### Notification quiet periods, routing and a primary sender
 
+Notification formats include `json`, `ntfy`, `slack`, `discord`, `telegram`,
+`bark`, `feishu`, `wecom`, `dingtalk`, `gotify`, `pushover`, `pagerduty` and
+`smtp`. Use `url_env` and `bearer_env` to resolve secrets in the collector's
+environment. `ca_file` adds a private trust root and `proxy_url` selects an
+explicit HTTP relay. Direct delivery allows public IPs and explicitly named
+literal loopback destinations. `allow_private_network` also permits private
+IP destinations. An explicit relay supplies the addressing policy for its
+forwarded requests.
+
+Telegram uses `recipient` or `recipient_env` for its chat ID. Bark can use
+these fields for a device key with `/push`. Pushover uses the recipient
+field for its user key and the bearer for its application token. PagerDuty
+uses the bearer as its routing key. A JSON destination can use `json_template`
+with `.Event`, `.Title`, `.Text`, `.Project`, `.Collector` and `.EventKey`.
+Use the `json` helper to quote values. `signing_secret_env` adds an HMAC-SHA256
+body signature in `X-Topophany-Signature`.
+
+SMTP uses `smtp://host:587` for STARTTLS or `smtps://host:465` for implicit
+TLS. Supply a bare mailbox in `smtp_from` and one to eight comma-separated
+mailboxes in `recipient` or `recipient_env`. Set `smtp_user_env` and
+`bearer_env` to authenticate to the relay.
+
 Optional webhook fields:
 
 ```json
