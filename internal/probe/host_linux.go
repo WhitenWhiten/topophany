@@ -79,7 +79,8 @@ func sampleLinuxRuntime(ctx context.Context, names []string, proc string) (hostR
 		}
 	}
 	if dev, readErr := readHostFile(filepath.Join(proc, "net", "dev"), 1<<20); readErr == nil {
-		s.network = hostNetworkSample{at: time.Now(), interfaces: parseLinuxNetwork(string(dev))}
+		interfaces := parseLinuxNetwork(string(dev), linuxNonVirtualInterface)
+		s.network = hostNetworkSample{at: time.Now(), interfaces: interfaces, partial: true}
 	}
 	err = linuxProcesses(ctx, proc, &s)
 	return s, err
@@ -195,7 +196,20 @@ func parseLinuxSwap(raw string) model.SwapReport {
 	return model.SwapReport{TotalBytes: total, UsedBytes: &used}
 }
 
-func parseLinuxNetwork(raw string) map[string]hostInterfaceCounters {
+func linuxNonVirtualInterface(name string) bool {
+	if filepath.Base(name) != name || name == "." || name == ".." {
+		return false
+	}
+	target, err := os.Readlink(filepath.Join("/sys/class/net", name))
+	if err == nil {
+		return !strings.Contains(filepath.ToSlash(target), "/virtual/net/")
+	}
+	// A worker in a namespace may see an interface absent from this sysfs
+	// mount. In that case prefer the counters its own network view provided.
+	return true
+}
+
+func parseLinuxNetwork(raw string, filter ...func(string) bool) map[string]hostInterfaceCounters {
 	lines := strings.SplitN(raw, "\n", 3)
 	if len(lines) != 3 {
 		return nil
@@ -204,7 +218,7 @@ func parseLinuxNetwork(raw string) map[string]hostInterfaceCounters {
 	for line := range strings.SplitSeq(strings.TrimSpace(lines[2]), "\n") {
 		name, values, found := strings.Cut(line, ":")
 		name = strings.TrimSpace(name)
-		if name == "lo" {
+		if name == "lo" || found && len(filter) > 0 && !filter[0](name) {
 			continue
 		}
 		fields := strings.Fields(values)

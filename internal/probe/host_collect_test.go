@@ -130,6 +130,16 @@ func TestHostNetworkRatesAcrossCollections(t *testing.T) {
 	}
 }
 
+func TestLinuxRatesKeepSurvivingInterfaces(t *testing.T) {
+	now := time.Now()
+	a := hostNetworkSample{at: now, partial: true, interfaces: map[string]hostInterfaceCounters{"nic0": {rx: 100, tx: 20}, "gone": {rx: 50}}}
+	b := hostNetworkSample{at: now.Add(2 * time.Second), partial: true, interfaces: map[string]hostInterfaceCounters{"nic0": {rx: 300, tx: 40}, "new": {rx: 700}}}
+	got := hostNetworkRates(a, b)
+	if got.RXBytesPerSecond == nil || *got.RXBytesPerSecond != 100 || got.TXBytesPerSecond == nil || *got.TXBytesPerSecond != 10 {
+		t.Fatalf("changed interfaces affected stable rates: %+v", got)
+	}
+}
+
 func TestHostConcurrentChecksCollectOnce(t *testing.T) {
 	c := newHostCollector([]string{"topo"})
 	var reads atomic.Int32
