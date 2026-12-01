@@ -17,6 +17,7 @@
 | Login verifies private-file and environment credentials and preserves the profile's other replicas and aliases. | `TestLoginPreservesReplicasAndCredentialReferences` |
 | A saved language survives unrelated preference changes. History applies the selected language to its text labels. | `TestPreferenceCLIOverridesAndPersistence`, `TestReadCommandsAgainstACollector` |
 | Once emits one JSON line per observation and escapes terminal control characters without changing decoded values. | `TestOnceJSONLineEscapesTerminalControls` |
+| ICMP and ICMPv6 accept only a reply with the requested peer and matching echo data. Local socket failures are monitor errors. | `TestICMPCorrelationPermissionAndBudget` |
 
 ## Opt-in management regressions (1.7.0)
 

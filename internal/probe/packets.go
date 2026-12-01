@@ -13,7 +13,6 @@ import (
 	"net/http/httptrace"
 	"net/netip"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -552,98 +551,4 @@ func udpEcho(ctx context.Context, x model.Check, target string, o *model.Observa
 	o.Facts["response_proof"] = "nonce_echo"
 	o.Detail = "nonce echoed by the configured UDP endpoint; does not test arbitrary UDP services"
 	return nil
-}
-func checksum(b []byte) uint16 {
-	sum := uint32(0)
-	for len(b) > 1 {
-		sum += uint32(binary.BigEndian.Uint16(b))
-		b = b[2:]
-	}
-	if len(b) > 0 {
-		sum += uint32(b[0]) << 8
-	}
-	for sum>>16 > 0 {
-		sum = (sum & 65535) + (sum >> 16)
-	}
-	return ^uint16(sum)
-}
-
-// listenICMP opens the raw socket an echo needs. Where it is refused and the
-// OS offers an unprivileged ICMP socket, as macOS does, that one is used: it
-// carries the same echo and reply, so the probe proves the same thing.
-func listenICMP(bind string) (net.PacketConn, error) {
-	c, e := net.ListenPacket("ip4:icmp", bind)
-	if e == nil {
-		return c, nil
-	}
-	if d, de := datagramICMP(bind); de == nil {
-		return d, nil
-	}
-	return nil, e
-}
-
-func icmp(ctx context.Context, x model.Check, target string, o *model.Observation, listen func(string, string) (net.PacketConn, error)) error {
-	bind := x.BindIP
-	if bind == "" {
-		bind = "0.0.0.0"
-	}
-	var c net.PacketConn
-	var e error
-	if listen == nil {
-		c, e = listenICMP(bind)
-	} else {
-		c, e = listen("ip4:icmp", bind)
-	}
-	if e != nil {
-		if errors.Is(e, os.ErrPermission) {
-			return local("icmp", "raw_socket_permission_required")
-		}
-		return local("icmp", "raw_socket_unavailable")
-	}
-	defer c.Close()
-	if dl, ok := ctx.Deadline(); ok {
-		_ = c.SetDeadline(dl)
-	}
-	stop := context.AfterFunc(ctx, func() { c.Close() })
-	defer stop()
-	packet := make([]byte, 32)
-	if _, e = rand.Read(packet[4:]); e != nil {
-		return local("setup", "entropy_failure")
-	}
-	packet[0] = 8
-	binary.BigEndian.PutUint16(packet[2:], checksum(packet))
-	start := time.Now()
-	if _, e = c.WriteTo(packet, &net.IPAddr{IP: net.ParseIP(target)}); e != nil {
-		return fail("icmp", e)
-	}
-	buf := make([]byte, 1500)
-	for i := 0; i < 128; i++ {
-		n, src, e := c.ReadFrom(buf)
-		if e != nil {
-			return fail("icmp", e)
-		}
-		ip, ok := src.(*net.IPAddr)
-		if !ok || !ip.IP.Equal(net.ParseIP(target)) {
-			continue
-		}
-		b := buf[:n]
-		if len(b) > 0 && b[0]>>4 == 4 {
-			h := int(b[0]&15) * 4
-			if h < 20 || h > len(b) {
-				continue
-			}
-			b = b[h:]
-		}
-		if len(b) != len(packet) || b[0] != 0 || b[1] != 0 || checksum(b) != 0 || !bytes.Equal(b[4:], packet[4:]) {
-			continue
-		}
-		o.Outcome = "ok"
-		o.Connectivity = true
-		o.Stage = "icmp"
-		o.Facts["response_proof"] = "icmp_echo"
-		o.Facts["rtt_ms"] = strconv.FormatInt(time.Since(start).Milliseconds(), 10)
-		o.Detail = "IPv4 ICMP echo reply; TCP, UDP and services not inferred"
-		return nil
-	}
-	return &failure{Stage: "icmp", Code: "reply_budget_exceeded"}
 }

@@ -54,7 +54,7 @@ func TestNetworkCheckAddressesAndBounds(t *testing.T) {
 		networkCheck("tcp", "https://example.com:443"),
 		networkCheck("tls", "-oProxyCommand=x:443"),
 		networkCheck("icmp", "example.com"),
-		networkCheck("icmp", "2001:db8::1"),
+		networkCheck("icmp", "::ffff:192.0.2.1"),
 		{ID: "lc-net", Name: "Both", Adapter: "http", URL: "https://example.com", Target: "example.com:443", Interval: 60, Timeout: 5, Stale: 180},
 		{ID: "lc-net", Name: "Both", Adapter: "tcp", URL: "https://example.com", Target: "example.com:443", Interval: 60, Timeout: 5, Stale: 180},
 	} {

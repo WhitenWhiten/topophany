@@ -95,7 +95,7 @@ var answered = []int{200, 201, 202, 203, 204, 205, 206, 301, 302, 303, 304, 307,
 // A mihomo check reads URL, a loopback controller, and may declare
 // RootProxy, ExpectedMode and ExpectedTUN. An http check requests URL and
 // may declare ExpectedStatus; tcp and tls dial Target, a host:port; icmp
-// echoes Target, an IPv4 address. TLSMinDays warns of a certificate's expiry
+// echoes Target, an IPv4 or IPv6 address. TLSMinDays warns of a certificate's expiry
 // on an https or tls check, and MaxDurationMS of a slow answer on any
 // network check.
 type Check struct {
@@ -233,7 +233,7 @@ func (c Check) address() (string, error) {
 		return strings.ToLower(raw), nil
 	case "icmp":
 		ip, err := netip.ParseAddr(raw)
-		if err != nil || !ip.Is4() {
+		if err != nil || ip.Is4In6() {
 			return "", bad
 		}
 		return ip.String(), nil

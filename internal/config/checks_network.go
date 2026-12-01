@@ -26,11 +26,12 @@ func validateICMPCheck(c model.Config, x model.Check) error {
 	if x.ResolveIP != "" {
 		return fmt.Errorf("check %s: ICMP already requires a literal target; resolve_ip is unsupported", x.ID)
 	}
-	if ip, e := netip.ParseAddr(t); e != nil || !ip.Is4() {
-		return errors.New("ICMP currently requires an explicit IPv4 target")
+	target, err := netip.ParseAddr(t)
+	if err != nil || target.Is4In6() {
+		return errors.New("ICMP requires an explicit IPv4 or IPv6 target")
 	}
-	if ip, _ := netip.ParseAddr(x.BindIP); x.BindIP != "" && !ip.Is4() {
-		return fmt.Errorf("check %s: ICMP binds only an IPv4 address", x.ID)
+	if ip, err := netip.ParseAddr(x.BindIP); x.BindIP != "" && (err != nil || ip.Is4In6() || ip.Is4() != target.Is4()) {
+		return fmt.Errorf("check %s: ICMP bind and target must use the same IP family", x.ID)
 	}
 
 	return nil

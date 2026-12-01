@@ -308,6 +308,13 @@ func (p *packetFixture) ReadFrom(b []byte) (int, net.Addr, error) {
 	if p.read == 1 {
 		source = net.IPv4(127, 0, 0, 2)
 	}
+	if p.packet[0] == 128 {
+		data[0] = 129
+		source = net.IPv6loopback
+		if p.read == 1 {
+			source = net.ParseIP("::2")
+		}
+	}
 	if p.read == 2 || p.neverValid {
 		data[10] ^= 1
 	}
@@ -343,6 +350,18 @@ func TestICMPCorrelationPermissionAndBudget(t *testing.T) {
 	o = r.Run(context.Background(), testkit.Config(), x)
 	if o.Outcome != "fail" || o.Code != "reply_budget_exceeded" || fixture.read != 128 {
 		t.Fatal("unbounded unrelated packet loop", o, fixture.read)
+	}
+	fixture = &packetFixture{}
+	x.Target = "::1"
+	r.ListenPacket = func(network, bind string) (net.PacketConn, error) {
+		if network != "ip6:ipv6-icmp" || bind != "::" {
+			t.Fatalf("IPv6 used %s %s", network, bind)
+		}
+		return fixture, nil
+	}
+	o = r.Run(context.Background(), testkit.Config(), x)
+	if o.Outcome != "ok" || fixture.read != 3 || fixture.packet[0] != 128 || !fixture.closed.Load() {
+		t.Fatal("IPv6 used an unmatched reply or the wrong request type", o)
 	}
 }
 func TestICMPRealLoopback(t *testing.T) {
