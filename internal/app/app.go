@@ -92,6 +92,7 @@ Deploy
   topo rollout --config FILE        inspect configuration agreement at every collector address
   topo capacity                     preflight collector storage before a migration
   topo token                        make a random bearer token and its hash
+  topo auth add|list|revoke         manage local collector token hashes and scopes
 
 Settings
   topo monitor                      configure and run persistent display panels
@@ -215,6 +216,8 @@ func (a *App) run(ctx context.Context, args []string) error {
 		return a.capacity(args[1:])
 	case "token":
 		return a.token(args[1:])
+	case "auth":
+		return a.auth(args[1:])
 	default:
 		if strings.HasPrefix(args[0], "-") {
 			return a.view(ctx, args)
