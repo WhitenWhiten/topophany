@@ -29,6 +29,7 @@ type HostSample struct {
 	DiskPath                     string
 	Volumes                      []HostDisk
 	SystemdState                 string
+	Cgroup                       cgroupDetails
 	Processes, Zombies, Matching int
 	MatchingRSS                  uint64
 	MatchingRSSUnavailable       bool
@@ -75,6 +76,9 @@ func (r Runner) host(ctx context.Context, x model.Check, o *model.Observation) e
 	}
 	if h.SystemdUnit != "" {
 		s.SystemdState = r.systemdState(ctx, h.SystemdUnit)
+	}
+	if h.CgroupV2 {
+		s.Cgroup = sampleCgroupV2()
 	}
 	return ApplyHostSample(o, h, s)
 }
@@ -153,6 +157,9 @@ func ApplyHostSample(o *model.Observation, h model.HostOptions, s HostSample) er
 	violations := []string{}
 	missing := []string{}
 	extra := hostDetails{}
+	if h.CgroupV2 {
+		extra.Cgroup = &s.Cgroup
+	}
 	if h.SystemdUnit != "" {
 		extra.Systemd = s.SystemdState
 		switch s.SystemdState {
@@ -225,7 +232,7 @@ func ApplyHostSample(o *model.Observation, h model.HostOptions, s HostSample) er
 		o.Facts["violations"] = strings.Join(violations, ",")
 		o.Detail = "local host resource assertions violated: " + strings.Join(violations, ", ")
 	}
-	if len(extra.Volumes) != 0 || extra.Systemd != "" {
+	if len(extra.Volumes) != 0 || extra.Systemd != "" || extra.Cgroup != nil {
 		raw, _ := json.Marshal(extra)
 		o.Facts["host_details"] = string(raw)
 	}
@@ -240,6 +247,7 @@ type hostVolumePercent struct {
 type hostDetails struct {
 	Volumes []hostVolumePercent `json:"disk_volumes,omitempty"`
 	Systemd string              `json:"systemd_active_state,omitempty"`
+	Cgroup  *cgroupDetails      `json:"cgroup_v2,omitempty"`
 }
 
 func (r Runner) systemdState(ctx context.Context, name string) string {

@@ -271,6 +271,7 @@ func (x Check) InMaintenance(at time.Time) bool {
 // HostOptions selects a local filesystem and optional resource assertions.
 // Zero thresholds collect without asserting; process names never include args.
 type HostOptions struct {
+	CgroupV2         bool     `json:"cgroup_v2,omitempty"`
 	SystemdUnit      string   `json:"systemd_unit,omitempty"`
 	DiskPaths        []string `json:"disk_paths,omitempty"`
 	MaxInodePercent  float64  `json:"max_inode_percent,omitempty"`
