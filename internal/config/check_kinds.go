@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/WhitenWhiten/topophany/internal/adapters/prometheus"
+	"github.com/WhitenWhiten/topophany/internal/adapters/proxystats"
 	"github.com/WhitenWhiten/topophany/internal/adapters/singbox"
 	"github.com/WhitenWhiten/topophany/internal/model"
 )
@@ -42,6 +43,12 @@ var nativeKinds = []checkKind{
 	{"cloudflare", optionAdapter, true, validateCloudflareCheck},
 	{"prometheus", optionAdapter, true, validatePrometheusCheck},
 	{"sing-box", optionAdapter, true, validateSingBoxCheck},
+	{"xray", optionAdapter, false, validateProxyStats},
+	{"v2ray", optionAdapter, false, validateProxyStats},
+}
+
+func validateProxyStats(c model.Config, x model.Check) error {
+	return proxystats.Validate(x, Target(c, x))
 }
 
 func validateSingBoxCheck(c model.Config, x model.Check) error {

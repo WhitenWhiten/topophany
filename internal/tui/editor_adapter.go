@@ -2,6 +2,7 @@ package tui
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -55,11 +56,18 @@ func editorAdapterFields(f *Form, a model.AdapterOptions, kindIs func(string) fu
 	f.add("Sing-box mode", a.ExpectedMode, fText, "Expected Clash API mode").when = kindIs("sing-box")
 	f.add("Sing-box group", a.RootProxy, fText, "Optional group whose selection is reported").when = kindIs("sing-box")
 	f.add("Sing-box token env", a.TokenEnv, fText, "Environment variable holding the Clash API token").when = kindIs("sing-box")
+	f.add("Proxy traffic counter", editorJSON(a.ProxyStats), fText, "JSON with counter and optional min and max").when = func(f *Form) bool {
+		return kindIs("xray")(f) || kindIs("v2ray")(f)
+	}
 }
 
 func commitEditorAdapter(f *Form, x *model.Check) error {
 	a := &x.Adapter
 	switch x.Kind {
+	case "xray", "v2ray":
+		if err := parseEditorJSON(f.val("Proxy traffic counter"), &a.ProxyStats); err != nil {
+			return errors.New("invalid proxy traffic counter JSON")
+		}
 	case "sing-box":
 		a.TokenEnv, a.RootProxy, a.ExpectedMode = f.val("Sing-box token env"), f.val("Sing-box group"), f.val("Sing-box mode")
 	case "tailscale":

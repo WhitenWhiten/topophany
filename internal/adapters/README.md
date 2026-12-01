@@ -44,6 +44,9 @@ the reported sample. [Prometheus check](prometheus/README.md)
 `sing-box` reads mode and optional selection presence through the Clash
 API. [sing-box check](singbox/README.md)
 
+`xray` and `v2ray` read one traffic counter through the daemon's local
+StatsService. [Traffic counter checks](proxystats/README.md)
+
 Supabase currently uses the shared topology model and ordinary HTTP checks.
 Add its adapter directory when introducing actual platform-specific behavior.
 Future cloud API collection belongs in the relevant platform directory with

@@ -25,6 +25,7 @@ import (
 	"github.com/WhitenWhiten/topophany/internal/adapters/cloudflared"
 	"github.com/WhitenWhiten/topophany/internal/adapters/mihomo"
 	"github.com/WhitenWhiten/topophany/internal/adapters/prometheus"
+	"github.com/WhitenWhiten/topophany/internal/adapters/proxystats"
 	"github.com/WhitenWhiten/topophany/internal/adapters/singbox"
 	"github.com/WhitenWhiten/topophany/internal/config"
 	"github.com/WhitenWhiten/topophany/internal/model"
@@ -144,6 +145,11 @@ func (r Runner) Run(ctx context.Context, c model.Config, x model.Check) model.Ob
 		o.PathEvidence = singbox.PathEvidence
 		delete(o.Facts, "connection_semantics")
 		e = r.readSoftware(ctx, d, x, target, &o, singbox.Collect)
+	case "xray", "v2ray":
+		o.Evidence = "reported"
+		o.PathEvidence = proxystats.PathEvidence
+		delete(o.Facts, "connection_semantics")
+		e = proxyStats(ctx, x, target, &o)
 	case "external":
 		// The source runtime is wired through the runner. Reaching this
 		// native check path means no source adapter was installed; refuse

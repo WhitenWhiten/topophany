@@ -773,7 +773,7 @@ func (g *generation) validateBatch(b model.Batch, observer string, now, future t
 		}
 		expected := "measured"
 		switch x.Kind {
-		case "mihomo", "tailscale", "wireguard", "host", "cloudflared", "cloudflare", "prometheus", "sing-box", "external":
+		case "mihomo", "tailscale", "wireguard", "host", "cloudflared", "cloudflare", "prometheus", "sing-box", "xray", "v2ray", "external":
 			expected = "reported"
 		}
 		if v.Evidence != expected {

@@ -3,6 +3,7 @@ package config
 import (
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/WhitenWhiten/topophany/internal/model"
 )
@@ -29,6 +30,18 @@ func cloneCheckOptions(x model.Check) model.Check {
 			v.Max = &maximum
 		}
 		x.Adapter.Prometheus = &v
+	}
+	if p := x.Adapter.ProxyStats; p != nil {
+		v := *p
+		if p.Min != nil {
+			n := *p.Min
+			v.Min = &n
+		}
+		if p.Max != nil {
+			n := *p.Max
+			v.Max = &n
+		}
+		x.Adapter.ProxyStats = &v
 	}
 	if x.External != nil {
 		b := *x.External
@@ -113,6 +126,12 @@ func publicCheckOptions(x model.Check) model.Check {
 	if p := x.Adapter.Prometheus; p != nil {
 		p.BasicAuthUserEnv, p.BasicAuthPasswordEnv = "", ""
 		p.Labels = nil
+	}
+	if p := x.Adapter.ProxyStats; p != nil {
+		if parts := strings.Split(p.Counter, ">>>"); len(parts) == 4 {
+			parts[1] = "redacted"
+			p.Counter = strings.Join(parts, ">>>")
+		}
 	}
 	if ref := x.Adapter.ProviderReference; ref != nil {
 		ref.URL, ref.TokenEnv, ref.CAFile = PublicURL(ref.URL), "", ""

@@ -13,11 +13,22 @@ import (
 	"github.com/WhitenWhiten/topophany/internal/adapters/cloudflare"
 	"github.com/WhitenWhiten/topophany/internal/adapters/cloudflared"
 	"github.com/WhitenWhiten/topophany/internal/adapters/mihomo"
+	"github.com/WhitenWhiten/topophany/internal/adapters/proxystats"
 	"github.com/WhitenWhiten/topophany/internal/adapters/tailscale"
 	"github.com/WhitenWhiten/topophany/internal/adapters/wireguard"
 	"github.com/WhitenWhiten/topophany/internal/config"
 	"github.com/WhitenWhiten/topophany/internal/model"
 )
+
+func proxyStats(ctx context.Context, x model.Check, target string, o *model.Observation) error {
+	tr := restrictedTransport(nil, 0)
+	defer tr.CloseIdleConnections()
+	tr.Protocols = &http.Protocols{}
+	tr.Protocols.SetUnencryptedHTTP2(true)
+	tr.DialContext = loopbackDial
+	client := &http.Client{Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	return proxystats.Collect(ctx, client, x, target, o)
+}
 
 func adapterHTTP(d Dialer, x model.Check, target string) (*http.Client, func(), error) {
 	u, err := url.Parse(target)
@@ -166,7 +177,7 @@ func loopbackDial(ctx context.Context, network, address string) (net.Conn, error
 		return nil, err
 	}
 	if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
-		return nil, errors.New("cloudflared listener is not loopback")
+		return nil, errors.New("adapter listener is not loopback")
 	}
 	return dialContext(ctx, &net.Dialer{}, network, address)
 }
