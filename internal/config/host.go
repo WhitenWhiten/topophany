@@ -4,6 +4,7 @@ import (
 	"errors"
 	"math"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/WhitenWhiten/topophany/internal/model"
@@ -41,6 +42,14 @@ func validateHost(x model.Check, c model.Config) error {
 		return nil
 	}
 	h := x.Host
+	if len(h.DiskPaths) > 8 || len(h.DiskPaths) > 0 && h.DiskPath != "" {
+		return errors.New("host.disk_paths allows up to eight paths and replaces disk_path")
+	}
+	for i, disk := range h.DiskPaths {
+		if !cleanHostPath(disk) || len(disk) > 1024 || secure.Text(disk) != disk || slices.Contains(h.DiskPaths[:i], disk) {
+			return errors.New("host.disk_paths must contain unique clean absolute local paths")
+		}
+	}
 	if h.DiskPath != "" && (!cleanHostPath(h.DiskPath) || len(h.DiskPath) > 1024 || secure.Text(h.DiskPath) != h.DiskPath) {
 		return errors.New("host.disk_path must be a clean absolute local filesystem path (up to 1024 bytes)")
 	}

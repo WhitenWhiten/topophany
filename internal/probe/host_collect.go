@@ -134,6 +134,22 @@ func (c *hostCollector) sample(ctx context.Context, h model.HostOptions) (HostSa
 		}
 		s.Matching, s.MatchingRSS, s.MatchingRSSUnavailable = match.count, match.rss, match.rssUnavailable
 	}
-	s.Disk, err = c.disk(ctx, h.DiskPath)
-	return s, err
+	if len(h.DiskPaths) == 0 {
+		s.Disk, err = c.disk(ctx, h.DiskPath)
+		return s, err
+	}
+	s.Volumes = make([]HostDisk, len(h.DiskPaths))
+	for i, path := range h.DiskPaths {
+		sample, stop := context.WithTimeout(ctx, 250*time.Millisecond)
+		disk, err := c.disk(sample, path)
+		stop()
+		if err != nil || !disk.valid() {
+			continue
+		}
+		s.Volumes[i] = disk
+		if !s.Disk.valid() {
+			s.Disk, s.DiskPath = disk, path
+		}
+	}
+	return s, nil
 }

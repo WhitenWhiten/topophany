@@ -14,6 +14,7 @@ import (
 func cloneCheckOptions(x model.Check) model.Check {
 	if x.Host != nil {
 		h := *x.Host
+		h.DiskPaths = slices.Clone(h.DiskPaths)
 		x.Host = &h
 	}
 	if p := x.Adapter.Prometheus; p != nil {

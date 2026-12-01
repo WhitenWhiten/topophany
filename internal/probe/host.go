@@ -2,6 +2,7 @@ package probe
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math"
 	"runtime"
@@ -24,6 +25,8 @@ type HostSample struct {
 	MemoryTotal, MemoryAvailable uint64
 	MemoryBasis                  string
 	Disk                         HostDisk
+	DiskPath                     string
+	Volumes                      []HostDisk
 	Processes, Zombies, Matching int
 	MatchingRSS                  uint64
 	MatchingRSSUnavailable       bool
@@ -38,10 +41,17 @@ type HostDisk struct {
 	Inodes, InodesFree     uint64
 }
 
+func (d HostDisk) valid() bool {
+	return d.Total != 0 && d.Free <= d.Total && d.Available <= d.Free && d.InodesFree <= d.Inodes
+}
+
 func (r Runner) host(ctx context.Context, x model.Check, o *model.Observation) error {
 	h := model.HostOptions{}
 	if x.Host != nil {
 		h = *x.Host
+	}
+	if len(h.DiskPaths) > 8 {
+		return local("setup", "invalid_host_disk_paths")
 	}
 	if h.DiskPath == "" {
 		h.DiskPath = "/"
@@ -70,7 +80,8 @@ func ApplyHostSample(o *model.Observation, h model.HostOptions, s HostSample) er
 	if h.DiskPath == "" {
 		h.DiskPath = "/"
 	}
-	if math.IsNaN(s.CPUPercent) || math.IsInf(s.CPUPercent, 0) || s.CPUPercent < 0 || s.CPUPercent > 100 || s.MemoryTotal == 0 || s.MemoryAvailable > s.MemoryTotal || s.Disk.Total == 0 || s.Disk.Free > s.Disk.Total || s.Disk.Available > s.Disk.Free || s.Disk.InodesFree > s.Disk.Inodes {
+	if math.IsNaN(s.CPUPercent) || math.IsInf(s.CPUPercent, 0) || s.CPUPercent < 0 || s.CPUPercent > 100 || s.MemoryTotal == 0 ||
+		s.MemoryAvailable > s.MemoryTotal || len(h.DiskPaths) == 0 && !s.Disk.valid() {
 		return local("host", "invalid_host_counters")
 	}
 	if o.Facts == nil {
@@ -78,10 +89,8 @@ func ApplyHostSample(o *model.Observation, h model.HostOptions, s HostSample) er
 	}
 	o.Evidence, o.PathEvidence, o.Connectivity = "reported", "local_host_runtime_reported", false
 	memoryUsed := s.MemoryTotal - s.MemoryAvailable
-	diskUsed := s.Disk.Total - s.Disk.Free
 	memoryPercent := percentage(memoryUsed, s.MemoryTotal)
-	// As with df, reserved blocks are not counted as available to this worker.
-	diskPercent := percentage(diskUsed, diskUsed+s.Disk.Available)
+	var diskPercent float64
 	put := func(k string, n uint64) { o.Facts[k] = strconv.FormatUint(n, 10) }
 	pct := func(k string, n float64) { o.Facts[k] = strconv.FormatFloat(n, 'f', 2, 64) }
 	o.Facts["os"] = s.OS
@@ -94,18 +103,26 @@ func ApplyHostSample(o *model.Observation, h model.HostOptions, s HostSample) er
 	put("memory_used_bytes", memoryUsed)
 	pct("memory_used_percent", memoryPercent)
 	o.Facts["memory_basis"] = s.MemoryBasis
-	o.Facts["disk_path"] = h.DiskPath
-	if s.Disk.Basis == "windows_caller_quota" {
-		o.Facts["disk_basis"] = s.Disk.Basis
-		o.Facts["disk_inodes_basis"] = "unavailable_on_windows"
-		put("disk_volume_free_bytes", s.Disk.VolumeFree)
+	if s.Disk.valid() {
+		diskUsed := s.Disk.Total - s.Disk.Free
+		// As with df, reserved blocks are excluded from available space.
+		diskPercent = percentage(diskUsed, diskUsed+s.Disk.Available)
+		o.Facts["disk_path"] = h.DiskPath
+		if s.DiskPath != "" {
+			o.Facts["disk_path"] = s.DiskPath
+		}
+		if s.Disk.Basis == "windows_caller_quota" {
+			o.Facts["disk_basis"] = s.Disk.Basis
+			o.Facts["disk_inodes_basis"] = "unavailable_on_windows"
+			put("disk_volume_free_bytes", s.Disk.VolumeFree)
+		}
+		put("disk_total_bytes", s.Disk.Total)
+		put("disk_used_bytes", diskUsed)
+		put("disk_available_bytes", s.Disk.Available)
+		pct("disk_used_percent", diskPercent)
+		put("disk_inodes_total", s.Disk.Inodes)
+		put("disk_inodes_free", s.Disk.InodesFree)
 	}
-	put("disk_total_bytes", s.Disk.Total)
-	put("disk_used_bytes", diskUsed)
-	put("disk_available_bytes", s.Disk.Available)
-	pct("disk_used_percent", diskPercent)
-	put("disk_inodes_total", s.Disk.Inodes)
-	put("disk_inodes_free", s.Disk.InodesFree)
 	var inodePercent, swapPercent *float64
 	if s.Disk.Inodes > 0 {
 		p := percentage(s.Disk.Inodes-s.Disk.InodesFree, s.Disk.Inodes)
@@ -129,6 +146,25 @@ func ApplyHostSample(o *model.Observation, h model.HostOptions, s HostSample) er
 	}
 	s.ResourceMetrics.SetFacts(o.Facts)
 	violations := []string{}
+	missing := []string{}
+	extra := hostDetails{}
+	if len(h.DiskPaths) > 0 {
+		detail := summarizeDisks(h, s.Volumes)
+		extra.Volumes = detail.Volumes
+		if detail.DiskOverLimit {
+			violations = append(violations, "disk")
+		}
+		if detail.InodesOverLimit {
+			violations = append(violations, "inode")
+		}
+		if detail.DiskUnavailable {
+			missing = append(missing, "disk")
+		}
+		if detail.InodesUnavailable {
+			missing = append(missing, "inode")
+		}
+		h.MaxDiskPercent, h.MaxInodePercent = 0, 0
+	}
 	for _, v := range []struct {
 		name       string
 		value, max float64
@@ -140,7 +176,6 @@ func ApplyHostSample(o *model.Observation, h model.HostOptions, s HostSample) er
 	if s.Matching < h.MinProcesses || h.MaxProcesses > 0 && s.Matching > h.MaxProcesses {
 		violations = append(violations, "process_count")
 	}
-	missing := []string{}
 	for _, v := range []struct {
 		name  string
 		value *float64
@@ -172,7 +207,50 @@ func ApplyHostSample(o *model.Observation, h model.HostOptions, s HostSample) er
 		o.Facts["violations"] = strings.Join(violations, ",")
 		o.Detail = "local host resource assertions violated: " + strings.Join(violations, ", ")
 	}
+	if len(extra.Volumes) != 0 {
+		raw, _ := json.Marshal(extra)
+		o.Facts["host_details"] = string(raw)
+	}
 	return nil
+}
+
+type hostVolumePercent struct {
+	Used   *float64 `json:"used_percent,omitempty"`
+	Inodes *float64 `json:"inode_used_percent,omitempty"`
+}
+
+type hostDetails struct {
+	Volumes []hostVolumePercent `json:"disk_volumes,omitempty"`
+}
+
+type hostDiskSummary struct {
+	Volumes                            []hostVolumePercent
+	DiskOverLimit, InodesOverLimit     bool
+	DiskUnavailable, InodesUnavailable bool
+}
+
+func summarizeDisks(h model.HostOptions, volumes []HostDisk) hostDiskSummary {
+	out := hostDiskSummary{Volumes: make([]hostVolumePercent, len(h.DiskPaths))}
+	for i := range out.Volumes {
+		if i >= len(volumes) || !volumes[i].valid() {
+			out.DiskUnavailable = h.MaxDiskPercent > 0
+			out.InodesUnavailable = h.MaxInodePercent > 0
+			continue
+		}
+		d := volumes[i]
+		used := d.Total - d.Free
+		p := percentage(used, used+d.Available)
+		out.Volumes[i].Used = &p
+		out.DiskOverLimit = out.DiskOverLimit || h.MaxDiskPercent > 0 && p > h.MaxDiskPercent
+		if d.Inodes > 0 {
+			p := percentage(d.Inodes-d.InodesFree, d.Inodes)
+			out.Volumes[i].Inodes = &p
+			out.InodesOverLimit = out.InodesOverLimit || h.MaxInodePercent > 0 && p > h.MaxInodePercent
+		} else if h.MaxInodePercent > 0 {
+			out.InodesUnavailable = true
+		}
+	}
+	return out
 }
 
 func percentage(used, total uint64) float64 {

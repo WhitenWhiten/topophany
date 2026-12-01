@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,6 +17,23 @@ func hostFixture() HostSample {
 	return HostSample{CPUPercent: 25, CPUSampleMS: 200, MemoryTotal: 1000, MemoryAvailable: 250,
 		MemoryBasis: "fixture", Disk: HostDisk{Total: 1000, Free: 200, Available: 100, Inodes: 100, InodesFree: 50},
 		Processes: 20, Zombies: 1, Matching: 2, MatchingRSS: 4096}
+}
+
+func TestHostMultipleDiskLimitsRetainIndependentReadings(t *testing.T) {
+	s := hostFixture()
+	s.DiskPath = "/primary"
+	s.Volumes = []HostDisk{s.Disk, {}, {Total: 100, Free: 5, Available: 5, Inodes: 100, InodesFree: 1}}
+	h := model.HostOptions{DiskPaths: []string{"/primary", "/unavailable", "/other"}, MaxDiskPercent: 90, MaxInodePercent: 90}
+	var o model.Observation
+	if err := ApplyHostSample(&o, h, s); err != nil || o.Outcome != "policy" || o.Facts["violations"] != "disk,inode" {
+		t.Fatalf("nonprimary volume did not trigger its thresholds: %+v %v", o, err)
+	}
+	if o.Facts["disk_path"] != "/primary" || !strings.Contains(o.Facts["host_details"], `{},{"used_percent":95,"inode_used_percent":99}`) {
+		t.Fatalf("independent volumes were discarded: %+v", o.Facts)
+	}
+	if code := config.ObservationBounds(o, 10*time.Second); code != "" {
+		t.Fatal(code)
+	}
 }
 
 func TestHostOptionalMetricsStayWithinObservationBounds(t *testing.T) {
