@@ -114,19 +114,23 @@ func validatePolicy(w Webhook, c model.Config) error {
 			return errors.New("notification services must be known and unique")
 		}
 	}
-	return nil
+	return validateRouteSelectors(w, c)
 }
 
 // BindServices resolves public service references to check IDs already stored
 // in incident events. Replay therefore needs no new queue schema or secret data.
 func BindServices(a Config, c model.Config) Config {
 	a.Webhooks = slices.Clone(a.Webhooks)
+	routes := routesFor(c)
 	for i := range a.Webhooks {
 		w := &a.Webhooks[i]
 		w.serviceChecks = nil
-		for _, check := range c.Checks {
-			if slices.Contains(w.Services, check.Service) {
-				w.serviceChecks = append(w.serviceChecks, check.ID)
+		if !w.hasRouteSelectors() {
+			continue
+		}
+		for id, route := range routes {
+			if route.matches(*w) {
+				w.serviceChecks = append(w.serviceChecks, id)
 			}
 		}
 		slices.Sort(w.serviceChecks)
@@ -134,14 +138,17 @@ func BindServices(a Config, c model.Config) Config {
 	return a
 }
 func (w Webhook) wantsEvent(e Event) bool {
-	if !w.wants(e.group(), e.Observer) {
+	if !w.wants(e.group(), e.Observer) || !matches(w.Severities, e.severity()) {
 		return false
 	}
-	if len(w.Services) == 0 {
+	if w.SkipUnconfirmed && e.Kind == "incident.closed" && e.Incident != nil && e.Incident.Ended == "unconfirmed" {
+		return false
+	}
+	if !w.hasRouteSelectors() {
 		return true
 	}
 	if e.Incident == nil {
-		return false
+		return w.IncludeUnbound || slices.Contains(w.Events, "observers")
 	}
 	for _, id := range e.Incident.Checks {
 		if slices.Contains(w.serviceChecks, id) {
@@ -149,6 +156,10 @@ func (w Webhook) wantsEvent(e Event) bool {
 		}
 	}
 	return false
+}
+
+func (w Webhook) hasRouteSelectors() bool {
+	return len(w.Services)+len(w.Applications)+len(w.Environments)+len(w.Nodes)+len(w.NodeGroups) > 0
 }
 func (w Webhook) quietDeadline(now time.Time) time.Time {
 	end := w.QuietUntil

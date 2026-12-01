@@ -22,6 +22,7 @@ import (
 // Event is something to tell: incident.opened, incident.closed,
 // observer.silent or observer.back. Observer is whose evidence it is.
 type Event struct {
+	Severity string                `json:"severity,omitempty"`
 	Kind     string                `json:"event"`
 	At       time.Time             `json:"at"`
 	Observer string                `json:"-"`
@@ -29,6 +30,19 @@ type Event struct {
 	Text     string                `json:"text"`
 	Incident *model.IncidentRecord `json:"incident,omitempty"`
 	State    *model.ObserverState  `json:"observer,omitempty"`
+}
+
+func (e Event) severity() string {
+	if e.group() == "incidents" {
+		if e.Incident != nil && strings.HasSuffix(e.Incident.Scope, "/policy") {
+			return "warning"
+		}
+		return "critical"
+	}
+	if strings.HasPrefix(e.Kind, "observer.") {
+		return "warning"
+	}
+	return "info"
 }
 
 // group is the events a webhook names that e belongs to.
@@ -150,6 +164,7 @@ func EventKey(e Event, project string) string {
 
 // request is e as w's format posts it.
 func (w Webhook) request(ctx context.Context, e Event, project, instance string) (*http.Request, error) {
+	e.Severity = e.severity()
 	title, text := clip(e.Title, 250), clip(e.Text, maxText)
 	var body []byte
 	content := "application/json"
@@ -176,7 +191,7 @@ func (w Webhook) request(ctx context.Context, e Event, project, instance string)
 		body = []byte(text + "\nCollector: " + instance + " · " + project)
 		header.Set("Title", mime.BEncoding.Encode("utf-8", title))
 		header.Set("Tags", map[string]string{"incident.opened": "rotating_light", "incident.closed": "white_check_mark", "observer.silent": "warning", "observer.back": "white_check_mark"}[e.Kind])
-		if e.Kind == "incident.opened" || e.Kind == "observer.silent" {
+		if e.Kind == "incident.opened" && e.Severity == "critical" || e.Kind == "observer.silent" {
 			header.Set("Priority", "high")
 		}
 	case "slack":

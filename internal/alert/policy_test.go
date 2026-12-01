@@ -89,6 +89,32 @@ func TestQuietDeadlineAndServiceMembership(t *testing.T) {
 		t.Fatal("overlap accepted")
 	}
 }
+
+func TestSeverityAndApplicationRoutesIncludeExplicitObserverEvents(t *testing.T) {
+	c := model.Config{
+		Applications: []model.Application{{ID: "online"}}, Nodes: []model.Node{{ID: "node", Group: "east"}},
+		Services: []model.Service{{ID: "shop", Node: "node", Application: "online", Environment: "production"}},
+		Checks:   []model.Check{{ID: "shop-http", Service: "shop"}},
+	}
+	w := Webhook{ID: "ops", URL: "https://example.invalid", Format: "json", Services: []string{"shop"}, Applications: []string{"online"}, Environments: []string{"production"}, NodeGroups: []string{"east"}, Severities: []string{"warning"}, Events: []string{"incidents", "observers"}, SkipUnconfirmed: true}
+	a := Config{Schema: 1, Webhooks: []Webhook{w}}
+	if err := Validate(a, c); err != nil {
+		t.Fatal(err)
+	}
+	w = BindServices(a, c).Webhooks[0]
+	e := Event{Kind: "incident.opened", Incident: &model.IncidentRecord{Scope: "home/asset/node/policy", Checks: []string{"shop-http"}}}
+	if !w.wantsEvent(e) || !w.wantsEvent(Event{Kind: "observer.silent"}) {
+		t.Fatal("warning or explicitly subscribed observer event was lost")
+	}
+	e.Kind, e.Incident.Ended = "incident.closed", "unconfirmed"
+	if w.wantsEvent(e) {
+		t.Fatal("unconfirmed close escaped filtering")
+	}
+	e.Kind, e.Incident.Scope = "incident.opened", "home/asset/node"
+	if w.wantsEvent(e) {
+		t.Fatal("critical outage matched warning-only destination")
+	}
+}
 func TestStandbyPromotionAndQuietDelivery(t *testing.T) {
 	sent := make(chan struct{}, 4)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

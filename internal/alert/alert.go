@@ -44,6 +44,13 @@ type Webhook struct {
 	schedule         []quietSchedule
 	Services         []string `json:"services,omitempty"`
 	serviceChecks    []string
+	Applications     []string          `json:"applications,omitempty"`
+	Environments     []string          `json:"environments,omitempty"`
+	Nodes            []string          `json:"nodes,omitempty"`
+	NodeGroups       []string          `json:"node_groups,omitempty"`
+	Severities       []string          `json:"severities,omitempty"`
+	IncludeUnbound   bool              `json:"include_unbound,omitempty"`
+	SkipUnconfirmed  bool              `json:"skip_unconfirmed,omitempty"`
 	ID               string            `json:"id"`
 	Format           string            `json:"format"` // json, ntfy, slack, discord
 	URL              string            `json:"url"`
