@@ -123,6 +123,16 @@ func TestDeploymentCLIInputBoundariesAndInteractiveSetup(t *testing.T) {
 	if err != nil || !strings.Contains(prompts, "Role") || !strings.Contains(out, `"role": "client"`) {
 		t.Fatal("interactive setup failed", err, prompts, out)
 	}
+	bundle := filepath.Join(base, "interactive-credentials")
+	interactive = strings.Join([]string{"client", bundle, "lab", filepath.Join(server, "payload", "credentials.json"), ca}, "\n")
+	out, prompts, err = invoke(interactive, "init", "--interactive", "--install-dir", filepath.Join(base, "credentials-runtime"))
+	if err != nil || !strings.Contains(prompts, "Enrollment credentials JSON path") || !strings.Contains(out, `"role": "client"`) {
+		t.Fatal("interactive enrollment failed", err, prompts, out)
+	}
+	readme, err := os.ReadFile(filepath.Join(bundle, "README.txt"))
+	if err != nil || !strings.Contains(string(readme), "--dry-run") || !strings.Contains(string(readme), "--bundle-sha256 REVIEWED_SHA256") {
+		t.Fatal("bundle instructions omit the review receipt", err)
+	}
 }
 
 func TestInstallCLIRejectsRollbackCombinations(t *testing.T) {

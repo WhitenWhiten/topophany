@@ -78,6 +78,11 @@ func (a *App) setup(args []string) error {
 				return e
 			}
 		}
+		if *role != "server" && !*tokenStdin {
+			if e := prompt("Enrollment credentials JSON path", creds); e != nil {
+				return e
+			}
+		}
 		if *creds == "" {
 			if e := prompt("Collector HTTPS URL", server); e != nil {
 				return e
