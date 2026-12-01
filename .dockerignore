@@ -1,0 +1,10 @@
+*
+!Dockerfile
+!go.mod
+!LICENSE
+!cmd/
+!cmd/**
+!examples/
+!examples/**
+!internal/
+!internal/**

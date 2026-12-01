@@ -8,6 +8,31 @@ permissions:
   contents: read
 
 jobs:
+  oci:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Publish a versioned multi-architecture image
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ github.ref_name }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker buildx create --name topophany-release --driver docker-container --use
+          docker buildx build --platform linux/amd64,linux/arm64 \
+            --build-arg "TOPO_VERSION=$VERSION" \
+            --tag "ghcr.io/${REPOSITORY,,}:$VERSION" --provenance=true --sbom=true --push .
+
   test:
     runs-on: ubuntu-latest
     env:

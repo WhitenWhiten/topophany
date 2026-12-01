@@ -1,0 +1,8 @@
+topophany.example.net {
+	reverse_proxy 127.0.0.1:7447 {
+		transport http {
+			dial_timeout 3s
+			response_header_timeout 15s
+		}
+	}
+}

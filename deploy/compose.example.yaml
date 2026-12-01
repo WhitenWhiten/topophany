@@ -1,0 +1,22 @@
+services:
+  collector:
+    build:
+      context: ..
+    user: "${TOPO_RUN_AS:-65532:65532}"
+    command:
+      - serve
+      - --config=/etc/topophany/topology.json
+      - --auth=/etc/topophany/auth.json
+      - --tls-cert=/etc/topophany/server.pem
+      - --tls-key=/etc/topophany/server-key.pem
+      - --data=/data
+      - --listen=0.0.0.0:7447
+    ports:
+      - "127.0.0.1:7447:7447"
+    volumes:
+      - "${TOPO_RUNTIME_DIR:-./runtime}:/etc/topophany:ro"
+      - "${TOPO_DATA_DIR:-./data}:/data"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
