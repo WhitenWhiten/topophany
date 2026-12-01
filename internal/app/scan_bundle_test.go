@@ -17,9 +17,11 @@ import (
 	"unicode"
 )
 
-// unsafe reports whether r is a rune a terminal may act on: a control,
+// terminalControlRune reports whether r is a rune a terminal may act on: a control,
 // C0, DEL or C1, or a bidi control.
-func unsafe(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) }
+func terminalControlRune(r rune) bool {
+	return unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r)
+}
 
 // JSON output escapes every control, a C1 CSI, OSC or ST as well as an
 // ESC, and every bidi control, and reads back as what was written.
@@ -27,7 +29,7 @@ func TestJSONOutputEscapesAllControlsLosslessly(t *testing.T) {
 	var value strings.Builder
 	value.WriteString("before\x1b\nafter")
 	for r := rune(0); r <= unicode.MaxRune; r++ {
-		if unsafe(r) {
+		if terminalControlRune(r) {
 			value.WriteRune(r)
 		}
 	}
@@ -37,7 +39,7 @@ func TestJSONOutputEscapesAllControlsLosslessly(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, r := range out.String() {
-		if unsafe(r) && r != '\n' {
+		if terminalControlRune(r) && r != '\n' {
 			t.Fatalf("literal control %U", r)
 		}
 	}
@@ -61,7 +63,7 @@ func TestRemoteJSONEscapesControls(t *testing.T) {
 	snapshot := engine.Build(c, "remote", "", nil, nil, time.Now().UTC())
 	var controls strings.Builder
 	for r := rune(0); r <= unicode.MaxRune; r++ {
-		if unsafe(r) {
+		if terminalControlRune(r) {
 			controls.WriteRune(r)
 		}
 	}
@@ -80,7 +82,7 @@ func TestRemoteJSONEscapesControls(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, r := range out {
-		if unsafe(r) && r != '\n' {
+		if terminalControlRune(r) && r != '\n' {
 			t.Fatalf("unsafe remote output %U", r)
 		}
 	}
