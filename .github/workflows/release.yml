@@ -8,31 +8,6 @@ permissions:
   contents: read
 
 jobs:
-  oci:
-    needs: test
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - name: Publish a versioned multi-architecture image
-        env:
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION: ${{ github.ref_name }}
-          REPOSITORY: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          docker buildx create --name topophany-release --driver docker-container --use
-          docker buildx build --platform linux/amd64,linux/arm64 \
-            --build-arg "TOPO_VERSION=$VERSION" \
-            --tag "ghcr.io/${REPOSITORY,,}:$VERSION" --provenance=true --sbom=true --push .
-
   test:
     runs-on: ubuntu-latest
     env:
@@ -62,6 +37,7 @@ jobs:
       attestations: write
     outputs:
       artifact-id: ${{ steps.artifact.outputs.artifact-id }}
+      image-id: ${{ steps.image-artifact.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -124,12 +100,36 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      - name: Build the multi-architecture OCI archive
+        id: image
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?$ ]]
+          image=$(mktemp -d "$RUNNER_TEMP/release-image.XXXXXXXX")
+          printf 'directory=%s\n' "$image" >> "$GITHUB_OUTPUT"
+          docker buildx create --name topophany-release --driver docker-container --use
+          docker buildx build --platform linux/amd64,linux/arm64 \
+            --build-arg "TOPO_VERSION=${VERSION#v}" \
+            --tag "topophany:$VERSION" --provenance=true --sbom=true \
+            --output "type=oci,dest=$image/topophany.oci.tar" .
+          sha256sum "$image/topophany.oci.tar" | cut -d ' ' -f 1 > "$image/digest"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: image-artifact
+        with:
+          name: image-${{ github.sha }}
+          path: ${{ steps.image.outputs.directory }}
+          if-no-files-found: error
+          retention-days: 7
+
   publish:
     needs: build
     runs-on: ubuntu-latest
     environment: release
     permissions:
       contents: write
+      packages: write
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -212,3 +212,34 @@ jobs:
             release_flags+=(--prerelease --latest=false)
           fi
           gh release create "$VERSION" "${archives[@]}" ./SHA256SUMS.txt ./CHANGELOG.md ./RELEASE_NOTES.md --title "Topophany $VERSION" --target "$SOURCE_SHA" --notes-file ./RELEASE_NOTES.md "${release_flags[@]}"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: vars.TOPOPHANY_MANAGED_RELEASES != 'true' || contains(github.ref_name, '-')
+        with:
+          artifact-ids: ${{ needs.build.outputs.image-id }}
+          path: image
+          merge-multiple: true
+      - name: Publish the reviewed OCI archive
+        if: vars.TOPOPHANY_MANAGED_RELEASES != 'true' || contains(github.ref_name, '-')
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?$ ]]
+          [[ -f image/digest && ! -L image/digest && -f image/topophany.oci.tar && ! -L image/topophany.oci.tar ]]
+          read -r expected < image/digest
+          [[ "$expected" =~ ^[a-f0-9]{64}$ ]]
+          printf '%s  %s\n' "$expected" image/topophany.oci.tar | sha256sum --check --strict
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends skopeo
+          archive="oci-archive:$PWD/image/topophany.oci.tar"
+          skopeo inspect --raw "$archive" | python3 -c '
+          import json, sys
+          platforms = {(p.get("os"), p.get("architecture")) for m in json.load(sys.stdin)["manifests"] for p in [m.get("platform", {})]}
+          if not {("linux", "amd64"), ("linux", "arm64")} <= platforms:
+              raise SystemExit("Missing release platforms")
+          '
+          printf '%s' "$GHCR_TOKEN" | skopeo login --username "$GITHUB_ACTOR" --password-stdin ghcr.io
+          skopeo copy --all --preserve-digests "$archive" "docker://ghcr.io/${GH_REPO,,}:$VERSION"

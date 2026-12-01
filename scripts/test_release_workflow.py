@@ -3,6 +3,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import tarfile
 import tempfile
@@ -51,9 +52,9 @@ def archive_fixtures(dist, version="1.2.3", poison=None):
 
 def workflow_script(job):
     source = (ROOT / ".github/workflows/release.yml").read_text()
-    if job == "publish":
-        source = source.split("\n  publish:\n")[1]
-    return "\n".join(line[10:] for line in source.split("        run: |\n")[1].split("\n      - uses:")[0].splitlines())
+    job_body = re.split(r"\n  [\w-]+:\n", source.split(f"\n  {job}:\n", 1)[1], 1)[0]
+    body = job_body.split("        run: |\n", 1)[1].split("\n      - ", 1)[0]
+    return "\n".join(line[10:] for line in body.splitlines())
 
 
 class ReleaseArtifactIntegrity(unittest.TestCase):

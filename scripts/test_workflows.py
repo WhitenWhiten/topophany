@@ -4,7 +4,7 @@ import fnmatch
 import re
 import unittest
 
-from test_release_workflow import archive_fixtures
+from test_release_workflow import archive_fixtures, workflow_script
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -85,6 +85,7 @@ class ReleaseBoundaryTests(unittest.TestCase):
         source = (ROOT / ".github/workflows/release.yml").read_text()
         build, publish = source.split("\n  publish:\n")
         self.assertNotIn("contents: write", build)
+        self.assertNotIn("packages: write", build)
         self.assertIn("contents: read", build)
         self.assertIn("\n  test:\n", build)
         self.assertIn("\n  build:\n", build)
@@ -99,6 +100,16 @@ class ReleaseBoundaryTests(unittest.TestCase):
         self.assertIn("./CHANGELOG.md ./RELEASE_NOTES.md", publish)
         for forbidden in ("actions/checkout", "go test", "go build", "scripts/", "tar -", "unzip"):
             self.assertNotIn(forbidden, publish)
+
+    def test_oci_build_has_no_registry_write_authority(self):
+        build, publish = (ROOT / ".github/workflows/release.yml").read_text().split("\n  publish:\n")
+        self.assertIn("type=oci", build)
+        self.assertIn("--platform linux/amd64,linux/arm64", build)
+        self.assertNotIn("--push", build)
+        self.assertIn("packages: write", publish)
+        self.assertIn("artifact-ids: ${{ needs.build.outputs.image-id }}", publish)
+        self.assertIn("skopeo copy --all --preserve-digests", publish)
+        self.assertNotIn("docker build", publish)
 
     def test_release_requires_vulnerability_check(self):
         source = (ROOT / ".github/workflows/release.yml").read_text()
@@ -122,8 +133,7 @@ class ReleaseTagBindingTests(unittest.TestCase):
         import tempfile
         source = (ROOT / ".github/workflows/release.yml").read_text().split("\n  publish:\n")[1]
         self.assertIn("SOURCE_SHA: ${{ github.sha }}", source)
-        script = source.split("        run: |\n")[1]
-        script = "\n".join(line[10:] for line in script.splitlines())
+        script = workflow_script("publish")
         for mode in ("matching", "moved", "annotated", "nested", "cycle", "missing"):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
