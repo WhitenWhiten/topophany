@@ -494,7 +494,7 @@ type action struct {
 func (m *Model) actions() []action {
 	var opts []action
 	add := func(rank int, key, label, act string) {
-		opts = append(opts, action{keycap{key, viewpkg.Text(m.Language, label), act}, rank})
+		opts = append(opts, action{keycap{key, m.ui(label), act}, rank})
 	}
 	if m.Edit != nil {
 		add(0, "a", "Add", "a")

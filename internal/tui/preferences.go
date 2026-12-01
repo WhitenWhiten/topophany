@@ -152,7 +152,7 @@ var prefHelp = []string{
 
 func (m *Model) drawPreferences(cv *Canvas) {
 	f := m.modal.form
-	x, y, w, h := m.modalBox(cv, 74, prefFields+9, m.ui(m.modal.title))
+	x, y, w, h := m.modalBox(cv, 74, prefFields+9, m.terminalText(m.modal.title))
 	bg := Style{BG: cPanelBG}
 	message := "Apply changes this session; Save keeps them for every launch."
 	if len(m.modal.lines) > 0 {
@@ -161,10 +161,10 @@ func (m *Model) drawPreferences(cv *Canvas) {
 	if f.note != "" {
 		message = f.note
 	}
-	cv.Text(x, y, ellipsis(m.ui(message), w), bg.Fg(cMuted), w)
+	cv.Text(x, y, ellipsis(m.terminalText(message), w), bg.Fg(cMuted), w)
 	labelW := 0
 	for _, fd := range f.fields {
-		labelW = max(labelW, width(m.ui(fd.label))+2)
+		labelW = max(labelW, width(m.terminalText(fd.label))+2)
 	}
 	vx := x + labelW + 2
 	for i := 0; i < prefFields; i++ {
@@ -180,14 +180,14 @@ func (m *Model) drawPreferences(cv *Canvas) {
 			cv.Set(x-1, ry, '▌', fg(cAccent).Bg(cSelBG))
 			ls, vs = Style{FG: cAccent, BG: cSelBG}.bold(), Style{FG: cGlow, BG: cSelBG}.bold()
 		}
-		label := m.ui(fd.label)
+		label := m.terminalText(fd.label)
 		if slices.Contains(m.modal.lines, preferenceNames[i]) {
 			label += " *"
 		}
 		cv.Text(x+1, ry, ellipsis(label, labelW), ls, labelW)
-		value := "‹ " + m.ui(fd.value) + " ›"
+		value := "‹ " + m.terminalText(fd.value) + " ›"
 		if fd.kind == fBool {
-			value = map[bool]string{true: "● " + m.ui("yes"), false: "○ " + m.ui("no")}[fd.value == "yes"]
+			value = map[bool]string{true: "● " + m.terminalText("yes"), false: "○ " + m.terminalText("no")}[fd.value == "yes"]
 		}
 		cv.Text(vx, ry, ellipsis(value, x+w-vx), vs, x+w-vx)
 		m.hit(x, ry, w, "pref:field:"+strconv.Itoa(i))
@@ -198,10 +198,10 @@ func (m *Model) drawPreferences(cv *Canvas) {
 	case f.err != "":
 		cv.Text(x, hy, ellipsis("✖ "+f.err, w), bg.Fg(cDown).bold(), w)
 	case f.focus < len(prefHelp):
-		cv.Text(x, hy, ellipsis(m.ui(prefHelp[f.focus]), w), bg.Fg(cAccent2), w)
+		cv.Text(x, hy, ellipsis(m.terminalText(prefHelp[f.focus]), w), bg.Fg(cAccent2), w)
 	}
 	bx := x
 	for i, b := range []struct{ label, action string }{{"Apply now", "pref:apply"}, {"Save as startup defaults", "pref:save"}, {"Restore defaults", "pref:reset"}} {
-		bx += m.button(cv, bx, y+h-1, m.ui(b.label), b.action, f.focus == prefFields+i) + 2
+		bx += m.button(cv, bx, y+h-1, m.terminalText(b.label), b.action, f.focus == prefFields+i) + 2
 	}
 }

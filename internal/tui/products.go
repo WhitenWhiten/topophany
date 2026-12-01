@@ -95,7 +95,7 @@ func (m *Model) productsLayout(cv *Canvas, x, y, w, h int, sel Row) {
 		m.statusCard(cv, ix, iy, iw, ih)
 	}
 	evidence := func(x, y, w, h int) {
-		ix, iy, iw, ih := m.panel(cv, x, y, w, h, m.ui("EVIDENCE"), "Enter expand", false)
+		ix, iy, iw, ih := m.panel(cv, x, y, w, h, m.terminalText("EVIDENCE"), "Enter expand", false)
 		m.drawDetail(cv, ix, iy, iw, ih, sel, false)
 	}
 	switch {
@@ -258,20 +258,20 @@ func (m *Model) drawProducts(cv *Canvas, x, y, w, h int, lines []productLine) {
 	if h >= 6 {
 		hs := fg(cFaint).bold()
 		cx := x + 2
-		cv.Text(cx, y, fitHead(m.ui("PRODUCT"), c.name), hs, c.name)
+		cv.Text(cx, y, fitHead(m.terminalText("PRODUCT"), c.name), hs, c.name)
 		cx += c.name + productGap
 		if c.kind > 0 {
 			cx += c.kind + productGap
 		}
-		cv.Text(cx+2, y, fitHead(m.ui("LINE"), c.line), hs, c.line)
+		cv.Text(cx+2, y, fitHead(m.terminalText("LINE"), c.line), hs, c.line)
 		cx += 2 + c.line + productGap
-		cv.Text(cx, y, fitHead(m.ui("RESTS ON"), c.chain), hs, c.chain)
+		cv.Text(cx, y, fitHead(m.terminalText("RESTS ON"), c.chain), hs, c.chain)
 		cx += c.chain + productGap
 		cv.Text(cx+c.p50-3, y, "P50", hs, -1)
 		cx += c.p50 + productGap
-		cv.Text(cx, y, fitHead(m.ui("RECENT"), c.recent), hs, c.recent)
+		cv.Text(cx, y, fitHead(m.terminalText("RECENT"), c.recent), hs, c.recent)
 		cx += c.recent + productGap
-		cv.Text(cx+c.up-1-width(m.ui("UP")), y, m.ui("UP"), hs, -1)
+		cv.Text(cx+c.up-1-width(m.terminalText("UP")), y, m.terminalText("UP"), hs, -1)
 		y++
 		h--
 	}
@@ -371,7 +371,7 @@ func boardCertificates(lines []productLine) []view.Certificate {
 // on its certificate, soonest first, one inside its check's warning window
 // in the warning color, and a count of those that do not fit.
 func (m *Model) drawCertificates(cv *Canvas, x, y, w int, certs []view.Certificate) {
-	cx := x + cv.Text(x, y, m.ui("CERTIFICATES")+"  ", fg(cFaint).bold(), w)
+	cx := x + cv.Text(x, y, m.terminalText("CERTIFICATES")+"  ", fg(cFaint).bold(), w)
 	for i, c := range certs {
 		say, st := plural(c.Days, "day"), fg(cMuted)
 		switch {

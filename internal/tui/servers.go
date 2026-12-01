@@ -123,7 +123,7 @@ func (m *Model) cardSections(f fleet, r Row, c view.Card, hue Color, most int) [
 	out := [][]cardRow{}
 	var rows []cardRow
 	add := func(cr cardRow) { rows = append(rows, cr) }
-	open := func(title string, count int) { rows = []cardRow{heading(m.ui(title), count)} }
+	open := func(title string, count int) { rows = []cardRow{heading(m.terminalText(title), count)} }
 	done := func() { out = append(out, rows) }
 	// cut reports whether the entry at i is where a list of n stops, and
 	// then counts what is left.
