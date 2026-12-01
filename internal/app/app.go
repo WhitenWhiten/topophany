@@ -86,6 +86,7 @@ Deploy
   topo init --role ROLE             make a private server, worker or client bundle
   topo renew --bundle DIR --output DIR
                                     issue a new collector certificate under the bundle's CA
+  topo backup --data DIR            request a live collector backup
   topo install                      install a reviewed bundle (--dry-run, --rollback DIR)
   topo alerts status --data DIR     inspect notification delivery without exposing URLs
   topo alerts test --webhook ID      explicitly test one configured notification destination
@@ -184,6 +185,8 @@ func (a *App) run(ctx context.Context, args []string) error {
 		return a.completion(args[1:])
 	case "recovery":
 		return a.recovery(ctx, args[1:])
+	case "backup":
+		return a.backup(ctx, args[1:])
 	case "runtime":
 		return a.runtimeStatus(args[1:])
 	case "views":

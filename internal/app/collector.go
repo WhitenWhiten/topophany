@@ -207,7 +207,7 @@ func (a *App) serve(parent context.Context, args []string) (retErr error) {
 		if notifier != nil {
 			capture = notifier.BackupData
 		}
-		wg.Go(func() { a.runCollectorBackups(ctx, backend, capture, *backupDir, *backupEvery) })
+		wg.Go(func() { a.runCollectorBackups(ctx, backend, capture, *backupDir, *dir, *backupEvery) })
 	}
 	// A handshake error is diagnostic. Do not make the connection goroutine
 	// wait for a slow stderr, journald or rotating log file: forward through

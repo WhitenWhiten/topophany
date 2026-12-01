@@ -1,6 +1,9 @@
 package app
 
 import (
+	"context"
+	"encoding/json"
+	"io"
 	"path/filepath"
 	"testing"
 	"time"
@@ -12,6 +15,42 @@ import (
 	"github.com/WhitenWhiten/topophany/internal/store"
 	"github.com/WhitenWhiten/topophany/internal/testkit"
 )
+
+func TestBackupCommandUsesTheRunningCollectorsDestination(t *testing.T) {
+	data, backups := t.TempDir(), t.TempDir()
+	c := testkit.Config()
+	st, err := store.Open(data, store.Options{}.WithTopology(c))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	server := api.New(c, "test", st, api.Auth{})
+	server.Ledger = ledger.New()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	app := &App{Err: io.Discard}
+	go func() {
+		defer close(done)
+		app.runCollectorBackups(ctx, server, nil, backups, data, time.Hour)
+	}()
+	defer func() { cancel(); <-done }()
+	out, _, err := invoke("", "backup", "--data", data, "--wait", "5s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var receipt backupReceipt
+	if err := json.Unmarshal([]byte(out), &receipt); err != nil || filepath.Dir(receipt.Path) != backups || receipt.ID == "" {
+		t.Fatalf("invalid backup receipt %q: %v", out, err)
+	}
+	copy, err := store.Open(receipt.Path, store.Options{}.WithTopology(c))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer copy.Close()
+	if copy.CollectorID() != st.CollectorID() {
+		t.Fatal("live snapshot changed collector identity")
+	}
+}
 
 func TestLiveCollectorBackupPreservesCapturedState(t *testing.T) {
 	c := testkit.Config()

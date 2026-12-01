@@ -64,7 +64,14 @@ Raw history lasts as long as `--retention` and `--max-history` allow; **rollups*
 
 When an aggregated worker dispatch is permanently rejected by a collector, the worker isolates entries and retries each original outbox item individually. This prevents a single expired or malformed record from forcing adjacent valid records into quarantine. A refused item is quarantined at the next tick without a backoff, since the collector answered and the queue moved on, and batching resumes with the first item accepted; only unreachable or failing collectors cause backoff. A reload that leaves samples of an old contract queued therefore costs one tick per such sample.
 
-To back up an instance: stop the process, copy the local data directory alongside the associated topology and auth configuration, then restart the original process. In dual-collector deployments, backups can be performed via rolling restarts. Never copy partial write-ahead logs or checkpoints from a running instance without stopping, and never open a single data directory with multiple concurrent writer processes. Restorations must use matching software schemas; verify history and freshness in an isolated test environment before returning to service.
+Start the collector with `--backup-dir DIRECTORY --backup-every 24h` to
+create consistent backups while it runs. Use `topo backup --data COLLECTOR_DATA`
+to request an immediate backup at the configured destination and wait for its
+receipt. The data directory must be writable by the local operator. A live
+backup contains the checkpoint, collector identity, ledger and any notification
+queue. Back up the reviewed topology and private configuration separately.
+When copying files directly, stop the owning process first. Verify restoration
+on an isolated compatible collector before returning it to service.
 
 Worker state consists of `pending/`, `quarantine/`, and `writer.lock`. Quarantined items use a separate rotating forensic budget: globally the larger of the pending budget and 16 MiB, and per recipient the larger of one eighth of the pending budget and 2 MiB. There are also limits of 1024 records per recipient and 8192 records globally to bound directory work. Oldest quarantine records are deleted first, including on restart; pending observations are never deleted by this retention policy. Reserve disk space for both budgets plus an atomic-write record. If quarantined items accumulate, stop the worker, archive the directory, examine whether errors stem from mismatched measurement contracts, clock drift, or authorization failures, and resolve manually. **Never modify `SampledAt` timestamps to make historical records appear fresh.** Changing collector endpoints modifies target recipient IDs while retaining existing queued deliveries; flush or archive queues prior to endpoint migrations, as unacknowledged records are not remapped automatically.
 

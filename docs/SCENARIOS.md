@@ -50,6 +50,7 @@
 | Reminders require fresh unresolved evidence. A brief reopen inside the cooldown emits neither transition, and a sustained reopen eventually notifies. | `TestNotificationRepeatsFreshFailureAndCoalescesQuickFlaps` |
 | Local auth management adds, lists and revokes named tokens. Listing shows stored metadata and hashes without revealing bearers. | `TestAuthCLIAddsListsAndRevokesByName` |
 | A live collector backup publishes the captured checkpoint and identity as a standalone copy while the live writer continues taking samples. | `TestLiveCollectorBackupPreservesCapturedState` |
+| An on-demand backup uses the running collector's configured destination and returns a receipt after publishing its snapshot. | `TestBackupCommandUsesTheRunningCollectorsDestination` |
 | Topology, credentials, profile and language support environment defaults. Explicit flags keep precedence. | `TestConfigAndCredentialsEnvironmentDefaults` |
 | JSON comments preserve offsets. Structured validation identifies semantic fields without printing their private values. | `TestJSONCommentsAndSemanticFieldDiagnostics` |
 | Local topology fragments resolve references across files under a confined directory and reject duplicates. Transferred configurations remain self-contained. | `TestLocalTopologyIncludesMergeReviewedFragments` |
