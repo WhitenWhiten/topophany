@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/WhitenWhiten/topophany/internal/client"
@@ -94,13 +95,21 @@ func (a *App) editLocalChecks(ctx context.Context, cmd string, args []string) er
 	f := a.flags("local " + cmd)
 	root := f.String("local-root", "", "absolute private local check configuration root")
 	var x local.Check
+	var dns model.DNSOptions
+	var peer, device string
 	if cmd == "add" {
 		f.StringVar(&x.ID, "id", "", "optional new check ID")
 		f.StringVar(&x.Name, "name", "", "check display name")
-		f.StringVar(&x.Adapter, "kind", "http", "probe type: http, tcp, tls, icmp or host")
+		f.StringVar(&x.Adapter, "kind", "http", "probe type: http, tcp, tls, icmp, host, dns, tailscale, wireguard or cloudflared")
 		f.IntVar(&x.Interval, "interval", 30, "check interval in seconds")
 		f.IntVar(&x.Timeout, "timeout", 5, "timeout in seconds")
 		f.IntVar(&x.ExpectedStatus, "status", 0, "expected HTTP status")
+		f.StringVar(&dns.Name, "dns-name", "", "record name for a DNS check")
+		f.StringVar(&dns.Type, "dns-type", "", "DNS record type (defaults to A)")
+		f.StringVar(&dns.Transport, "dns-transport", "", "udp, tcp, dot or doh")
+		f.StringVar(&peer, "peer", "", "peer name for Tailscale or public key for WireGuard")
+		f.StringVar(&device, "interface", "", "WireGuard interface")
+		f.StringVar(&x.CAFile, "ca-file", "", "absolute path to a private CA for a TLS check")
 	}
 	pos, err := parseMixed(f, args)
 	if err != nil {
@@ -125,8 +134,13 @@ func (a *App) editLocalChecks(ctx context.Context, cmd string, args []string) er
 		}
 		return printJSON(a.Out, map[string]string{"removed": pos[0]})
 	}
-	if len(pos) != 1 && (len(pos) != 0 || x.Adapter != "host") {
+	noTarget := x.Adapter == "host" || x.Adapter == "wireguard" || x.Adapter == "tailscale"
+	if noTarget && len(pos) != 0 || !noTarget && len(pos) != 1 {
 		return errors.New("usage: topo local add --kind KIND --name NAME [TARGET]")
+	}
+	if x.Adapter != "dns" && (dns.Name != "" || dns.Type != "" || dns.Transport != "") ||
+		x.Adapter != "wireguard" && device != "" || x.Adapter != "wireguard" && x.Adapter != "tailscale" && peer != "" {
+		return errors.New("the supplied probe options do not belong to this kind")
 	}
 	if _, exists := p.Find(x.ID); exists {
 		return errors.New("local check ID already exists")
@@ -138,11 +152,20 @@ func (a *App) editLocalChecks(ctx context.Context, cmd string, args []string) er
 		x.Name = x.ID
 	}
 	if len(pos) == 1 {
-		if x.Adapter == "http" {
+		if x.Adapter == "http" || x.Adapter == "cloudflared" {
 			x.URL = pos[0]
 		} else {
 			x.Target = pos[0]
 		}
+	}
+	switch x.Adapter {
+	case "dns":
+		dns.Type = strings.ToUpper(dns.Type)
+		x.DNS = &dns
+	case "tailscale":
+		x.Tailscale = &model.TailscaleOptions{Peer: peer}
+	case "wireguard":
+		x.WireGuard = &model.WireGuardOptions{Interface: device, Peer: peer}
 	}
 	x.Stale = 3 * x.Interval
 	saved, err := s.Save(ctx, p.Revision, x.Normalized(), local.Auth{Mode: "none"})

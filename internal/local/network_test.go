@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/WhitenWhiten/topophany/internal/model"
 )
 
 func networkCheck(adapter, address string) Check {
@@ -22,6 +24,38 @@ func networkCheck(adapter, address string) Check {
 		c.Target = address
 	}
 	return c
+}
+
+func TestLocalNativeChecksRetainTheirOptions(t *testing.T) {
+	dns := networkCheck("dns", "127.0.0.1:5353")
+	dns.DNS = &model.DNSOptions{Name: "test.invalid", Type: "MX", Transport: "tcp", ExpectedRecords: []string{"10 mx.test.invalid"}}
+	tail := networkCheck("tailscale", "")
+	tail.Tailscale = &model.TailscaleOptions{Peer: "lab-node"}
+	wg := networkCheck("wireguard", "")
+	wg.WireGuard = &model.WireGuardOptions{Peer: "public-key", Interface: "wg0", ExpectedAllowedIPs: []string{"192.0.2.0/24"}}
+	connector := networkCheck("cloudflared", "")
+	connector.URL = "http://[::1]:20241"
+	host := networkCheck("host", "")
+	for i, check := range []*Check{&dns, &tail, &wg, &connector, &host} {
+		check.ID = "local-" + strconv.Itoa(i)
+	}
+	c, err := Config([]Check{dns, tail, wg, connector, host}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Checks[0].DNS.ExpectedRecords[0] != "10 mx.test.invalid" || c.Checks[1].Adapter.Peer != "lab-node" ||
+		c.Checks[2].Adapter.Interface != "wg0" || c.Checks[3].Target != "http://[::1]:20241" ||
+		len(c.Nodes) != 1 || c.Observers[0].Node != c.Nodes[0].ID {
+		t.Fatalf("lost local probe options: %+v", c)
+	}
+	connector.URL = "http://example.invalid:20241"
+	if connector.Validate() == nil {
+		t.Fatal("remote cloudflared listener was accepted")
+	}
+	tail.DNS = dns.DNS
+	if tail.Validate() == nil {
+		t.Fatal("unrelated DNS options were silently ignored")
+	}
 }
 
 func TestNetworkCheckAddressesAndBounds(t *testing.T) {

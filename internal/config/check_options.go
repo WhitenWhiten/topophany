@@ -39,6 +39,7 @@ func cloneCheckOptions(x model.Check) model.Check {
 		x.HTTP.ExpectedTrace = &copy
 	}
 	x.DNS.ExpectedIPs = slices.Clone(x.DNS.ExpectedIPs)
+	x.DNS.ExpectedRecords = slices.Clone(x.DNS.ExpectedRecords)
 	if ref := x.Adapter.ProviderReference; ref != nil {
 		v := *ref
 		v.Providers = slices.Clone(ref.Providers)

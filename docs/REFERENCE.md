@@ -808,9 +808,9 @@ stream. There are two kinds of local check:
 
 - an **engine** check, adapter `mihomo` (the engine of Clash Meta-based proxy
   apps), read through the engine's external controller on a loopback address;
-- a **network** check, adapter `http`, `tcp`, `tls` or `icmp`: a website, a
-  port, a certificate or a host the user named, asked from this machine with
-  the same probes a worker runs. It takes no secret and sends none.
+- a **native** check uses the same probes a worker runs. The types are
+  `http`, `tcp`, `tls`, `icmp`, `dns`, `host`, `tailscale`,
+  `wireguard` and `cloudflared`.
 
 `topo monitor stream --capabilities` lists the adapters this binary reads in
 `local.adapters` and the limit in `local.limits.checks`.
@@ -836,8 +836,8 @@ A check is:
 - `id`: a topology ID (letters, digits, `_`, `.`, `-`), at most 64 bytes. A
   save with an empty `id` assigns `lc-` and 16 hex digits; inspect accepts an
   empty `id` and echoes it.
-- `name`: 1..128 bytes without control or bidi characters. `adapter`: `mihomo`,
-  `http`, `tcp`, `tls` or `icmp`.
+- `name`: 1..128 bytes without control or bidi characters. The
+  `adapter` selects one of the types above.
 - `url`, for `mihomo`: `http` or `https` on a loopback literal (127.0.0.0/8, `::1`) or
   `localhost`, with an optional port and no userinfo, path (other than `/`),
   query or fragment; anything else is `not_local_address`. It is stored in a
@@ -868,9 +868,19 @@ A network check is:
   page is: 200..206, 301, 302, 303, 304, 307 or 308. Any other status fails as
   `unexpected_status`, and the card names it. A nonzero `expected_status`
   (100..599) accepts that status alone.
-- `tcp` and `tls` take `target`, a `host:port`; `tls` completes a verified
-  handshake for that host. `icmp` takes `target`, an IPv4 literal, and needs
-  no privileges on macOS.
+- `tcp` and `tls` take a `host:port` target. `tls` verifies the server
+  certificate. `icmp` takes an IPv4 or IPv6 literal.
+- `dns` takes `target` and a `dns` options object. Its transport and
+  assertions match the topology's DNS checks. For example,
+  `topo local add --kind dns --dns-name example.com 192.0.2.53:53` saves
+  a UDP A-record check against the illustrated resolver.
+- `host` uses optional `host` assertions and appears under the local
+  machine in the terminal's server view. `tailscale` takes a
+  `tailscale.peer` name. `wireguard` takes a `wireguard.interface` and
+  `wireguard.peer` public key. For those two adapters the CLI accepts
+  `--peer` and, for WireGuard, `--interface`.
+- `cloudflared` takes a loopback `url` and optional `cloudflared`
+  assertions. For HTTPS supply an absolute `ca_file` or `--ca-file`.
 - `tls_min_days` (0..3650, 0 for none) warns while the verified certificate
   of an `https` URL or a `tls` target expires within that many days:
   `certificate_expiring`, a policy outcome, never a failed request.

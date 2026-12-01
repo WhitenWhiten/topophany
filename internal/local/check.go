@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/netip"
 	"net/url"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strconv"
@@ -82,7 +83,7 @@ func AsError(err error) *Error {
 
 // Adapters are the kinds of local check, in the order a client offers them:
 // a proxy engine's controller, then the network checks.
-var Adapters = []string{"mihomo", "http", "tcp", "tls", "icmp", "host"}
+var Adapters = []string{"mihomo", "http", "tcp", "tls", "icmp", "host", "dns", "tailscale", "wireguard", "cloudflared"}
 
 // answered is what an http check accepts when no status is expected: the
 // site answered, with a page or with where the page is. The probe follows no
@@ -99,21 +100,26 @@ var answered = []int{200, 201, 202, 203, 204, 205, 206, 301, 302, 303, 304, 307,
 // on an https or tls check, and MaxDurationMS of a slow answer on any
 // network check.
 type Check struct {
-	Host           *model.HostOptions `json:"host,omitempty"`
-	ID             string             `json:"id"`
-	Name           string             `json:"name"`
-	Adapter        string             `json:"adapter"`
-	URL            string             `json:"url"`
-	Target         string             `json:"target,omitempty"`
-	Interval       int                `json:"interval_seconds"`
-	Timeout        int                `json:"timeout_seconds"`
-	Stale          int                `json:"stale_seconds"`
-	RootProxy      string             `json:"root_proxy"`
-	ExpectedMode   string             `json:"expected_mode"`
-	ExpectedTUN    *bool              `json:"expected_tun"`
-	ExpectedStatus int                `json:"expected_status,omitempty"`
-	TLSMinDays     int                `json:"tls_min_days,omitempty"`
-	MaxDurationMS  int                `json:"max_duration_ms,omitempty"`
+	DNS            *model.DNSOptions         `json:"dns,omitempty"`
+	Tailscale      *model.TailscaleOptions   `json:"tailscale,omitempty"`
+	WireGuard      *model.WireGuardOptions   `json:"wireguard,omitempty"`
+	Cloudflared    *model.CloudflaredOptions `json:"cloudflared,omitempty"`
+	CAFile         string                    `json:"ca_file,omitempty"`
+	Host           *model.HostOptions        `json:"host,omitempty"`
+	ID             string                    `json:"id"`
+	Name           string                    `json:"name"`
+	Adapter        string                    `json:"adapter"`
+	URL            string                    `json:"url"`
+	Target         string                    `json:"target,omitempty"`
+	Interval       int                       `json:"interval_seconds"`
+	Timeout        int                       `json:"timeout_seconds"`
+	Stale          int                       `json:"stale_seconds"`
+	RootProxy      string                    `json:"root_proxy"`
+	ExpectedMode   string                    `json:"expected_mode"`
+	ExpectedTUN    *bool                     `json:"expected_tun"`
+	ExpectedStatus int                       `json:"expected_status,omitempty"`
+	TLSMinDays     int                       `json:"tls_min_days,omitempty"`
+	MaxDurationMS  int                       `json:"max_duration_ms,omitempty"`
 }
 
 // Engine says whether the check reads a proxy engine's controller, which
@@ -141,6 +147,19 @@ func (c Check) Validate() error {
 	if !config.ID(c.ID) || len(c.ID) > 64 || strings.TrimSpace(c.Name) == "" || len(c.Name) > 128 || secure.Text(c.Name) != c.Name || !slices.Contains(Adapters, c.Adapter) {
 		return fail("invalid_request")
 	}
+	if c.Host != nil && c.Adapter != "host" || (c.DNS != nil) != (c.Adapter == "dns") ||
+		(c.Tailscale != nil) != (c.Adapter == "tailscale") || (c.WireGuard != nil) != (c.Adapter == "wireguard") ||
+		c.Cloudflared != nil && c.Adapter != "cloudflared" {
+		return fail("invalid_request")
+	}
+	if c.CAFile != "" {
+		certificate := c.verifiesCertificate() ||
+			c.Adapter == "cloudflared" && strings.HasPrefix(c.URL, "https://") ||
+			c.DNS != nil && (c.DNS.Transport == "dot" || c.DNS.Transport == "doh")
+		if !certificate || !filepath.IsAbs(c.CAFile) || len(c.CAFile) > 2048 || secure.Text(c.CAFile) != c.CAFile {
+			return fail("invalid_request")
+		}
+	}
 	if c.Engine() {
 		if _, err := NormalizeURL(c.URL); err != nil {
 			return err
@@ -149,9 +168,6 @@ func (c Check) Validate() error {
 			return fail("invalid_request")
 		}
 	} else {
-		if c.Adapter != "host" && c.Host != nil {
-			return fail("invalid_request")
-		}
 		if _, err := c.address(); err != nil {
 			return err
 		}
@@ -210,11 +226,15 @@ func (c Check) verifiesCertificate() bool {
 // The other address field must be empty.
 func (c Check) address() (string, error) {
 	bad := fail("invalid_target")
-	if c.Adapter == "host" && c.URL == "" && c.Target == "" {
-		return "", nil
+	switch c.Adapter {
+	case "host", "tailscale", "wireguard":
+		if c.URL == "" && c.Target == "" {
+			return "", nil
+		}
+		return "", bad
 	}
 	raw, other := c.Target, c.URL
-	if c.Adapter == "http" {
+	if c.Adapter == "http" || c.Adapter == "cloudflared" {
 		raw, other = c.URL, c.Target
 	}
 	// "${" would name a topology address, which a local check has none of.
@@ -222,6 +242,11 @@ func (c Check) address() (string, error) {
 		return "", bad
 	}
 	switch c.Adapter {
+	case "dns":
+		// The native validator enforces the selected transport's address.
+		return raw, nil
+	case "cloudflared":
+		return NormalizeURL(raw)
 	case "http":
 		u, err := url.Parse(raw)
 		if err != nil || u.Opaque != "" || u.User != nil || u.Fragment != "" || u.RawFragment != "" || u.Hostname() == "" {
@@ -255,7 +280,7 @@ func (c Check) Normalized() Check {
 			c.URL = u
 		}
 	} else if a, err := c.address(); err == nil {
-		if c.Adapter == "http" {
+		if c.Adapter == "http" || c.Adapter == "cloudflared" {
 			c.URL = a
 		} else {
 			c.Target = a
@@ -335,12 +360,31 @@ func tokenEnv(id string) string { return "TOPO_LOCAL_TOKEN_" + id }
 func (c Check) model(token bool) model.Check {
 	if !c.Engine() {
 		address, _ := c.address()
-		x := model.Check{ID: c.ID, Name: c.Name, Kind: c.Adapter, Observer: Observer, Target: address, IntervalSeconds: c.Interval, TimeoutSeconds: c.Timeout, StaleSeconds: c.Stale, FailureThreshold: FailureThreshold, RecoveryThreshold: RecoveryThreshold, TLSMinDays: c.TLSMinDays, MaxDurationMS: c.MaxDurationMS, Host: c.Host}
-		if c.Adapter == "http" {
+		x := model.Check{ID: c.ID, Name: c.Name, Kind: c.Adapter, Observer: Observer, Target: address, CAFile: c.CAFile, IntervalSeconds: c.Interval, TimeoutSeconds: c.Timeout, StaleSeconds: c.Stale, FailureThreshold: FailureThreshold, RecoveryThreshold: RecoveryThreshold, TLSMinDays: c.TLSMinDays, MaxDurationMS: c.MaxDurationMS, Host: c.Host}
+		switch c.Adapter {
+		case "http":
 			x.HTTP.Status = slices.Clone(answered)
 			if c.ExpectedStatus != 0 {
 				x.HTTP.Status = []int{c.ExpectedStatus}
 			}
+		case "dns":
+			if c.DNS != nil {
+				x.DNS = *c.DNS
+				x.DNS.ExpectedIPs = slices.Clone(c.DNS.ExpectedIPs)
+				x.DNS.ExpectedRecords = slices.Clone(c.DNS.ExpectedRecords)
+			}
+		case "tailscale":
+			if c.Tailscale != nil {
+				x.Adapter.Peer, x.Adapter.TailscaleDiagnostic = c.Tailscale.Peer, c.Tailscale.Diagnostic
+			}
+		case "wireguard":
+			if c.WireGuard != nil {
+				opt := c.WireGuard
+				x.Adapter = model.AdapterOptions{Peer: opt.Peer, Interface: opt.Interface, ExpectedAllowedIPs: slices.Clone(opt.ExpectedAllowedIPs), ExpectedKeepaliveSeconds: opt.ExpectedKeepaliveSeconds}
+			}
+		case "cloudflared":
+			x.Target, x.ServerName = c.target()
+			x.Adapter.Cloudflared = c.Cloudflared
 		}
 		return x
 	}
@@ -378,6 +422,10 @@ func Config(checks []Check, withToken func(id string) bool) (model.Config, error
 		}
 		seen[x.ID] = true
 		c.Checks = append(c.Checks, x.model(x.Engine() && withToken != nil && withToken(x.ID)))
+		if x.Adapter == "host" && len(c.Nodes) == 0 {
+			c.Nodes = []model.Node{{ID: Observer, Name: ObserverName, Kind: "host"}}
+			c.Observers[0].Node = Observer
+		}
 	}
 	config.Defaults(&c)
 	if config.Validate(c) != nil {
