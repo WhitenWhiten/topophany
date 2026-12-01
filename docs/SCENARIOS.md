@@ -877,6 +877,10 @@ require both the target and candidate revisions from review. Named regressions:
 
 ### Recent usability regression boundaries
 
+- `TestEditorExternalBindingUsesSourceTransportAndSchedule` adds an external
+  source in the local editor, converts a network check to a resource binding,
+  updates the inherited schedule and refuses to delete a referenced source.
+
 - Structured CLI errors never include the flag parser's rejected values or
   usage text; explicit command help remains available. Covered by
   `TestStructuredErrorsSuppressFlagParserValues`.

@@ -217,6 +217,8 @@ func (m *Model) editKey(k string) {
 	switch k {
 	case "A":
 		m.applicationMenu()
+	case "S":
+		m.sourceMenu()
 	case "a":
 		def := map[int]string{tabTopology: "node", tabServices: "service", tabPaths: "path", tabChecks: "check", tabObservers: "observer"}[m.Tab]
 		if ok && row.Kind == "node" {
@@ -373,6 +375,9 @@ func (m *Model) choose(md *modal, i int) string {
 }
 
 func (m *Model) selectEntity(kind, id string) {
+	if kind == "source" {
+		return
+	}
 	if kind == "application" {
 		m.setTab(tabServices)
 		m.Application = id
@@ -674,13 +679,15 @@ func remove(c *model.Config, kind, id string) error {
 		c.Paths = without(c.Paths, id, func(n model.Path) string { return n.ID })
 	case "check":
 		c.Checks = without(c.Checks, id, func(n model.Check) string { return n.ID })
+	case "source":
+		c.Sources = without(c.Sources, id, func(s model.Source) string { return s.ID })
 	default:
 		return errors.New("not editable")
 	}
 	return nil
 }
 
-var checkKinds = config.EditableCheckKinds()
+var checkKinds = append(config.EditableCheckKinds(), "external")
 
 func (m *Model) openForm(kind, id string) {
 	// Browser viewers never author topology; omit forms and their builders.
@@ -723,6 +730,8 @@ func (m *Model) openForm(kind, id string) {
 		selected = first(nodes)
 	}
 	switch kind {
+	case "source":
+		m.sourceForm(f, id, idField, optional(observers))
 	case "node":
 		n := model.Node{Kind: "host"}
 		for _, x := range c.Nodes {
@@ -910,11 +919,12 @@ func (m *Model) openForm(kind, id string) {
 		}
 		idField(x.ID)
 		f.add("Name", x.Name, fText, "")
-		f.add("Observer", x.Observer, fChoice, "Executor that runs this probe", observers...)
+		native := func(f *Form) bool { return f.val("Kind") != "external" }
+		f.add("Observer", x.Observer, fChoice, "Executor that runs this probe", optional(observers)...).when = native
 		f.add("Kind", x.Kind, fChoice, "Probe type", checkKinds...)
-		remote := func(f *Form) bool { return f.val("Kind") != "host" }
+		remote := func(f *Form) bool { return native(f) && f.val("Kind") != "host" }
 		dials := func(f *Form) bool {
-			return !slices.Contains([]string{"host", "wireguard", "tailscale", "cloudflared"}, f.val("Kind"))
+			return native(f) && !slices.Contains([]string{"host", "wireguard", "tailscale", "cloudflared"}, f.val("Kind"))
 		}
 		f.add("Endpoint", x.Endpoint, fChoice, "Target endpoint (or set Target)", optional(ids(c.Endpoints, func(n model.Endpoint) string { return n.ID }))...).when = func(f *Form) bool { return remote(f) && f.val("Kind") != "cloudflare" }
 		f.add("Target", x.Target, fText, "Explicit override; otherwise the endpoint address").when = func(f *Form) bool { return dials(f) || f.val("Kind") == "cloudflared" }
@@ -925,9 +935,9 @@ func (m *Model) openForm(kind, id string) {
 		f.add("Link", x.Link, fChoice, "Declared link measured by this check", optional(ids(c.Links, func(n model.Link) string { return n.ID }))...).when = remote
 		f.add("Bind IP", x.BindIP, fText, "Local address used to initiate the connection").when = dials
 		f.add("Resolve IP", x.ResolveIP, fText, "Dial this address while keeping the configured Host and SNI").when = func(f *Form) bool { return dials(f) && f.val("Kind") != "icmp" }
-		f.add("Interval s", numStr(x.IntervalSeconds), fInt, "1…86400")
-		f.add("Timeout s", numStr(x.TimeoutSeconds), fInt, "1…300")
-		f.add("Stale s", numStr(x.StaleSeconds), fInt, "≥ interval")
+		f.add("Interval s", numStr(x.IntervalSeconds), fInt, "1…86400").when = native
+		f.add("Timeout s", numStr(x.TimeoutSeconds), fInt, "1…300").when = native
+		f.add("Stale s", numStr(x.StaleSeconds), fInt, "≥ interval").when = native
 		f.add("Fail after", numStr(x.FailureThreshold), fInt, "Consecutive failures before down (1…20)")
 		f.add("Recover after", numStr(x.RecoveryThreshold), fInt, "Consecutive successes before up (1…20)")
 		f.add("Policy after", numStr(x.PolicyThreshold), fInt, "Consecutive policy samples (0 = immediate, 1…20 explicit)")
@@ -989,6 +999,7 @@ func (m *Model) openForm(kind, id string) {
 		cloudflareFields(f, x, kindIs("cloudflare"))
 		cloudflaredFields(f, x, kindIs("cloudflared"))
 		editorAdapterFields(f, x.Adapter, kindIs)
+		externalFields(f, x.External, c.Sources, nodes, kindIs("external"))
 		f.add("Metrics selector", editorJSON(x.Adapter.Prometheus), fText, "JSON with metric name, labels and optional min or max").when = kindIs("prometheus")
 		f.add("Metrics bearer env", x.Adapter.TokenEnv, fText, "Environment variable on the executor").when = kindIs("prometheus")
 		f.add("gRPC service", x.GRPCService, fText, "Health service name. Blank checks the entire server.").when = kindIs("grpc-health")
@@ -1005,6 +1016,11 @@ func (m *Model) openForm(kind, id string) {
 			if x.Kind != original.Kind {
 				x.HTTP, x.DNS, x.Adapter = model.HTTPOptions{}, model.DNSOptions{}, model.AdapterOptions{}
 				x.External = nil
+			}
+			if x.Kind == "external" {
+				if err := commitExternalFields(f, c, &x); err != nil {
+					return err
+				}
 			}
 			nums := []*int{&x.IntervalSeconds, &x.TimeoutSeconds, &x.StaleSeconds, &x.FailureThreshold, &x.RecoveryThreshold, &x.PolicyThreshold, &x.TLSMinDays, &x.MaxDurationMS}
 			for i, label := range []string{"Interval s", "Timeout s", "Stale s", "Fail after", "Recover after", "Policy after", "TLS warning days", "Latency budget ms"} {

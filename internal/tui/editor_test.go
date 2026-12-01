@@ -123,6 +123,57 @@ func TestEditorApplicationLifecycleAndProbeKindChanges(t *testing.T) {
 	}
 }
 
+func TestEditorExternalBindingUsesSourceTransportAndSchedule(t *testing.T) {
+	m, _ := editorModel(t)
+	m.Key("S")
+	m.Key("a")
+	form := m.modal.form
+	form.get("ID").value = "dashboard"
+	form.get("Adapter").value = "nezha"
+	form.get("Target").value = "https://dashboard.example"
+	form.get("Credential environment").value = "NEZHA_TOKEN"
+	form.get("Interval s").value = "25"
+	m.Key("ctrl-s")
+	if m.modal != nil {
+		t.Fatal(m.modal.form.err)
+	}
+	m.openForm("check", "home-http")
+	form = m.modal.form
+	form.get("Kind").value = "external"
+	form.get("Source").value = "dashboard"
+	form.get("External object").value = "4"
+	form.get("External node").value = "dmit"
+	form.get("Resource assertions").value = `{"cpu_percent_max":0}`
+	m.Key("ctrl-s")
+	if m.modal != nil {
+		t.Fatal(m.modal.form.err)
+	}
+	check, _ := config.Check(m.Edit.Config, "home-http")
+	if check.External == nil || check.External.Object != "4" || check.Observer != "home" || check.IntervalSeconds != 25 ||
+		check.Path != "" || check.Endpoint != "" || check.HTTP.Method != "" ||
+		check.External.Assertions.CPUPercentMax == nil || *check.External.Assertions.CPUPercentMax != 0 {
+		t.Fatalf("check did not inherit source configuration: %+v", check)
+	}
+	m.openForm("source", "dashboard")
+	m.modal.form.get("Interval s").value = "30"
+	m.Key("ctrl-s")
+	if m.modal != nil {
+		t.Fatal(m.modal.form.err)
+	}
+	check, _ = config.Check(m.Edit.Config, "home-http")
+	if check.IntervalSeconds != 30 {
+		t.Fatal("binding did not follow the changed source interval")
+	}
+	m.Key("S")
+	m.Key("down")
+	m.Key("enter")
+	m.Key("d")
+	m.Key("y")
+	if len(m.Edit.Config.Sources) != 1 {
+		t.Fatal("deleted a source that still had a binding")
+	}
+}
+
 func TestEditorTraceFieldsRoundTrip(t *testing.T) {
 	m, _ := editorModel(t)
 	id := m.Edit.Config.Checks[0].ID

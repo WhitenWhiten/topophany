@@ -553,6 +553,10 @@ func (m *Model) Key(k string) string {
 		m.Debug = !m.Debug
 	case "a", "A", "e", "d", "delete":
 		m.editKey(k)
+	case "S":
+		if m.Edit != nil {
+			m.editKey(k)
+		}
 	case "ctrl-s", "w":
 		if m.Edit != nil {
 			m.save()
