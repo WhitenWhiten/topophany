@@ -7,13 +7,15 @@ import (
 	"github.com/WhitenWhiten/topophany/internal/secure"
 	"io"
 	"os"
+	"path/filepath"
 )
 
 func (a *App) importTopology(args []string) error {
 	f := a.flags("import")
-	format := f.String("format", "", "ssh, compose (rendered JSON), or tailscale (status JSON)")
+	format := f.String("format", "", "ssh, compose (YAML or rendered JSON), or tailscale (status JSON)")
 	input := f.String("input", "", "local inventory file; no commands are executed")
 	output := f.String("output", "", "new topology path; omit for candidate report")
+	into := f.String("into", "", "merge paused candidates into a reviewed topology")
 	host := f.String("host", "", "reviewed deployment host for Compose published ports")
 	pos, err := parseMixed(f, args)
 	if err != nil {
@@ -42,12 +44,33 @@ func (a *App) importTopology(args []string) error {
 	if err != nil {
 		return err
 	}
+	var version config.FileVersion
+	mode := os.FileMode(0600)
+	if *into != "" {
+		_, sourceVersion, err := config.ReadFileVersion(*into)
+		if err != nil {
+			return err
+		}
+		base, err := config.Load(*into)
+		if err != nil {
+			return err
+		}
+		if result.Config, err = importer.Merge(base, result.Config); err != nil {
+			return err
+		}
+		if *output == "" || filepath.Clean(*output) == filepath.Clean(*into) {
+			*output, version = *into, sourceVersion
+			if info, err := os.Stat(*into); err == nil {
+				mode = config.WriteMode(result.Config, info.Mode())
+			}
+		}
+	}
 	if *output != "" {
 		data, err := secure.MarshalJSON(result.Config, "  ")
 		if err != nil {
 			return err
 		}
-		if _, err = config.CommitFile(*output, config.FileVersion{}, append(data, '\n'), 0600); err != nil {
+		if _, err = config.CommitFile(*output, version, append(data, '\n'), mode); err != nil {
 			return err
 		}
 	}

@@ -37,6 +37,7 @@
 | JSON comments preserve offsets. Structured validation identifies semantic fields without printing their private values. | `TestJSONCommentsAndSemanticFieldDiagnostics` |
 | Profile lifecycle commands preserve credentials privately. Shell completion generates offline suggestions for nested commands. | `TestProfileLifecycleDoesNotPrintCredentials`, `TestShellCompletionUsesOfflineCommandSuggestions` |
 | An unsuccessful update restores the prior healthy binary and leaves the version floor at the last healthy release. The signed catalog lifetime stays bounded by trusted local policy. | `TestHelperFailedHealthRestoresBinaryWithoutRestoringData`, `TestCatalogLifetimeCanBeBoundedByLocalPublisherRoot` |
+| SSH defaults and Compose published ports produce paused candidates. Reapplying an identical inventory keeps the existing topology intact. | `TestImportCandidates`, `TestInventoryMergeIsPausedAndIdempotent` |
 
 ## Opt-in management regressions (1.7.0)
 

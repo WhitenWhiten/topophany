@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"path"
 	"sort"
 	"strconv"
 	"strings"
@@ -106,137 +107,147 @@ func hostOK(s string) bool {
 	}
 	return true
 }
+
+type sshBlock struct {
+	patterns          []string
+	host, port, proxy string
+	ignored           bool
+}
+
+func (b sshBlock) matches(alias string) bool {
+	if b.ignored {
+		return false
+	}
+	if len(b.patterns) == 0 {
+		return true
+	}
+	positive := false
+	for _, pattern := range b.patterns {
+		negative := strings.HasPrefix(pattern, "!")
+		pattern = strings.TrimPrefix(pattern, "!")
+		matched, err := path.Match(strings.ToLower(pattern), strings.ToLower(alias))
+		if err != nil {
+			return false
+		}
+		if matched && negative {
+			return false
+		}
+		positive = positive || matched
+	}
+	return positive
+}
+
 func (r *Result) ssh(raw []byte) error {
-	type block struct {
-		aliases    []string
-		host, port string
-		blocked    bool
-	}
-	var current block
-	// OpenSSH takes the first value of each option across every matching
-	// block. Collect declarations before emitting a target so later blocks
-	// can supply a missing port or prohibit an otherwise direct route.
-	hosts := map[string]block{}
-	order := []string{}
-	flush := func() error {
-		for _, alias := range current.aliases {
-			if !hostOK(alias) {
-				continue
-			}
-			previous, exists := hosts[alias]
-			if !exists {
-				if len(hosts) >= 1024 {
-					return errors.New("SSH host budget exceeded")
-				}
-				order = append(order, alias)
-			}
-			if previous.host == "" {
-				previous.host = current.host
-			}
-			if previous.port == "" {
-				previous.port = current.port
-			}
-			previous.blocked = previous.blocked || current.blocked
-			hosts[alias] = previous
+	blocks := []sshBlock{{}}
+	aliases, declared := []string{}, map[string]bool{}
+	partial := false
+	for i, source := range strings.Split(string(raw), "\n") {
+		if i >= 10000 {
+			return errors.New("SSH line budget exceeded")
 		}
-		return nil
-	}
-	if len(strings.Split(string(raw), "\n")) > 10000 {
-		return errors.New("SSH line budget exceeded")
-	}
-	globalBlocked := false
-	for _, line := range strings.Split(string(raw), "\n") {
-		line = strings.TrimSpace(strings.SplitN(line, "#", 2)[0])
-		if line == "" {
-			continue
-		}
+		line := strings.TrimSpace(strings.SplitN(source, "#", 2)[0])
 		words := strings.Fields(strings.Replace(line, "=", " ", 1))
 		if len(words) < 2 {
 			continue
 		}
-		key := strings.ToLower(words[0])
-		switch key {
+		current := &blocks[len(blocks)-1]
+		switch strings.ToLower(words[0]) {
 		case "host":
-			if err := flush(); err != nil {
-				return err
-			}
-			current = block{aliases: words[1:], blocked: globalBlocked}
-			for _, alias := range current.aliases {
-				if !hostOK(alias) {
-					globalBlocked = true
-					current.blocked = true
-					r.Warnings = append(r.Warnings, "ssh_patterns_not_expanded")
+			blocks = append(blocks, sshBlock{patterns: words[1:]})
+			for _, alias := range words[1:] {
+				key := strings.ToLower(alias)
+				if hostOK(alias) && !declared[key] {
+					if len(aliases) >= 1024 {
+						return errors.New("SSH host budget exceeded")
+					}
+					declared[key] = true
+					aliases = append(aliases, alias)
 				}
 			}
-		case "match", "include":
-			globalBlocked = true
-			current.blocked = true
-			r.Warnings = append(r.Warnings, "ssh_conditional_or_include_not_executed")
+		case "match":
+			blocks = append(blocks, sshBlock{ignored: true})
+			partial = true
+		case "include":
+			partial = true
 		case "hostname":
-			if len(current.aliases) == 0 {
-				globalBlocked = true
-			}
 			if current.host == "" {
 				current.host = words[1]
 			}
 		case "port":
-			if len(current.aliases) == 0 {
-				globalBlocked = true
-			}
 			if current.port == "" {
 				current.port = words[1]
 			}
 		case "proxycommand", "proxyjump":
-			current.blocked = true
-			if len(current.aliases) == 0 {
-				globalBlocked = true
+			if current.proxy == "" {
+				current.proxy = "blocked"
+				if len(words) == 2 && strings.EqualFold(words[1], "none") {
+					current.proxy = "none"
+				}
 			}
 		}
 	}
-	if err := flush(); err != nil {
-		return err
+	if partial {
+		r.Warnings = append(r.Warnings, "ssh_conditional_or_include_not_executed")
 	}
-	for _, alias := range order {
-		host := hosts[alias]
+	for _, alias := range aliases {
 		node := r.node("ssh", alias)
 		r.service(node, alias)
-		if globalBlocked {
-			continue
+		var host, port, proxy string
+		for _, b := range blocks {
+			if !b.matches(alias) {
+				continue
+			}
+			if host == "" {
+				host = b.host
+			}
+			if port == "" {
+				port = b.port
+			}
+			if proxy == "" {
+				proxy = b.proxy
+			}
 		}
-		target, port := host.host, host.port
-		if target == "" {
-			target = alias
+		if host == "" && !partial {
+			host = alias
 		}
 		if port == "" {
 			port = "22"
 		}
 		n, err := strconv.Atoi(port)
-		if host.blocked || !hostOK(target) || err != nil || n < 1 || n > 65535 {
+		if proxy == "blocked" || !hostOK(host) || err != nil || n < 1 || n > 65535 {
 			r.Warnings = append(r.Warnings, "ssh_target_requires_manual_route_review")
 			continue
 		}
-		r.check(node, "SSH banner "+alias, net.JoinHostPort(target, port), "ssh-banner")
-	}
-	// Unsupported global/conditional sections may affect earlier blocks too.
-	if globalBlocked {
-		r.Config.Checks = nil
-		r.Warnings = append(r.Warnings, "ssh_ambiguous_context_inventory_only")
+		r.check(node, "SSH banner "+alias, net.JoinHostPort(host, port), "ssh-banner")
 	}
 	return nil
 }
+
+type composeInventory struct {
+	Services map[string]composeService `json:"services"`
+}
+
+type composeService struct {
+	Ports []json.RawMessage `json:"ports"`
+}
+
 func (r *Result) compose(raw []byte, host string) error {
 	if !hostOK(host) {
 		return errors.New("Compose requires --host with the reviewed deployment host")
 	}
-	if secure.JSONBudget(raw) != nil {
-		return errors.New("Compose input must be bounded rendered JSON")
+	var data composeInventory
+	if strings.HasPrefix(strings.TrimSpace(string(raw)), "{") {
+		if secure.JSONBudget(raw) != nil || json.Unmarshal(raw, &data) != nil {
+			return errors.New("invalid rendered Compose JSON")
+		}
+	} else {
+		var err error
+		if data, err = readComposeYAML(raw); err != nil {
+			return err
+		}
+		r.Warnings = append(r.Warnings, "compose_yaml_inventory_omits_includes_and_expansions")
 	}
-	var data struct {
-		Services map[string]struct {
-			Ports []json.RawMessage `json:"ports"`
-		} `json:"services"`
-	}
-	if json.Unmarshal(raw, &data) != nil || len(data.Services) > 1024 {
+	if len(data.Services) > 1024 {
 		return errors.New("invalid Compose service inventory")
 	}
 	names := make([]string, 0, len(data.Services))
