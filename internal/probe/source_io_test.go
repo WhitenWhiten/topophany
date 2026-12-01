@@ -2,14 +2,43 @@ package probe
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 
 	"github.com/WhitenWhiten/topophany/internal/model"
+	"github.com/WhitenWhiten/topophany/internal/source"
 )
+
+type interruptedSourceBody struct{}
+
+func (interruptedSourceBody) Read([]byte) (int, error) { return 0, syscall.ECONNRESET }
+func (interruptedSourceBody) Close() error             { return nil }
+
+type interruptedSourceTransport struct{}
+
+func (interruptedSourceTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: 200, Body: interruptedSourceBody{}, Header: make(http.Header)}, nil
+}
+
+func TestSourceBodyReadFailureIsTransportError(t *testing.T) {
+	src := model.Source{ID: "source", Target: "https://probe.invalid/", MaxResponseBytes: 16, MaxPages: 1}
+	sio, err := newSourceIO(model.Config{}, src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sio.(*sourceIO).client.Transport = interruptedSourceTransport{}
+	if _, err = sio.Get(context.Background(), src, "", nil, 16); source.Code(err) != "transport_error" {
+		t.Fatalf("body read failure = %v", err)
+	}
+	if _, err = readAtMost(io.LimitReader(strings.NewReader("too long"), 8), 4); err != errBodyTooLarge {
+		t.Fatalf("oversized body = %v", err)
+	}
+}
 
 func TestSourceIOStaysOnOriginBoundsBodiesAndDoesNotRedirect(t *testing.T) {
 	var next int32

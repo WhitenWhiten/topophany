@@ -76,6 +76,9 @@ func (s *Session) Record(generation, id string, started, finished time.Time, rea
 		}
 		normalized, e := admission.External(o, x, src, admission.Window{Now: received, Future: s.high, MaxAge: 24 * time.Hour, Skew: 30 * time.Second})
 		if e != nil {
+			if admission.Code(e) == "external_report_time_out_of_range" {
+				return fail("report_time_out_of_range")
+			}
 			return fail("upstream_incompatible")
 		}
 		o.External.Report = normalized

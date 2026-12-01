@@ -119,10 +119,10 @@ func (io *sourceIO) Get(ctx context.Context, s model.Source, page string, header
 	defer resp.Body.Close()
 	body, err := readAtMost(resp.Body, maxBytes)
 	if err != nil {
-		if ctx.Err() != nil || errors.Is(err, stdio.ErrUnexpectedEOF) {
-			return source.Response{}, source.NewError("transport_error", "source response read failed")
+		if errors.Is(err, errBodyTooLarge) {
+			return source.Response{}, source.NewError("response_budget", "source response exceeded its byte budget")
 		}
-		return source.Response{}, source.NewError("response_budget", "source response exceeded its byte budget")
+		return source.Response{}, source.NewError("transport_error", "source response read failed")
 	}
 	return source.Response{RetryAfter: resp.Header.Get("Retry-After"), Status: resp.StatusCode, ContentType: resp.Header.Get("Content-Type"), Body: body}, nil
 }
@@ -177,6 +177,8 @@ func hasHeaderBreak(s string) bool {
 	return false
 }
 
+var errBodyTooLarge = errors.New("read limit exceeded")
+
 // readAtMost bounds a body with a hard read cap, including a peer that
 // ignores Content-Length.
 func readAtMost(r stdio.Reader, limit int64) ([]byte, error) {
@@ -188,7 +190,7 @@ func readAtMost(r stdio.Reader, limit int64) ([]byte, error) {
 		return nil, err
 	}
 	if int64(len(b)) > limit {
-		return nil, errors.New("read limit exceeded")
+		return nil, errBodyTooLarge
 	}
 	return b, nil
 }

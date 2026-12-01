@@ -101,6 +101,19 @@ func TestSessionMatchesStoreAndDoesNotRenewOldData(t *testing.T) {
 		t.Fatal("snapshot aliases session")
 	}
 }
+
+func TestFutureReportCanBeRetried(t *testing.T) {
+	now := time.Date(2026, 10, 21, 12, 0, 0, 0, time.UTC)
+	s, p := pausedSession(t, Options{Now: func() time.Time { return now }})
+	id := p.Sources[0].Source.ID
+	err := s.Record(s.generation, id, now, now, []source.Reading{resourceReading(now.Add(time.Minute), "future")}, nil)
+	if problem := AsError(err); problem.Code != "report_time_out_of_range" || !problem.Retryable {
+		t.Fatalf("future report error = %+v", problem)
+	}
+	if err = s.Record(s.generation, id, now, now, []source.Reading{resourceReading(now, "current")}, nil); err != nil {
+		t.Fatal(err)
+	}
+}
 func TestSessionFailureIsolatesAndExpires(t *testing.T) {
 	h := fixtureHub(t)
 	st := testStore(t)

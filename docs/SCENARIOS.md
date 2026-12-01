@@ -3,6 +3,7 @@
 | Scenario and invariant | Automated evidence |
 | --- | --- |
 | Fresh, confirmed external resource assertions open a reported policy incident. Stale reports and upstream status do not open measured incidents. | `TestExternalResourcePolicyUsesIndependentStats` |
+| A body read interrupted by transport and a report outside the clock window are retried without admitting invalid evidence. | `TestSourceBodyReadFailureIsTransportError`, `TestFutureReportCanBeRetried` |
 
 ## Opt-in management regressions (1.7.0)
 
