@@ -151,22 +151,29 @@ func consumeReplica(ctx context.Context, data string, apply func(string, replica
 	if err := readReplicaFile(filepath.Join(dir, "request.json"), &req); err != nil {
 		return err
 	}
+	// The scratch container has only its data volume. A single writer owns
+	// this request. A retry removes its interrupted copy before opening it.
+	scratch := filepath.Join(data, ".replica-work-"+secure.Hash(req.ID))
+	if err := os.RemoveAll(scratch); err != nil {
+		return err
+	}
 	receiptPath := filepath.Join(data, replicaResult)
 	var old replicaReceipt
 	if readReplicaFile(receiptPath, &old) == nil && old.ID == req.ID {
 		return os.RemoveAll(dir)
 	}
-	scratch, err := os.MkdirTemp("", "topophany-replica-")
-	if err != nil {
+	if err := os.Mkdir(scratch, 0700); err != nil {
 		return err
 	}
-	defer os.RemoveAll(scratch)
-	if err = bootstrap.RestrictPrivateDirectory(ctx, scratch); err != nil {
-		return err
+	if err := bootstrap.RestrictPrivateDirectory(ctx, scratch); err != nil {
+		return errors.Join(err, os.RemoveAll(scratch))
 	}
 	var result historySyncResult
 	if err = copyReplicaFiles(ctx, dir, scratch); err == nil {
 		result, err = apply(scratch, req)
+	}
+	if cleanup := os.RemoveAll(scratch); cleanup != nil {
+		return errors.Join(err, cleanup)
 	}
 	if ctx.Err() != nil {
 		return ctx.Err()

@@ -84,11 +84,7 @@ func (a *App) syncHistory(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	parent := ""
-	if *live {
-		parent = *to
-	}
-	stage, err := os.MkdirTemp(parent, ".replica-stage-")
+	stage, err := os.MkdirTemp(*to, ".replica-stage-")
 	if err != nil {
 		return err
 	}

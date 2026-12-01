@@ -52,15 +52,22 @@ func TestLiveReplicaProcessesSeparateServiceUID(t *testing.T) {
 	}
 	testLiveReplicaProcesses(t, func(dir, binary string) func(*exec.Cmd) {
 		const uid = 65534
+		temp, err := filepath.Abs(os.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
 		for _, leaf := range []string{dir, filepath.Dir(binary)} {
-			for parent := filepath.Dir(leaf); parent != os.TempDir() && parent != "/"; parent = filepath.Dir(parent) {
-				if err := os.Chmod(parent, 0755); err != nil {
+			parent := filepath.Clean(leaf)
+			relative, err := filepath.Rel(temp, parent)
+			if err != nil || !filepath.IsLocal(relative) || relative == "." {
+				t.Fatalf("fixture outside temporary directory: %s", leaf)
+			}
+			for parent != temp {
+				if err := os.Chmod(parent, 0711); err != nil {
 					t.Fatal(err)
 				}
+				parent = filepath.Dir(parent)
 			}
-		}
-		if err := os.Chmod(filepath.Dir(binary), 0755); err != nil {
-			t.Fatal(err)
 		}
 		if err := filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
 			if err != nil {
@@ -71,6 +78,7 @@ func TestLiveReplicaProcessesSeparateServiceUID(t *testing.T) {
 			t.Fatal(err)
 		}
 		return func(cmd *exec.Cmd) {
+			cmd.Env = append(os.Environ(), "TMPDIR="+filepath.Join(dir, "no-system-temp"))
 			cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uid, Gid: uid}}
 		}
 	})

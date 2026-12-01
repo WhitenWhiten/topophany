@@ -46,6 +46,7 @@ func TestHistorySyncWithSmallerTarget(t *testing.T) {
 	if e = d.Close(); e != nil {
 		t.Fatal(e)
 	}
+	t.Setenv("TMPDIR", filepath.Join(dst, "no-system-temp"))
 	out, _, e := invoke("", "sync", "--from", src, "--to", dst, "--config", path, "--max-history", "10")
 	if e != nil {
 		t.Fatal(e)
