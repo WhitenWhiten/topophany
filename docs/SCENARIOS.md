@@ -33,6 +33,7 @@
 | Credentialed HTTPS can present a client certificate and Basic Auth. WebSocket health requires a matching upgrade challenge response. | `TestHTTPClientCertificateAndBasicAuth`, `TestWebSocketProbeVerifiesUpgradeChallenge` |
 | Stream DNS takes its configured proxy path. UDP with a stream proxy is refused without fallback. | `TestDNSStreamUsesConfiguredProxy` |
 | CNAME, TXT, MX, NS and SRV queries validate their matching records and report counts without storing record text. | `TestDNSRecordTypesAndAssertions` |
+| A metrics check uses exactly one finite selected series and withholds raw labels and credentials. | `TestPrometheusCheckUsesOneSelectedSeriesAndReportsPolicy` |
 | Collector readiness reflects durable storage, the incident ledger and the alert queue. Metrics report aggregate capacity and authorization denials. | `TestReadinessAndCollectorMetrics` |
 | Host inode, swap and load assertions can be violated independently. An unavailable reading never passes its assertion. | `TestHostInodeSwapAndLoadThresholds` |
 | Local CLI checks can be saved, executed from a terminal source, and removed without a collector or changes to other checks. | `TestLocalCLIUsesSavedChecksWithoutACollector` |

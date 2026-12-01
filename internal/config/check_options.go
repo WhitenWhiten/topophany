@@ -16,6 +16,19 @@ func cloneCheckOptions(x model.Check) model.Check {
 		h := *x.Host
 		x.Host = &h
 	}
+	if p := x.Adapter.Prometheus; p != nil {
+		v := *p
+		v.Labels = maps.Clone(p.Labels)
+		if p.Min != nil {
+			minimum := *p.Min
+			v.Min = &minimum
+		}
+		if p.Max != nil {
+			maximum := *p.Max
+			v.Max = &maximum
+		}
+		x.Adapter.Prometheus = &v
+	}
 	if x.External != nil {
 		b := *x.External
 		if x.External.Assertions != nil {
@@ -96,6 +109,10 @@ func publicCheckOptions(x model.Check) model.Check {
 	x.HTTP.BasicAuthUserEnv, x.HTTP.BasicAuthPasswordEnv = "", ""
 	x.HTTP.ClientCertFile, x.HTTP.ClientKeyFile = "", ""
 	x.Adapter.TokenEnv = ""
+	if p := x.Adapter.Prometheus; p != nil {
+		p.BasicAuthUserEnv, p.BasicAuthPasswordEnv = "", ""
+		p.Labels = nil
+	}
 	if ref := x.Adapter.ProviderReference; ref != nil {
 		ref.URL, ref.TokenEnv, ref.CAFile = PublicURL(ref.URL), "", ""
 	}

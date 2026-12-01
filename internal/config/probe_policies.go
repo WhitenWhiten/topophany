@@ -10,6 +10,9 @@ import (
 )
 
 func ValidateProbePolicies(c model.Config, x model.Check) error {
+	if x.Adapter.Prometheus != nil && x.Kind != "prometheus" {
+		return errors.New("adapter.prometheus requires a prometheus check")
+	}
 	if x.HTTP.FollowRedirects < 0 || x.HTTP.FollowRedirects > 5 {
 		return errors.New("follow_redirects must be 0..5")
 	}

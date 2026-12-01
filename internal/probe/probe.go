@@ -24,6 +24,7 @@ import (
 	"github.com/WhitenWhiten/topophany/internal/adapters/cloudflare"
 	"github.com/WhitenWhiten/topophany/internal/adapters/cloudflared"
 	"github.com/WhitenWhiten/topophany/internal/adapters/mihomo"
+	"github.com/WhitenWhiten/topophany/internal/adapters/prometheus"
 	"github.com/WhitenWhiten/topophany/internal/config"
 	"github.com/WhitenWhiten/topophany/internal/model"
 	"github.com/WhitenWhiten/topophany/internal/secure"
@@ -76,7 +77,7 @@ func (r Runner) Run(ctx context.Context, c model.Config, x model.Check) model.Ob
 		o.Outcome, o.Code, o.Detail = "error", "invalid_http_headers", "invalid local HTTP header configuration"
 		return o
 	}
-	if (x.Kind == "http" || x.Kind == "mihomo" || x.Kind == "cloudflare") && config.HTTPCredentials(c, x) != nil {
+	if (x.Kind == "http" || x.Kind == "mihomo" || x.Kind == "cloudflare" || x.Kind == "prometheus") && config.HTTPCredentials(c, x) != nil {
 		o.Outcome, o.Code, o.Detail = "error", "insecure_http_credentials", "credentials require encrypted transport"
 		return o
 	}
@@ -132,6 +133,11 @@ func (r Runner) Run(ctx context.Context, c model.Config, x model.Check) model.Ob
 		o.PathEvidence = "local_host_runtime_reported"
 		delete(o.Facts, "connection_semantics")
 		e = r.host(ctx, x, &o)
+	case "prometheus":
+		o.Evidence = "reported"
+		o.PathEvidence = prometheus.PathEvidence
+		delete(o.Facts, "connection_semantics")
+		e = r.prometheus(ctx, d, x, target, &o)
 	case "external":
 		// The source runtime is wired through the runner. Reaching this
 		// native check path means no source adapter was installed; refuse

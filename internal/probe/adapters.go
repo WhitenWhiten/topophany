@@ -13,11 +13,34 @@ import (
 	"github.com/WhitenWhiten/topophany/internal/adapters/cloudflare"
 	"github.com/WhitenWhiten/topophany/internal/adapters/cloudflared"
 	"github.com/WhitenWhiten/topophany/internal/adapters/mihomo"
+	"github.com/WhitenWhiten/topophany/internal/adapters/prometheus"
 	"github.com/WhitenWhiten/topophany/internal/adapters/tailscale"
 	"github.com/WhitenWhiten/topophany/internal/adapters/wireguard"
 	"github.com/WhitenWhiten/topophany/internal/config"
 	"github.com/WhitenWhiten/topophany/internal/model"
 )
+
+func (r Runner) prometheus(ctx context.Context, d Dialer, x model.Check, target string, o *model.Observation) error {
+	u, err := url.Parse(target)
+	if err != nil {
+		return local("setup", "invalid_adapter_url")
+	}
+	name := u.Hostname()
+	if x.ServerName != "" {
+		name = x.ServerName
+	}
+	tlsConfig, err := TLSConfig(name, x.CAFile)
+	if err != nil {
+		return err
+	}
+	tr := restrictedTransport(tlsConfig, 0)
+	defer tr.CloseIdleConnections()
+	tr.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		return d.DialContext(ctx, network, pinned(address, x.ResolveIP))
+	}
+	client := &http.Client{Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	return prometheus.Collect(ctx, client, r.Secret, x, target, o)
+}
 
 // The supplied transport preserves the check's explicit route and TLS policy.
 func (r Runner) mihomo(ctx context.Context, d Dialer, x model.Check, target string, o *model.Observation) error {

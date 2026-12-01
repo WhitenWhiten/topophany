@@ -73,7 +73,8 @@ func ProxyCredentials(p model.Proxy, index int) error {
 // adapter token, an environment-backed request header or a target's query,
 // where a hop it was not meant for can read it.
 func HTTPCredentials(c model.Config, x model.Check) error {
-	if x.HTTP.BearerEnv == "" && x.HTTP.BasicAuthUserEnv == "" && x.Adapter.TokenEnv == "" && len(x.HTTP.RequestHeaders) == 0 && len(x.HTTP.RequestHeaderEnvs) == 0 && !TargetQuery(c, x) {
+	metricsAuth := x.Adapter.Prometheus != nil && x.Adapter.Prometheus.BasicAuthPasswordEnv != ""
+	if x.HTTP.BearerEnv == "" && x.HTTP.BasicAuthUserEnv == "" && x.Adapter.TokenEnv == "" && !metricsAuth && len(x.HTTP.RequestHeaders) == 0 && len(x.HTTP.RequestHeaderEnvs) == 0 && !TargetQuery(c, x) {
 		return nil
 	}
 	u, err := url.Parse(Target(c, x))

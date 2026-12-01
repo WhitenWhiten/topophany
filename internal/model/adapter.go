@@ -1,6 +1,7 @@
 package model
 
 type AdapterOptions struct {
+	Prometheus               *PrometheusOptions       `json:"prometheus,omitempty"`
 	TokenEnv                 string                   `json:"token_env,omitempty"`
 	RootProxy                string                   `json:"root_proxy,omitempty"`
 	ExpectedMode             string                   `json:"expected_mode,omitempty"`

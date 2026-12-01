@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 
+	"github.com/WhitenWhiten/topophany/internal/adapters/prometheus"
 	"github.com/WhitenWhiten/topophany/internal/model"
 )
 
@@ -38,6 +39,14 @@ var nativeKinds = []checkKind{
 	{"host", optionHost, false, nil},
 	{"cloudflared", optionAdapter, false, validateCloudflaredCheck},
 	{"cloudflare", optionAdapter, true, validateCloudflareCheck},
+	{"prometheus", optionAdapter, true, validatePrometheusCheck},
+}
+
+func validatePrometheusCheck(c model.Config, x model.Check) error {
+	if err := HTTPCredentials(c, x); err != nil {
+		return err
+	}
+	return prometheus.Validate(x, Target(c, x))
 }
 
 func checkKindOf(name string) (checkKind, bool) {

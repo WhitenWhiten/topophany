@@ -37,6 +37,10 @@ read-only. The connector's own statement is reported evidence about the tunnel
 session and never proves that the service behind it answers. See
 [cloudflared](cloudflared/README.md).
 
+`prometheus` reads one selected metric from a bounded Prometheus or OpenMetrics
+text response. Selectors and authentication stay private. Thresholds apply to
+the reported sample. [Prometheus check](prometheus/README.md)
+
 Supabase currently uses the shared topology model and ordinary HTTP checks.
 Add its adapter directory when introducing actual platform-specific behavior.
 Future cloud API collection belongs in the relevant platform directory with

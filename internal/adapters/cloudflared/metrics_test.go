@@ -1,6 +1,7 @@
 package cloudflared
 
 import (
+	"github.com/WhitenWhiten/topophany/internal/adapters/promtext"
 	"os"
 	"path/filepath"
 	"slices"
@@ -248,7 +249,7 @@ func FuzzMetrics(f *testing.F) {
 		"build_info{version=\"2026.10.0\"} 1",
 		"cloudflared_tunnel_ha_connections{",
 		"cloudflared_tunnel_ha_connections{} 1",
-		`cloudflared_tunnel_ha_connections{a="` + strings.Repeat("x", maxMetricLabelValue+1) + `"} 1`,
+		`cloudflared_tunnel_ha_connections{a="` + strings.Repeat("x", promtext.MaxLabelValue+1) + `"} 1`,
 		"cloudflared_tunnel_total_requests 999999999999999999",
 	} {
 		f.Add([]byte(seed))
@@ -331,11 +332,11 @@ func TestParseMetricsExponentCounter(t *testing.T) {
 // escaped quotes cannot allocate past 256 bytes, and the line is skipped
 // while later lines still parse.
 func TestParseMetricsLabelValueBound(t *testing.T) {
-	within := strings.Repeat(`\"`, maxMetricLabelValue)
+	within := strings.Repeat(`\"`, promtext.MaxLabelValue)
 	m := ParseMetrics([]byte(`cloudflared_tunnel_ha_connections{label="` + within + `"} 4` + "\n"))
 	countOf(t, m.HAConnections, 4)
 
-	over := strings.Repeat(`\"`, maxMetricLabelValue+1)
+	over := strings.Repeat(`\"`, promtext.MaxLabelValue+1)
 	m = ParseMetrics([]byte(`cloudflared_tunnel_ha_connections{label="` + over + `"} 4` + "\ncloudflared_tunnel_ha_connections 5\n"))
 	countOf(t, m.HAConnections, 5)
 }

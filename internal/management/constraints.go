@@ -190,6 +190,9 @@ func SecretsAvailable(c model.Config, observer string) error {
 		names[x.HTTP.BasicAuthUserEnv] = true
 		names[x.HTTP.BasicAuthPasswordEnv] = true
 		names[x.Adapter.TokenEnv] = true
+		if p := x.Adapter.Prometheus; p != nil {
+			names[p.BasicAuthUserEnv], names[p.BasicAuthPasswordEnv] = true, true
+		}
 		for _, name := range x.HTTP.RequestHeaderEnvs {
 			names[name] = true
 		}

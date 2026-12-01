@@ -6,19 +6,18 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/WhitenWhiten/topophany/internal/adapters/promtext"
 )
 
 // MetricsBudget is the most a /metrics body may be. The live capture was
 // 16 KiB; 1 MiB leaves room for the exporter's unrelated Go and process
 // families without letting a foreign listener fill memory.
-const MetricsBudget = 1 << 20
+const MetricsBudget = promtext.Budget
 
 // Bounds for one exposition line. A line over these is skipped whole, so a
 // single hostile sample cannot allocate without limit.
 const (
-	maxMetricLabels        = 32
-	maxMetricLabelName     = 64
-	maxMetricLabelValue    = 256
 	maxMetricIntegerDigits = 18
 	maxConnectorVersion    = 24
 )
@@ -83,26 +82,8 @@ func ParseMetrics(body []byte) Metrics {
 		return m
 	}
 	colos := map[string]bool{}
-	for len(body) > 0 {
-		var line []byte
-		if i := bytes.IndexByte(body, '\n'); i >= 0 {
-			line, body = body[:i], body[i+1:]
-		} else {
-			line, body = body, nil
-		}
-		if len(line) > 0 && line[len(line)-1] == '\r' {
-			line = line[:len(line)-1]
-		}
-		name, i, ok := sampleName(line)
-		// Read the name first, then skip an unwanted line before parsing its
-		// labels: another exporter's family never allocates here.
-		if !ok || !allowedFamilies[name] {
-			continue
-		}
-		labels, raw, ok := sampleValue(line, i)
-		if !ok {
-			continue
-		}
+	for sample := range promtext.Samples(body, func(name string) bool { return allowedFamilies[name] }) {
+		name, labels, raw := sample.Name, sample.Labels, sample.Value
 		value, ok := metricInteger(raw)
 		if !ok {
 			continue
@@ -148,120 +129,6 @@ func ParseMetrics(body []byte) Metrics {
 		m.ServerLocations = m.allLocations[:keep:keep]
 	}
 	return m
-}
-
-// sampleName reads the family name and returns the index after it, so an
-// unwanted line can be skipped before its labels are parsed.
-func sampleName(line []byte) (string, int, bool) {
-	i := 0
-	for i < len(line) && (line[i] == ' ' || line[i] == '\t') {
-		i++
-	}
-	start := i
-	for i < len(line) && metricNameChar(line[i]) {
-		i++
-	}
-	if i == start {
-		return "", 0, false
-	}
-	return string(line[start:i]), i, true
-}
-
-// sampleValue reads the optional label block with escaped quotes and
-// backslashes and the sample's value token. A trailing timestamp is ignored.
-// The line's remaining text is never kept.
-func sampleValue(line []byte, i int) (map[string]string, []byte, bool) {
-	labels := map[string]string{}
-	if i < len(line) && line[i] == '{' {
-		var ok bool
-		if i, ok = parseLabels(line, i+1, labels); !ok {
-			return nil, nil, false
-		}
-	}
-	for i < len(line) && (line[i] == ' ' || line[i] == '\t') {
-		i++
-	}
-	start := i
-	for i < len(line) && line[i] != ' ' && line[i] != '\t' && line[i] != '\r' {
-		i++
-	}
-	if i == start {
-		return nil, nil, false
-	}
-	return labels, line[start:i], true
-}
-
-// parseLabels reads `name="value",...}` from i and returns the index after
-// the closing brace. Only the escapes Prometheus defines are accepted;
-// anything else makes the whole line unreadable, so no partial label set is
-// trusted.
-func parseLabels(line []byte, i int, out map[string]string) (int, bool) {
-	for {
-		if len(out) >= maxMetricLabels {
-			return 0, false
-		}
-		start := i
-		for i < len(line) && labelNameChar(line[i]) {
-			i++
-		}
-		if i == start || i >= len(line) || line[i] != '=' {
-			return 0, false
-		}
-		name := string(line[start:i])
-		i++
-		if i >= len(line) || line[i] != '"' {
-			return 0, false
-		}
-		i++
-		var value strings.Builder
-		closed := false
-		for i < len(line) {
-			c := line[i]
-			if c == '"' {
-				i++
-				closed = true
-				break
-			}
-			if c == '\\' {
-				i++
-				if i >= len(line) || value.Len() >= maxMetricLabelValue {
-					return 0, false
-				}
-				switch line[i] {
-				case '\\':
-					value.WriteByte('\\')
-				case '"':
-					value.WriteByte('"')
-				case 'n':
-					value.WriteByte('\n')
-				default:
-					return 0, false
-				}
-				i++
-				continue
-			}
-			if value.Len() >= maxMetricLabelValue {
-				return 0, false
-			}
-			value.WriteByte(c)
-			i++
-		}
-		if !closed || len(name) > maxMetricLabelName {
-			return 0, false
-		}
-		out[name] = value.String()
-		if i >= len(line) {
-			return 0, false
-		}
-		switch line[i] {
-		case ',':
-			i++
-		case '}':
-			return i + 1, true
-		default:
-			return 0, false
-		}
-	}
 }
 
 // metricInteger accepts a non-negative integer within the eighteen-digit
@@ -371,11 +238,3 @@ func plainInteger(b []byte) (int64, bool) {
 }
 
 func count(value int64) *int64 { return &value }
-
-func metricNameChar(c byte) bool {
-	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == ':'
-}
-
-func labelNameChar(c byte) bool {
-	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_'
-}

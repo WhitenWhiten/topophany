@@ -221,7 +221,7 @@ func validateExternal(x model.Check, c model.Config, sources map[string]model.So
 	if x.DNS.Name != "" || x.DNS.Type != "" || len(x.DNS.ExpectedIPs) > 0 || x.DNS.Transport != "" {
 		return errors.New("external checks cannot carry DNS options")
 	}
-	if x.Adapter.TokenEnv != "" || x.Adapter.RootProxy != "" || x.Adapter.ExpectedMode != "" || len(x.Adapter.ExpectedProviders) > 0 || x.Adapter.Peer != "" || x.Adapter.Interface != "" || x.Adapter.ProviderReference != nil || len(x.Adapter.ExpectedAllowedIPs) > 0 || x.Adapter.ExpectedKeepaliveSeconds != nil || x.Adapter.ExpectedTUN != nil || len(x.Adapter.ProviderMatchModes) > 0 || x.Adapter.TailscaleDiagnostic != "" || x.Adapter.Cloudflared != nil || x.Adapter.Cloudflare != nil {
+	if x.Adapter.TokenEnv != "" || x.Adapter.RootProxy != "" || x.Adapter.ExpectedMode != "" || len(x.Adapter.ExpectedProviders) > 0 || x.Adapter.Peer != "" || x.Adapter.Interface != "" || x.Adapter.ProviderReference != nil || len(x.Adapter.ExpectedAllowedIPs) > 0 || x.Adapter.ExpectedKeepaliveSeconds != nil || x.Adapter.ExpectedTUN != nil || len(x.Adapter.ProviderMatchModes) > 0 || x.Adapter.TailscaleDiagnostic != "" || x.Adapter.Cloudflared != nil || x.Adapter.Cloudflare != nil || x.Adapter.Prometheus != nil {
 		return errors.New("external checks cannot carry adapter options")
 	}
 	if x.Host != nil {
