@@ -20,7 +20,7 @@ import (
 func (a *App) connection(f *flag.FlagSet) func() (*client.Client, error) {
 	defaultPath, pathErr := client.DefaultPath()
 	path := f.String("credentials", defaultPath, "saved client credentials")
-	profile := f.String("profile", "", "saved profile (default active)")
+	profile := f.String("profile", defaultProfile(""), "saved profile (default active)")
 	tokenFile := f.String("credential-file", "", "private file containing a temporary bearer token")
 	tokenStdin := f.Bool("token-stdin", false, "read a temporary bearer token from stdin")
 	server := f.String("server", "", "temporary collector URL override")
@@ -109,7 +109,7 @@ func (a *App) login(ctx context.Context, args []string) error {
 	f := a.flags("login")
 	defaultPath, pathErr := client.DefaultPath()
 	path := f.String("credentials", defaultPath, "destination credential file")
-	name := f.String("profile", "default", "profile name to create/update")
+	name := f.String("profile", defaultProfile("default"), "profile name to create/update")
 	server := f.String("server", "", "HTTPS collector URL")
 	project := f.String("project", "", "expected project identity (required)")
 	tokenStdin := f.Bool("token-stdin", false, "read bearer token from stdin (no terminal required)")

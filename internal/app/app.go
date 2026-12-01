@@ -272,7 +272,7 @@ func (a *App) token(args []string) error {
 
 func (a *App) topologyCommand(ctx context.Context, cmd string, args []string) error {
 	f := a.flags(cmd)
-	path := f.String("config", "topology.json", "reviewed local topology JSON")
+	path := f.String("config", defaultTopologyPath(), "reviewed local topology JSON")
 	observer := f.String("observer", "", "local execution context (required for once)")
 	if e := parsed(f, args); e != nil {
 		return e

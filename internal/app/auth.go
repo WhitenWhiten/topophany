@@ -22,7 +22,7 @@ func (a *App) auth(args []string) error {
 	command := args[0]
 	f := a.flags("auth " + command)
 	path := f.String("auth", "auth.json", "private collector authorization file")
-	topology := f.String("config", "topology.json", "reviewed topology for validating token scopes")
+	topology := f.String("config", defaultTopologyPath(), "reviewed topology for validating token scopes")
 	var principal api.Principal
 	var expires, products string
 	if command == "add" {

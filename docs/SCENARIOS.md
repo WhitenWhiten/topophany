@@ -33,6 +33,7 @@
 | Alert routing matches application, environment, node group and severity with independent observer subscriptions and optional filtering of unconfirmed closures. | `TestSeverityAndApplicationRoutesIncludeExplicitObserverEvents` |
 | Local auth management adds, lists and revokes named tokens. Listing shows stored metadata and hashes without revealing bearers. | `TestAuthCLIAddsListsAndRevokesByName` |
 | A live collector backup publishes the captured checkpoint and identity as a standalone copy while the live writer continues taking samples. | `TestLiveCollectorBackupPreservesCapturedState` |
+| Topology, credentials, profile and language support environment defaults. Explicit flags keep precedence. | `TestConfigAndCredentialsEnvironmentDefaults` |
 
 ## Opt-in management regressions (1.7.0)
 

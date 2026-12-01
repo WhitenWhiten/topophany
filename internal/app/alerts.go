@@ -25,7 +25,7 @@ func (a *App) alerts(ctx context.Context, args []string) error {
 	f := a.flags("alerts " + command)
 	data := f.String("data", "", "collector data directory (status)")
 	path := f.String("alerts", "", "private alerts configuration (test)")
-	topology := f.String("config", "topology.json", "reviewed topology for validating alert routes")
+	topology := f.String("config", defaultTopologyPath(), "reviewed topology for validating alert routes")
 	id := f.String("webhook", "", "one webhook ID to test")
 	duration := f.Duration("for", 0, "manual notification quiet duration, up to 24h")
 	mode := f.String("mode", "", "notification quiet mode: delay or suppress (quiet)")

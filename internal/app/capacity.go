@@ -35,7 +35,7 @@ type capacityReport struct {
 // snapshot saved before migration. It never opens, locks or rewrites live data.
 func (a *App) capacity(args []string) error {
 	f := a.flags("capacity")
-	path := f.String("config", "topology.json", "reviewed proposed topology")
+	path := f.String("config", defaultTopologyPath(), "reviewed proposed topology")
 	snapshot := f.String("snapshot", "", "optional saved topo --json snapshot for migration comparison")
 	retention := f.Duration("retention", 24*time.Hour, "proposed ingestion window")
 	state := f.Int64("state-bytes", 128<<20, "proposed state budget, at most 128 MiB")

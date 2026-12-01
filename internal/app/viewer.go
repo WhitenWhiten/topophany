@@ -97,7 +97,7 @@ func (a *App) view(ctx context.Context, args []string) error {
 // reviewed file is the only source of truth, and changes apply on restart.
 func (a *App) edit(ctx context.Context, args []string) error {
 	f := a.flags("edit")
-	path := f.String("config", "topology.json", "local topology JSON to edit (created on first save if missing)")
+	path := f.String("config", defaultTopologyPath(), "local topology JSON to edit (created on first save if missing)")
 	project := f.String("project", "my-network", "project ID for a new topology file")
 	apply := f.String("apply", "", "reviewed replacement topology; batch local edits")
 	expected := f.String("expect-revision", "", "required previous revision when applying")
@@ -227,7 +227,7 @@ func (a *App) preview(ctx context.Context, args []string) error {
 // first of LC_ALL, LC_MESSAGES and LANG that is set decides, as it does for
 // messages, and a locale no catalog is written in asks for the default.
 func localeLanguage() string {
-	for _, name := range []string{"LC_ALL", "LC_MESSAGES", "LANG"} {
+	for _, name := range []string{"TOPO_LANG", "LC_ALL", "LC_MESSAGES", "LANG"} {
 		if v := os.Getenv(name); v != "" {
 			if lang := preview.Language(v); lang != "" {
 				return lang

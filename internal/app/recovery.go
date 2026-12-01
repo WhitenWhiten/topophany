@@ -142,7 +142,7 @@ func quarantineFiles(dir string) int {
 func (a *App) recovery(ctx context.Context, args []string) error {
 	f := a.flags("recovery")
 	dir := f.String("data", "", "stopped backup data directory; original contents are never rewritten")
-	path := f.String("config", "topology.json", "matching reviewed topology")
+	path := f.String("config", defaultTopologyPath(), "matching reviewed topology")
 	auth := f.String("auth", "", "optional collector auth file to validate")
 	role := f.String("role", "collector", "collector or worker")
 	stateBytes := f.Int64("state-bytes", 128<<20, "proposed collector state budget")

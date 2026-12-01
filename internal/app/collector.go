@@ -33,7 +33,7 @@ func (a *App) serve(parent context.Context, args []string) (retErr error) {
 	memory := addMemoryFlags(f)
 	managementPath := f.String("management-policy", "", "local default-off management acceptance policy")
 	controlPath := f.String("control-plane-policy", "", "local default-off controller policy")
-	path := f.String("config", "topology.json", "reviewed local topology JSON")
+	path := f.String("config", defaultTopologyPath(), "reviewed local topology JSON")
 	authPath := f.String("auth", "auth.json", "0600 collector token-hash configuration")
 	alertsPath := f.String("alerts", "", "0600 webhook configuration; no alerts when empty")
 	dir := f.String("data", "./collector-data", "exclusive local journal directory")

@@ -13,7 +13,7 @@ import (
 // that begin a new series. It never reloads remote collectors or workers.
 func (a *App) address(args []string) error {
 	f := a.flags("address")
-	path := f.String("config", "topology.json", "reviewed local topology")
+	path := f.String("config", defaultTopologyPath(), "reviewed local topology")
 	set := f.String("set", "", "address definition NAME=IP_OR_HOSTNAME")
 	remove := f.String("delete", "", "delete an unused address definition")
 	dry := f.Bool("dry-run", false, "validate the change and list affected measurements without writing")

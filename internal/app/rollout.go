@@ -53,7 +53,7 @@ func assessRollout(c model.Config, s model.Snapshot, now time.Time) RolloutColle
 func (a *App) rollout(ctx context.Context, args []string) error {
 	f := a.flags("rollout")
 	connect := a.connection(f)
-	path := f.String("config", "topology.json", "reviewed desired topology")
+	path := f.String("config", defaultTopologyPath(), "reviewed desired topology")
 	asJSON := f.Bool("json", false, "report collector and worker agreement as JSON")
 	if err := parsed(f, args); err != nil {
 		return err

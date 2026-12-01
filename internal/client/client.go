@@ -42,6 +42,9 @@ type Credentials struct {
 }
 
 func DefaultPath() (string, error) {
+	if path := os.Getenv("TOPO_CREDENTIALS"); path != "" {
+		return path, nil
+	}
 	d, e := os.UserConfigDir()
 	if e != nil {
 		return "", e
