@@ -449,6 +449,10 @@ func (m *Model) Key(k string) string {
 		}
 	}
 	switch k {
+	case "V":
+		if m.nativeTerminal {
+			m.savedViews()
+		}
 	case "y":
 		if m.nativeTerminal {
 			m.clipboardMenu()

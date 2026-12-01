@@ -544,6 +544,7 @@ func (m *Model) actions() []action {
 	add(1, "/", "Filter", "/")
 	if m.nativeTerminal {
 		add(3, "y", "Copy", "y")
+		add(3, "V", "Saved views", "V")
 	}
 	if m.Tab == tabIncidents {
 		add(1, "b", "Related", "b")

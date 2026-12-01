@@ -365,8 +365,11 @@ func (m *Model) drawModal(cv *Canvas) {
 			mw = max(mw, 72)
 		}
 		x, y, w, h := m.modalBox(cv, mw, len(md.items)+4+hint, md.title)
+		hint = min(hint, max(0, h-3))
+		visible := min(len(md.items), max(1, h-2-hint))
+		first := max(0, md.sel-visible+1)
 		if hint > 0 && md.sel < len(md.items) {
-			hy := y + len(md.items) + 2
+			hy := y + visible + 2
 			for i, l := range wrap(md.items[md.sel].hint, w-2) {
 				if hy+i >= y+h {
 					break
@@ -374,24 +377,26 @@ func (m *Model) drawModal(cv *Canvas) {
 				cv.Text(x+1, hy+i, l, bg.Fg(cAccent2), w-2)
 			}
 		}
-		for i, it := range md.items {
+		for i := first; i < min(first+visible, len(md.items)); i++ {
+			it := md.items[i]
+			line := y + 1 + i - first
 			st := bg.Fg(cText)
 			if i == md.sel {
 				st = Style{FG: cGlow, BG: cSelBG}.bold()
-				cv.Fill(x-1, y+1+i, w+2, 1, st)
-				cv.Set(x-1, y+1+i, '▌', fg(cAccent).Bg(cSelBG))
+				cv.Fill(x-1, line, w+2, 1, st)
+				cv.Set(x-1, line, '▌', fg(cAccent).Bg(cSelBG))
 			}
 			// Items chosen by key wear it on a keycap; a menu without keys
 			// (a list of choices) starts its labels where the caps would.
 			lx := x + 1
 			if keyed {
 				if it.key != "" {
-					cv.Text(x+1, y+1+i, " "+it.key+" ", fg(cGlow).Bg(cKeyBG).bold(), -1)
+					cv.Text(x+1, line, " "+it.key+" ", fg(cGlow).Bg(cKeyBG).bold(), -1)
 				}
 				lx = x + 5
 			}
-			cv.Text(lx, y+1+i, it.label, st, x+w-1-lx)
-			m.hit(x-1, y+1+i, w+2, "menu:"+itoa(i))
+			cv.Text(lx, line, it.label, st, x+w-1-lx)
+			m.hit(x-1, line, w+2, "menu:"+itoa(i))
 		}
 	case "form":
 		m.drawForm(cv, md.form)
