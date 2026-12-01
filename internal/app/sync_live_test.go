@@ -3,12 +3,15 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/WhitenWhiten/topophany/internal/bootstrap"
 	"github.com/WhitenWhiten/topophany/internal/config"
 	"github.com/WhitenWhiten/topophany/internal/model"
 	"github.com/WhitenWhiten/topophany/internal/store"
@@ -27,12 +30,21 @@ func testLiveReplicaProcesses(t *testing.T, serviceIdentity func(dir, binary str
 	}
 	dir, c, _, _ := initialized(t)
 	binary := filepath.Join(t.TempDir(), "topo")
+	if runtime.GOOS == "windows" {
+		binary += ".exe"
+	}
 	if out, err := exec.Command("go", "build", "-o", binary, "../../cmd/topo").CombinedOutput(); err != nil {
 		t.Fatalf("build: %v %s", err, out)
 	}
 	now := time.Now().UTC()
 	src, dst := filepath.Join(dir, "source"), filepath.Join(dir, "destination")
 	for _, data := range []string{src, dst} {
+		if err := os.Mkdir(data, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := bootstrap.RestrictPrivateDirectory(t.Context(), data); err != nil {
+			t.Fatal(err)
+		}
 		s, err := store.Open(data, store.Options{}.WithTopology(c))
 		if err != nil {
 			t.Fatal(err)

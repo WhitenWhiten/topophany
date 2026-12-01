@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/WhitenWhiten/topophany/internal/api"
+	"github.com/WhitenWhiten/topophany/internal/bootstrap"
 	"github.com/WhitenWhiten/topophany/internal/config"
 	"github.com/WhitenWhiten/topophany/internal/ledger"
 	"github.com/WhitenWhiten/topophany/internal/model"
@@ -18,6 +19,9 @@ import (
 
 func TestBackupCommandUsesTheRunningCollectorsDestination(t *testing.T) {
 	data, backups := t.TempDir(), t.TempDir()
+	if err := bootstrap.RestrictPrivateDirectory(t.Context(), data); err != nil {
+		t.Fatal(err)
+	}
 	c := testkit.Config()
 	st, err := store.Open(data, store.Options{}.WithTopology(c))
 	if err != nil {
