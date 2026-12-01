@@ -75,7 +75,7 @@ func Inspect(ctx context.Context, c Check, token string) (Inspection, error) {
 		return Inspection{}, err
 	}
 	runner := probe.Runner{Secret: secretResolver(map[string]string{probeCheck.ID: token})}
-	read, err := runner.InspectMihomo(ctx, cfg, cfg.Checks[0])
+	read, err := runner.InspectMihomo(loopbackContext(ctx, cfg.Checks[0]), cfg, cfg.Checks[0])
 	if err != nil {
 		return Inspection{}, EngineFailure(err)
 	}
@@ -109,7 +109,7 @@ func inspectNetwork(ctx context.Context, c, probeCheck Check) (Inspection, error
 	if err != nil {
 		return Inspection{}, err
 	}
-	o := localRunner(cfg, nil).Run(ctx, cfg, cfg.Checks[0])
+	o := localProbe(cfg, nil)(ctx, cfg, cfg.Checks[0])
 	if learnExpiry && o.Outcome == "policy" && o.Code == "certificate_expiring" {
 		// Not this check's policy: it was asked only to read the date.
 		o.Outcome, o.Stage, o.Code = "ok", "", ""

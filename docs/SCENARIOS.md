@@ -29,6 +29,7 @@
 | Collector readiness reflects durable storage, the incident ledger and the alert queue. Metrics report aggregate capacity and authorization denials. | `TestReadinessAndCollectorMetrics` |
 | Host inode, swap and load assertions can be violated independently. An unavailable reading never passes its assertion. | `TestHostInodeSwapAndLoadThresholds` |
 | Local CLI checks can be saved, executed from a terminal source, and removed without a collector or changes to other checks. | `TestLocalCLIUsesSavedChecksWithoutACollector` |
+| A local controller listening only on IPv6 loopback can be inspected and sampled by localhost without consulting DNS. | `TestLocalControllerOnIPv6LoopbackCanUseLocalhost` |
 | Notification credentials may be resolved from the service environment. Direct notification dials filter nonpublic addresses and private CAs are supported. | `TestWebhookPrivateCAAndReferencedCredentials`, `TestWebhookDialFiltersNonpublicAddresses` |
 | A client bundle can use the system CA store and preserves existing enrollment profiles when installed over a prior enrollment. | `TestClientBundleUsesSystemTrustAndPreservesSavedProfiles` |
 | Channel-specific request bodies and provider acknowledgments are interpreted without logging returned message content. Templates escape event strings. | `TestNotificationFormatsAndProviderReceipts`, `TestNotificationTemplateEscapesEventStrings` |

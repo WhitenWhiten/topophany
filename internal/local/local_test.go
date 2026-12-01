@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -28,10 +29,10 @@ type fakeEngine struct {
 	calls  []string
 }
 
-func newFakeEngine(t *testing.T, secret string) *fakeEngine {
+func newFakeEngine(t *testing.T, secret string, listener ...net.Listener) *fakeEngine {
 	t.Helper()
 	f := &fakeEngine{secret: secret, mode: "rule", tun: "false"}
-	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	f.Server = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		f.calls = append(f.calls, r.Method+" "+r.URL.Path)
 		secret, mode, tun := f.secret, f.mode, f.tun
@@ -57,6 +58,11 @@ func newFakeEngine(t *testing.T, secret string) *fakeEngine {
 			http.NotFound(w, r)
 		}
 	}))
+	if len(listener) > 0 {
+		f.Server.Listener.Close()
+		f.Server.Listener = listener[0]
+	}
+	f.Start()
 	t.Cleanup(f.Close)
 	return f
 }
@@ -102,7 +108,7 @@ func TestNormalizeURLAcceptsOnlyLoopbackControllers(t *testing.T) {
 			t.Errorf("%q accepted: %v", raw, err)
 		}
 	}
-	if got, name := syntheticCheck("http://localhost:9090").target(); got != "http://127.0.0.1:9090" || name != "" {
+	if got, name := syntheticCheck("http://localhost:9090").target(); got != "http://127.0.0.1:9090" || name != "localhost" {
 		t.Fatal("localhost dial target or TLS name", got, name)
 	}
 }
@@ -111,7 +117,7 @@ func TestLocalTargetPinsLoopbackAndPreservesTLSName(t *testing.T) {
 	for _, tc := range []struct{ address, target, name string }{
 		{"https://LOCALHOST:9090/", "https://127.0.0.1:9090", "localhost"},
 		{"https://localhost", "https://127.0.0.1", "localhost"},
-		{"http://localhost:9090", "http://127.0.0.1:9090", ""},
+		{"http://localhost:9090", "http://127.0.0.1:9090", "localhost"},
 		{"https://127.0.0.1:9090", "https://127.0.0.1:9090", ""},
 		{"https://[::1]:9090", "https://[::1]:9090", ""},
 	} {
@@ -119,6 +125,28 @@ func TestLocalTargetPinsLoopbackAndPreservesTLSName(t *testing.T) {
 		if x.Target != tc.target || x.ServerName != tc.name {
 			t.Errorf("%s: target=%q name=%q", tc.address, x.Target, x.ServerName)
 		}
+	}
+}
+
+func TestLocalControllerOnIPv6LoopbackCanUseLocalhost(t *testing.T) {
+	listener, err := net.Listen("tcp6", "[::1]:0")
+	if err != nil {
+		t.Skip("IPv6 loopback unavailable")
+	}
+	engine := newFakeEngine(t, syntheticSecret, listener)
+	_, port, _ := net.SplitHostPort(listener.Addr().String())
+	x := syntheticCheck("http://localhost:" + port)
+	got, err := Inspect(context.Background(), x, syntheticSecret)
+	if err != nil || got.Engine.Mode != "rule" {
+		t.Fatal(got, err)
+	}
+	cfg, err := Config([]Check{x}, func(string) bool { return true })
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := localProbe(cfg, map[string]string{x.ID: syntheticSecret})(context.Background(), cfg, cfg.Checks[0])
+	if o.Outcome != "ok" || !strings.HasPrefix(engine.URL, "http://[::1]") {
+		t.Fatal(o)
 	}
 }
 

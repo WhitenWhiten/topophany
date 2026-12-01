@@ -842,9 +842,8 @@ A check is:
   `localhost`, with an optional port and no userinfo, path (other than `/`),
   query or fragment; anything else is `not_local_address`. It is stored in a
   canonical form (lowercase scheme and host, canonical IP, no trailing slash).
-  `localhost` is read as `127.0.0.1`, so no resolver or hosts entry can send a
-  local check off the machine. HTTPS keeps `localhost` as the TLS server name
-  and verifies the certificate against it while dialing the pinned address.
+  `localhost` tries the literal addresses `127.0.0.1` and `::1` at dial time.
+  HTTPS keeps `localhost` as the verified TLS server name.
 - `interval_seconds` 5..3600 (default 30), `timeout_seconds` 1..30 and below
   the interval (default 5), `stale_seconds` at least twice the interval and at
   most 86400 (default three intervals).

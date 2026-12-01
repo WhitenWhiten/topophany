@@ -2,6 +2,7 @@ package local
 
 import (
 	"context"
+	"net"
 	"slices"
 	"sync"
 	"time"
@@ -57,7 +58,7 @@ func profileConfig(p Profile, secrets map[string]string) (model.Config, error) {
 // start replaces the running scheduler with one for cfg. The previous one
 // has stopped and recorded its last sample before evidence is reconciled.
 func (s *Session) start(revision string, cfg model.Config, secrets map[string]string) error {
-	sched, err := runner.New(cfg, Observer, max(1, len(cfg.Checks)), localRunner(cfg, secrets).Run, s.record)
+	sched, err := runner.New(cfg, Observer, max(1, len(cfg.Checks)), localProbe(cfg, secrets), s.record)
 	if err != nil {
 		return fail("invalid_request")
 	}
@@ -178,8 +179,27 @@ func (s *Session) Close() {
 	s.halt()
 }
 
-func localRunner(cfg model.Config, secrets map[string]string) probe.Runner {
+func localProbe(cfg model.Config, secrets map[string]string) runner.Probe {
 	r := probe.NewRunner(cfg, Observer)
 	r.Secret, r.LocalViewer = secretResolver(secrets), true
-	return r
+	return func(ctx context.Context, c model.Config, x model.Check) model.Observation {
+		return r.Run(loopbackContext(ctx, x), c, x)
+	}
+}
+
+func loopbackContext(ctx context.Context, x model.Check) context.Context {
+	if x.ServerName != "localhost" || (x.Kind != "mihomo" && x.Kind != "cloudflared") {
+		return ctx
+	}
+	return probe.WithDialPolicy(ctx, func(ctx context.Context, d *net.Dialer, network, address string) (net.Conn, error) {
+		host, port, err := net.SplitHostPort(address)
+		if err != nil || host != "127.0.0.1" {
+			return nil, probe.NetworkPolicyDenied()
+		}
+		conn, err := d.DialContext(ctx, network, address)
+		if err == nil || ctx.Err() != nil {
+			return conn, err
+		}
+		return d.DialContext(ctx, network, net.JoinHostPort("::1", port))
+	})
 }

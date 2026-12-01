@@ -308,9 +308,8 @@ func NormalizeURL(raw string) (string, error) {
 	return scheme + "://" + host, nil
 }
 
-// target is the address the probe dials and, when needed, the original TLS
-// name. Pin localhost to 127.0.0.1 without changing the name its certificate
-// must match, so no resolver or hosts file can route the check elsewhere.
+// target pins localhost to the first literal loopback address. The original
+// name identifies dual-loopback dials and preserves TLS identity.
 func (c Check) target() (string, string) {
 	u, err := NormalizeURL(c.URL)
 	if err != nil {
@@ -319,9 +318,7 @@ func (c Check) target() (string, string) {
 	parsed, _ := url.Parse(u)
 	serverName := ""
 	if parsed.Hostname() == "localhost" {
-		if parsed.Scheme == "https" {
-			serverName = "localhost"
-		}
+		serverName = "localhost"
 		port := parsed.Port()
 		parsed.Host = "127.0.0.1"
 		if port != "" {
