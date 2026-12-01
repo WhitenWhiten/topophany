@@ -735,6 +735,9 @@ fixtures do not establish that PocketBase issues or accepts such tokens.
 
 ## CI shutdown and installation regressions (2026-10-22)
 
+- `TestWindowsServiceRejectsUnsupervisedCommands` checks the native service
+  command's help and constrains SCM startup to a named worker or collector.
+
 - `TestNamedWorkerBundlesBindDistinctServicesAndDirectories` reviews two
   observers' generated bundles, verifies separate service identities and
   refuses to replace a named worker's outbox during an update.

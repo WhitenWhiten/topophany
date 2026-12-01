@@ -386,6 +386,9 @@ func (a *App) serve(parent context.Context, args []string) (retErr error) {
 		}
 	}
 	var result error
+	if a.serviceReady != nil {
+		a.serviceReady()
+	}
 wait:
 	for {
 		select {

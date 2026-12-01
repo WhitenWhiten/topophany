@@ -255,6 +255,9 @@ func (a *App) worker(parent context.Context, args []string) (retErr error) {
 	defer ioTick.Stop()
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
+	if a.serviceReady != nil {
+		a.serviceReady()
+	}
 	for {
 		select {
 		case <-ctx.Done():

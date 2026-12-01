@@ -29,6 +29,7 @@ type App struct {
 	Now                     func() time.Time // the clock the read commands judge freshness by
 	Reload                  <-chan os.Signal // stands in for SIGHUP when set
 	flagOutput              io.Writer        // captures parser diagnostics in structured error mode
+	serviceReady            func()           // called when a supervised role has initialized
 }
 
 func New() *App {
@@ -70,6 +71,8 @@ Read what the TUI shows
 Run
   topo serve                        run a collector, optionally with checks of its own
   topo worker                       run a reviewed topology's checks from this machine
+  topo windows-service --name NAME -- serve|worker [options]
+                                    host a role under Windows Service Control Manager
   topo once                         run local checks once; write observations as JSON
 
 Describe your network
@@ -170,6 +173,8 @@ func (a *App) run(ctx context.Context, args []string) error {
 		return a.serve(ctx, args[1:])
 	case "worker":
 		return a.worker(ctx, args[1:])
+	case "windows-service":
+		return a.windowsService(ctx, args[1:])
 	case "sessions", "diagnose":
 		return a.diagnostics(args[0], args[1:])
 	case "sources":

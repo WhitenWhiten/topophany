@@ -167,6 +167,32 @@ bundle. On POSIX, use root-owned installation and parent directories for
 privileged installs and rollback; a directory owned by the sudo caller is not a
 trusted root backup location.
 
+### Native Windows Service Control Manager
+
+A Windows collector or worker can run as an own-process service registered
+with SCM. Use a dedicated unprivileged service account with **Log on as a
+service**. Give it read access to the binary and topology and control of its
+own data directory. Credential files follow the DACL rules in the security
+guide and must be readable by that account. Stop any existing process using
+the same data directory before starting the service.
+
+From an administrator PowerShell session, register a worker with a private
+credential file prepared for the service account.
+
+```powershell
+$account = Get-Credential '.\topophany-worker'
+$bin = '"C:\Program Files\Topophany\topo.exe" windows-service --name TopophanyWorker -- worker --observer office --config "C:\ProgramData\Topophany\topology.json" --credentials "C:\ProgramData\Topophany\worker-credentials.json" --data "C:\ProgramData\Topophany\worker-data" --log-file "C:\ProgramData\Topophany\worker-data\topophany.log"'
+New-Service -Name TopophanyWorker -BinaryPathName $bin -Credential $account -StartupType Automatic
+Start-Service -Name TopophanyWorker
+```
+
+Use the corresponding `serve` arguments for a collector. The name in the
+command line must match the registered SCM name. After a role initializes,
+SCM reports it running. `Stop-Service` cancels the role and waits for its
+normal shutdown. Check the managed log and collector readiness to diagnose
+startup. Bundle installation continues to use the current-user logon task.
+[PowerShell New-Service](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.management/new-service)
+
 ## Monitor panels and managed logs
 
 See [persistent monitor panels](REFERENCE.md#persistent-monitor-panels) for the
