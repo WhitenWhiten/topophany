@@ -11,11 +11,11 @@ import (
 func (m *Model) addressMenu() {
 	addresses := m.Edit.Config.Addresses
 	names := slices.Sorted(maps.Keys(addresses))
-	items := []menuItem{{key: "a", label: "Add address"}}
+	items := []menuItem{{key: "a", label: m.ui("Add address")}}
 	for _, name := range names {
 		items = append(items, menuItem{label: name, hint: addresses[name]})
 	}
-	m.modal = &modal{kind: "menu", title: "Address registry", items: items, pick: func(i int) string {
+	m.modal = &modal{kind: "menu", title: m.ui("Address registry"), items: items, pick: func(i int) string {
 		if i == 0 {
 			m.openForm("address", "")
 			return ""

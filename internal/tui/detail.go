@@ -154,7 +154,7 @@ func (m *Model) detailBody(r Row, w int) []vline {
 	kw := 0
 	for _, l := range r.Details {
 		if k, _, ok := detailKV(l); ok && k != "ID" && k != "State" && !scope[strings.TrimSpace(l)] {
-			kw = max(kw, width(k))
+			kw = max(kw, width(m.ui(label(k))))
 		}
 	}
 	// Labels keep one column, as wide as the longest; a wide panel has
@@ -179,7 +179,7 @@ func (m *Model) detailBody(r Row, w int) []vline {
 			}
 			scoped = true
 			blank()
-			out = append(out, vline{{"EVIDENCE SCOPE", fg(Mix(cAccent, cMuted, .35)).bold()}})
+			out = append(out, vline{{m.ui("EVIDENCE SCOPE"), fg(Mix(cAccent, cMuted, .35)).bold()}})
 			for _, row := range scopeRows(*r.Assessment, w) {
 				out = append(out, rowLine(row, w))
 			}
@@ -194,7 +194,7 @@ func (m *Model) detailBody(r Row, w int) []vline {
 		}
 		if key, val, ok := detailKV(strings.TrimLeft(raw, " ")); ok && val == "" && l == key+":" {
 			if key != "ID" && key != "State" {
-				key = label(key)
+				key = m.ui(label(key))
 				out = append(out, vline{{key + strings.Repeat(" ", max(0, kw-width(key))+2), fg(cMuted)}, {"—", fg(cFaint)}})
 			}
 			continue
@@ -218,14 +218,14 @@ func (m *Model) detailBody(r Row, w int) []vline {
 			out = append(out, arrows(strings.TrimSuffix(l, ":"), fg(cGlow).bold()))
 		case detailHeading(l):
 			blank()
-			out = append(out, vline{{strings.ToUpper(strings.TrimSuffix(l, ":")), fg(Mix(cAccent, cMuted, .35)).bold()}})
+			out = append(out, vline{{m.ui(strings.ToUpper(strings.TrimSuffix(l, ":"))), fg(Mix(cAccent, cMuted, .35)).bold()}})
 		default:
 			if key, val, ok := detailKV(l); ok {
 				if key == "ID" || key == "State" {
 					continue
 				}
 				val, st := valueStyle(key, val)
-				key = label(key)
+				key = m.ui(label(key))
 				if width(key) > kw {
 					// A long key keeps a short value beside it; a long
 					// value hangs below the key, in the value column.

@@ -885,6 +885,10 @@ require both the target and candidate revisions from review. Named regressions:
 
 ### Recent usability regression boundaries
 
+- `TestNativePreferencesAndEditorLabelsAreLocalized` renders startup settings
+  and the topology editor in Chinese and Japanese and preserves probe IDs and
+  option values in the draft.
+
 - `TestEscalationRequiresFreshFailureAndPairsClosures` escalates an open
   incident only after its threshold and with fresh evidence. It sends one
   open and one closure for that route while silent, short outages stay out.

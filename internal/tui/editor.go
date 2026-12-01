@@ -239,7 +239,7 @@ func (m *Model) editKey(k string) {
 				sel = i
 			}
 		}
-		m.modal = &modal{kind: "menu", title: "Add to topology", items: addItems, sel: sel}
+		m.modal = &modal{kind: "menu", title: m.ui("Add to topology"), items: addItems, sel: sel}
 	case "e":
 		if !ok || !editable(row.Kind) {
 			m.say("Select a node, endpoint, link, service, path, check or observer to edit", true)

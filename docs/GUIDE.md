@@ -364,7 +364,11 @@ The full `topo preview --lang zh` topology includes independent CPU, memory, dis
 
 `--device` lays the TUI out for the screen of an iPhone, an iPhone Duo or an iPad, and simulates that screen in the middle of the terminal: `topo preview --device duo-upright` puts the map above iPhone Duo's hinge and the events below it. `[` and `]` fold and unfold through the device's poses and `\` picks the next device; a click is a tap, a drag a swipe and the wheel over the map a pinch. `--device fit` lays out the terminal itself for touch, at its own size, as a terminal app on a phone wants. [Device layouts](DEVICES.md) describes each device's layout and the touch design, and how `scripts/device_shots.py` pictures them.
 
-When collectors are unreachable, cached data is retained but items transition to `unknown` and are marked CACHED; `topo status`, which keeps no cache, exits 4 instead. Switching to a backup collector never silently changes the observer vantage point. The TUI queries the HTTP API every 3 seconds (preview mode regenerates synthetic snapshots every second); SSE and browser-based frontends are not implemented.
+When collectors are unreachable, the TUI shows the retained snapshot with
+items marked `unknown` and **CACHED**. `topo status` exits 4 when it cannot
+get a current snapshot. Switching collectors preserves the selected observer.
+The TUI polls the HTTP API every three seconds. Preview regenerates synthetic
+snapshots every second. [Browser viewer connection](#browser-client)
 
 ## Investigate related incidents
 

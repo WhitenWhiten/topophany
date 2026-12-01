@@ -9,11 +9,11 @@ import (
 
 func (m *Model) sourceMenu() {
 	sources := m.Edit.Config.Sources
-	items := []menuItem{{key: "a", label: "Add source"}}
+	items := []menuItem{{key: "a", label: m.ui("Add source")}}
 	for _, s := range sources {
 		items = append(items, menuItem{label: s.ID, hint: s.Adapter})
 	}
-	m.modal = &modal{kind: "menu", title: "External sources", items: items, pick: func(i int) string {
+	m.modal = &modal{kind: "menu", title: m.ui("External sources"), items: items, pick: func(i int) string {
 		if i == 0 {
 			m.openForm("source", "")
 			return ""

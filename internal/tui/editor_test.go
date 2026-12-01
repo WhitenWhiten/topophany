@@ -253,6 +253,28 @@ func TestEditorRenamesReferencesAndTogglesCheck(t *testing.T) {
 	}
 }
 
+func TestNativePreferencesAndEditorLabelsAreLocalized(t *testing.T) {
+	for _, tc := range []struct{ lang, startup, kind, save string }{
+		{"zh", "显示和启动设置", "类型", "应用 ^S"},
+		{"ja", "表示と起動設定", "種類", "適用 ^S"},
+	} {
+		t.Run(tc.lang, func(t *testing.T) {
+			m, _ := editorModel(t)
+			m.Language = tc.lang
+			m.openPreferences()
+			if !strings.Contains(visible(m), tc.startup) {
+				t.Fatal("startup preference labels were not localized")
+			}
+			m.openForm("check", "home-http")
+			rendered := visible(m)
+			if !strings.Contains(rendered, tc.kind) || !strings.Contains(rendered, tc.save) ||
+				m.modal.form.val("Kind") != "http" {
+				t.Fatal("editor failed to localize labels while keeping the probe kind")
+			}
+		})
+	}
+}
+
 func TestEditorTraceFieldsRoundTrip(t *testing.T) {
 	m, _ := editorModel(t)
 	id := m.Edit.Config.Checks[0].ID

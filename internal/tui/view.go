@@ -412,7 +412,7 @@ func (m *Model) drawForm(cv *Canvas, f *Form) {
 	for i, fd := range f.fields {
 		if f.shown(i) {
 			order = append(order, i)
-			labelW = max(labelW, width(fd.label))
+			labelW = max(labelW, width(m.ui(fd.label)))
 		}
 	}
 	// The dialog widens for a long label, as far as the stage allows, so
@@ -441,7 +441,7 @@ func (m *Model) drawForm(cv *Canvas, f *Form) {
 		if focused {
 			ls = bg.Fg(cAccent).bold()
 		}
-		lbl := ellipsis(fd.label, labelW-1)
+		lbl := ellipsis(m.ui(fd.label), labelW-1)
 		cv.Text(x+labelW-1-width(lbl), ry, lbl, ls, labelW-1)
 		box := Style{FG: cText, BG: Mix(cPanelBG, cKeyBG, .45)}
 		if focused {
@@ -456,16 +456,16 @@ func (m *Model) drawForm(cv *Canvas, f *Form) {
 		case fChoice:
 			v := fd.value
 			if v == "" {
-				v = "(none)"
+				v = m.ui("(none)")
 			}
 			cv.Text(vx+1, ry, "‹ "+v+" ›", box, vw-1)
 		case fBool:
-			mark := "○ no"
+			mark := "○ " + m.ui("no")
 			if fd.value == "yes" {
-				mark = "● yes"
+				mark = "● " + m.ui("yes")
 			}
 			if m.NoColor {
-				mark = map[bool]string{true: "[x] yes", false: "[ ] no"}[fd.value == "yes"]
+				mark = map[bool]string{true: "[x] " + m.ui("yes"), false: "[ ] " + m.ui("no")}[fd.value == "yes"]
 			}
 			cv.Text(vx+1, ry, mark, box, vw-1)
 		default:
@@ -512,10 +512,10 @@ func (m *Model) drawForm(cv *Canvas, f *Form) {
 		cv.Text(x, hy, "ℹ "+f.note, bg.Fg(cAccent2), w)
 	}
 	if f.focus < n && f.fields[f.focus].hint != "" {
-		cv.Text(x, hy+1, f.fields[f.focus].hint, bg.Fg(cMuted).italic(), w)
+		cv.Text(x, hy+1, m.ui(f.fields[f.focus].hint), bg.Fg(cMuted).italic(), w)
 	}
 	by := y + h - 1
 	bx := x + w - 30
-	bx += m.button(cv, bx, by, "Apply ^S", "btn:save", f.focus == n) + 2
-	m.button(cv, bx, by, "Cancel Esc", "btn:cancel", f.focus == n+1)
+	bx += m.button(cv, bx, by, m.ui("Apply ^S"), "btn:save", f.focus == n) + 2
+	m.button(cv, bx, by, m.ui("Cancel Esc"), "btn:cancel", f.focus == n+1)
 }
