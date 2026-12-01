@@ -52,3 +52,21 @@ func TestStructuredErrorsSuppressFlagParserValues(t *testing.T) {
 		t.Fatal("structured mode lost command help")
 	}
 }
+
+func TestJSONCommentsAndSemanticFieldDiagnostics(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "topology.jsonc")
+	if err := os.WriteFile(path, []byte("{\n // Keep the original field location\n \"schema\": 1, /* configuration */ \"project\": \"bad/private-canary\"\n}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	_, stderr, err := invoke("", "validate", "--config", path, "--json-errors")
+	var result struct{ Error errorDiagnostic }
+	if exitCode(err) != 1 || json.Unmarshal([]byte(stderr), &result) != nil || result.Error.Code != "invalid_topology_field" || result.Error.Field != "project" || strings.Contains(stderr, "canary") {
+		t.Fatal(stderr, err)
+	}
+	if err := os.WriteFile(path, []byte("{\n // Comment\n \"schema\": 1, \"project\": \"valid\"\n}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, stderr, err = invoke("", "validate", "--json-errors", "--config", path); err != nil || stderr != "" {
+		t.Fatal("commented topology was rejected", stderr, err)
+	}
+}

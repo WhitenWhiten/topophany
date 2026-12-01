@@ -38,6 +38,7 @@ func classifyCommandError(err error) errorDiagnostic {
 	out := errorDiagnostic{Code: "command_failed", Message: "The command could not complete.", Next: "Run the same command locally without --json-errors for detailed diagnostics."}
 	var syntax *json.SyntaxError
 	var field *json.UnmarshalTypeError
+	var semantic *config.FieldError
 	var problem *commandProblem
 	var source *direct.Error
 	var transport *client.Failure
@@ -54,6 +55,9 @@ func classifyCommandError(err error) errorDiagnostic {
 	case errors.As(err, &field):
 		out.Code, out.Message, out.Field, out.Offset = "invalid_field_type", "The field has an incompatible JSON type.", field.Field, field.Offset
 		out.Next = "Correct the field type and validate again."
+	case errors.As(err, &semantic):
+		out.Code, out.Field, out.Message = "invalid_topology_field", semantic.Field, "A topology field failed validation."
+		out.Next = "Inspect the named field and validate the topology locally."
 	case errors.As(err, &source):
 		out.Code, out.Message, out.Next = source.Code, source.Message, "Inspect the named source and its saved authentication."
 	case errors.Is(err, client.ErrProjectMismatch):
@@ -74,7 +78,17 @@ func classifyCommandError(err error) errorDiagnostic {
 // JSON error mode writes one bounded error envelope to stderr. Successful data
 // and health-status exit codes retain their existing stdout contracts.
 func (a *App) Run(ctx context.Context, args []string) error {
-	if len(args) == 0 || args[0] != "--json-errors" {
+	index := -1
+	for i, arg := range args {
+		if arg == "--" {
+			break
+		}
+		if arg == "--json-errors" {
+			index = i
+			break
+		}
+	}
+	if index < 0 {
 		return a.run(ctx, args)
 	}
 	// Flag parsing prints the rejected argument before returning its error.
@@ -82,7 +96,8 @@ func (a *App) Run(ctx context.Context, args []string) error {
 	command := *a
 	var flags bytes.Buffer
 	command.flagOutput = &flags
-	err := command.run(ctx, args[1:])
+	filtered := append(append([]string(nil), args[:index]...), args[index+1:]...)
+	err := command.run(ctx, filtered)
 	if errors.Is(err, flag.ErrHelp) {
 		if _, writeErr := flags.WriteTo(a.Err); writeErr != nil {
 			return writeErr

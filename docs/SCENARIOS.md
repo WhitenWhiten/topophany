@@ -34,6 +34,7 @@
 | Local auth management adds, lists and revokes named tokens. Listing shows stored metadata and hashes without revealing bearers. | `TestAuthCLIAddsListsAndRevokesByName` |
 | A live collector backup publishes the captured checkpoint and identity as a standalone copy while the live writer continues taking samples. | `TestLiveCollectorBackupPreservesCapturedState` |
 | Topology, credentials, profile and language support environment defaults. Explicit flags keep precedence. | `TestConfigAndCredentialsEnvironmentDefaults` |
+| JSON comments preserve offsets. Structured validation identifies semantic fields without printing their private values. | `TestJSONCommentsAndSemanticFieldDiagnostics` |
 
 ## Opt-in management regressions (1.7.0)
 

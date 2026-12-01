@@ -26,6 +26,16 @@ import (
 var identifier = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$`)
 var sshUser = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]*$`)
 
+type FieldError struct {
+	Field string
+	Cause error
+}
+
+func (e *FieldError) Error() string { return e.Cause.Error() }
+func (e *FieldError) Unwrap() error { return e.Cause }
+
+func underField(field string, err error) error { return &FieldError{Field: field, Cause: err} }
+
 func ID(s string) bool { return identifier.MatchString(s) }
 func Decode(r io.Reader) (model.Config, error) {
 	var c model.Config
@@ -35,6 +45,9 @@ func Decode(r io.Reader) (model.Config, error) {
 	}
 	if len(b) > 4<<20 {
 		return c, errors.New("topology exceeds 4 MiB")
+	}
+	if err := stripJSONComments(b); err != nil {
+		return c, err
 	}
 	if err := secure.JSONBudget(b); err != nil {
 		return c, err
@@ -127,10 +140,10 @@ func Validate(c model.Config) error {
 }
 func validateResolved(c model.Config) error {
 	if c.Schema != model.ConfigSchema {
-		return fmt.Errorf("unsupported schema: %d", c.Schema)
+		return underField("schema", fmt.Errorf("unsupported schema: %d", c.Schema))
 	}
 	if !ID(c.Project) {
-		return errors.New("invalid project ID")
+		return underField("project", errors.New("invalid project ID"))
 	}
 	if e := PresentationBounds(c); e != nil {
 		return e
@@ -324,50 +337,51 @@ func validateResolved(c model.Config) error {
 	if e := acyclic(graph); e != nil {
 		return fmt.Errorf("service %w", e)
 	}
-	for _, x := range c.Checks {
+	for i, x := range c.Checks {
+		field := func(name string, err error) error { return underField(fmt.Sprintf("checks[%d].%s", i, name), err) }
 		if e := unique(checks, x.ID, "check"); e != nil {
-			return e
+			return field("id", e)
 		}
 		if !obs[x.Observer] {
-			return fmt.Errorf("check %s: missing observer", x.ID)
+			return field("observer", fmt.Errorf("check %s: missing observer", x.ID))
 		}
 		if err := validateServiceScope(x, c); err != nil {
-			return fmt.Errorf("check %s: %w", x.ID, err)
+			return field("service", fmt.Errorf("check %s: %w", x.ID, err))
 		}
 		if err := validateHost(x, c); err != nil {
-			return fmt.Errorf("check %s: %w", x.ID, err)
+			return field("host", fmt.Errorf("check %s: %w", x.ID, err))
 		}
 		if err := validateExternal(x, c, sources); err != nil {
-			return fmt.Errorf("check %s: %w", x.ID, err)
+			return field("external", fmt.Errorf("check %s: %w", x.ID, err))
 		}
 		if x.Endpoint != "" {
 			ep, ok := ends[x.Endpoint]
 			if !ok {
-				return fmt.Errorf("check %s: missing endpoint", x.ID)
+				return field("endpoint", fmt.Errorf("check %s: missing endpoint", x.ID))
 			}
 			if ep.Observer != "" && ep.Observer != x.Observer {
-				return fmt.Errorf("check %s: endpoint scope violation", x.ID)
+				return field("endpoint", fmt.Errorf("check %s: endpoint scope violation", x.ID))
 			}
 		}
 		if x.Link != "" {
 			if _, ok := links[x.Link]; !ok {
-				return fmt.Errorf("check %s: missing link", x.ID)
+				return field("link", fmt.Errorf("check %s: missing link", x.ID))
 			}
 		}
 		if x.Service != "" && !services[x.Service] {
-			return fmt.Errorf("check %s: missing service", x.ID)
+			return field("service", fmt.Errorf("check %s: missing service", x.ID))
 		}
 		if x.Path != "" {
 			p, ok := paths[x.Path]
 			if !ok || p.Observer != x.Observer {
-				return fmt.Errorf("check %s: missing/cross-observer path", x.ID)
+				return field("path", fmt.Errorf("check %s: missing/cross-observer path", x.ID))
 			}
 			if len(p.Candidates) > 0 {
-				return fmt.Errorf("check %s: probe individual candidate or a named production-listener path, not an abstract policy", x.ID)
+				return field("path", fmt.Errorf("check %s: probe individual candidate or a named production-listener path, not an abstract policy", x.ID))
 			}
 		}
 		if x.IntervalSeconds < 1 || x.IntervalSeconds > 86400 || x.TimeoutSeconds < 1 || x.TimeoutSeconds > MaxTimeoutSeconds || x.StaleSeconds < x.IntervalSeconds || x.StaleSeconds > 604800 || x.FailureThreshold < 1 || x.FailureThreshold > 20 || x.RecoveryThreshold < 1 || x.RecoveryThreshold > 20 || x.PolicyThreshold < 0 || x.PolicyThreshold > 20 {
-			return fmt.Errorf("check %s: invalid timing/threshold", x.ID)
+			return underField(fmt.Sprintf("checks[%d]", i), fmt.Errorf("check %s: invalid timing/threshold", x.ID))
 		}
 		for _, ip := range []string{x.BindIP, x.ResolveIP} {
 			if ip != "" {
