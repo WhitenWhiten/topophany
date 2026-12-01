@@ -14,6 +14,69 @@ type QuietWindow struct {
 	End   time.Time `json:"end"`
 }
 
+type RecurringWindow struct {
+	Start    string   `json:"start"`
+	End      string   `json:"end"`
+	Timezone string   `json:"timezone,omitempty"`
+	Weekdays []string `json:"weekdays,omitempty"`
+}
+
+type quietSchedule struct {
+	location   *time.Location
+	start, end int
+	days       [7]bool
+}
+
+func compileWindow(w RecurringWindow) (quietSchedule, error) {
+	s := quietSchedule{location: time.UTC}
+	start, startErr := time.Parse("15:04", w.Start)
+	end, endErr := time.Parse("15:04", w.End)
+	if startErr != nil || endErr != nil || len(w.Start) != 5 || len(w.End) != 5 || w.Start == w.End {
+		return s, errors.New("recurring maintenance needs distinct HH:MM start and end times")
+	}
+	s.start, s.end = start.Hour()*60+start.Minute(), end.Hour()*60+end.Minute()
+	if w.Timezone != "" {
+		zone, err := time.LoadLocation(w.Timezone)
+		if err != nil || w.Timezone == "Local" || len(w.Timezone) > 64 {
+			return s, errors.New("invalid maintenance timezone; use an IANA name")
+		}
+		s.location = zone
+	}
+	if len(w.Weekdays) == 0 {
+		for i := range s.days {
+			s.days[i] = true
+		}
+	}
+	for _, day := range w.Weekdays {
+		i := slices.Index([]string{"sun", "mon", "tue", "wed", "thu", "fri", "sat"}, day)
+		if i < 0 || s.days[i] {
+			return s, errors.New("maintenance weekdays must be unique lowercase three-letter names")
+		}
+		s.days[i] = true
+	}
+	return s, nil
+}
+
+func (s quietSchedule) deadline(now time.Time) time.Time {
+	local := now.In(s.location)
+	for _, offset := range []int{0, -1} {
+		day := local.AddDate(0, 0, offset)
+		if !s.days[day.Weekday()] {
+			continue
+		}
+		year, month, date := day.Date()
+		start := time.Date(year, month, date, s.start/60, s.start%60, 0, 0, s.location)
+		if s.end < s.start {
+			date++
+		}
+		end := time.Date(year, month, date, s.end/60, s.end%60, 0, 0, s.location)
+		if !now.Before(start) && now.Before(end) {
+			return end
+		}
+	}
+	return time.Time{}
+}
+
 func validatePolicy(w Webhook, c model.Config) error {
 	if w.PrimaryInstance != "" && !config.ID(w.PrimaryInstance) {
 		return errors.New("primary_instance must be a collector instance ID")
@@ -21,8 +84,16 @@ func validatePolicy(w Webhook, c model.Config) error {
 	if w.QuietUntil.After(time.Now().Add(24 * time.Hour)) {
 		return errors.New("quiet_until must be within 24 hours")
 	}
-	if len(w.Windows) > 32 || len(w.Services) > 128 {
+	if w.MaintenanceMode != "" && w.MaintenanceMode != "delay" && w.MaintenanceMode != "suppress" {
+		return errors.New("maintenance_mode must be delay or suppress")
+	}
+	if len(w.Windows)+len(w.Recurring) > 32 || len(w.Services) > 128 {
 		return errors.New("notification policy exceeds its bounded window/service limit")
+	}
+	for _, window := range w.Recurring {
+		if _, err := compileWindow(window); err != nil {
+			return err
+		}
 	}
 	windows := slices.Clone(w.Windows)
 	slices.SortFunc(windows, func(a, b QuietWindow) int { return a.Start.Compare(b.Start) })
@@ -81,6 +152,11 @@ func (w Webhook) quietDeadline(now time.Time) time.Time {
 	for _, window := range w.Windows {
 		if !now.Before(window.Start) && now.Before(window.End) && window.End.After(end) {
 			end = window.End
+		}
+	}
+	for _, window := range w.schedule {
+		if until := window.deadline(now); until.After(end) {
+			end = until
 		}
 	}
 	if !end.After(now) {

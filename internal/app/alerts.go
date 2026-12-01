@@ -28,6 +28,7 @@ func (a *App) alerts(ctx context.Context, args []string) error {
 	topology := f.String("config", "topology.json", "reviewed topology for validating alert routes")
 	id := f.String("webhook", "", "one webhook ID to test")
 	duration := f.Duration("for", 0, "manual notification quiet duration, up to 24h")
+	mode := f.String("mode", "", "notification quiet mode: delay or suppress (quiet)")
 	dry := f.Bool("dry-run", false, "preview a quiet/resume change without writing")
 	asJSON := f.Bool("json", false, "structured status without webhook URLs or credentials")
 	if err := parsed(f, args[1:]); err != nil {
@@ -58,6 +59,9 @@ func (a *App) alerts(ctx context.Context, args []string) error {
 		if command == "quiet" && (*duration <= 0 || *duration > 24*time.Hour) || command == "resume" && *duration != 0 {
 			return errors.New("quiet requires --for between 0 and 24h; resume takes no duration")
 		}
+		if command == "resume" && *mode != "" {
+			return errors.New("quiet sets the maintenance mode")
+		}
 		c, err := config.Load(*topology)
 		if err != nil {
 			return err
@@ -78,6 +82,9 @@ func (a *App) alerts(ctx context.Context, args []string) error {
 		for i := range routes.Webhooks {
 			if routes.Webhooks[i].ID == *id {
 				routes.Webhooks[i].QuietUntil = until
+				if *mode != "" {
+					routes.Webhooks[i].MaintenanceMode = *mode
+				}
 				found = true
 				break
 			}

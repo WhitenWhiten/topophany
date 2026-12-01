@@ -1,12 +1,41 @@
 package alert
 
 import (
-	"github.com/WhitenWhiten/topophany/internal/model"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"github.com/WhitenWhiten/topophany/internal/model"
 )
+
+func TestRecurringMaintenanceSuppressesNewEvents(t *testing.T) {
+	window := RecurringWindow{Start: "23:00", End: "01:00", Weekdays: []string{"mon"}}
+	schedule, err := compileWindow(window)
+	if err != nil {
+		t.Fatal(err)
+	}
+	monday := time.Date(2026, 11, 30, 23, 30, 0, 0, time.UTC)
+	want := monday.Add(90 * time.Minute)
+	for _, now := range []time.Time{monday, monday.Add(time.Hour)} {
+		if got := schedule.deadline(now); got != want {
+			t.Fatalf("overnight maintenance deadline = %s, want %s", got, want)
+		}
+	}
+	if !schedule.deadline(want).IsZero() || !schedule.deadline(monday.AddDate(0, 0, 1)).IsZero() {
+		t.Fatal("window includes time outside its weekday or close boundary")
+	}
+	n := &Notifier{Instance: "local"}
+	defer n.Close()
+	n.Configure(Config{Webhooks: []Webhook{{ID: "ops", MaintenanceMode: "suppress", Recurring: []RecurringWindow{window}}}})
+	n.Observe(model.Snapshot{GeneratedAt: monday, Observers: []model.ObserverState{{ID: "home", Health: "unknown"}}}, nil, true)
+	n.mu.Lock()
+	queued := len(n.queues["ops"].Waiting)
+	n.mu.Unlock()
+	if queued != 0 {
+		t.Fatal("suppressed notification entered the delivery queue")
+	}
+}
 
 func TestQuietDeadlineAndServiceMembership(t *testing.T) {
 	now := time.Now()

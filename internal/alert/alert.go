@@ -35,10 +35,13 @@ type Config struct {
 // saw. Bearer, when set, is sent as an Authorization header. Plain HTTP
 // is refused except to a literal loopback address or with AllowInsecure.
 type Webhook struct {
-	PrimaryInstance string        `json:"primary_instance,omitempty"`
-	QuietUntil      time.Time     `json:"quiet_until,omitzero"`
-	Windows         []QuietWindow `json:"maintenance_windows,omitempty"`
-	Services        []string      `json:"services,omitempty"`
+	PrimaryInstance string            `json:"primary_instance,omitempty"`
+	QuietUntil      time.Time         `json:"quiet_until,omitzero"`
+	Windows         []QuietWindow     `json:"maintenance_windows,omitempty"`
+	MaintenanceMode string            `json:"maintenance_mode,omitempty"`
+	Recurring       []RecurringWindow `json:"recurring_maintenance_windows,omitempty"`
+	schedule        []quietSchedule
+	Services        []string `json:"services,omitempty"`
 	serviceChecks   []string
 	ID              string   `json:"id"`
 	Format          string   `json:"format"` // json, ntfy, slack, discord

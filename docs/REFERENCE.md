@@ -1525,8 +1525,12 @@ Optional webhook fields:
   "services": ["web"],
   "primary_instance": "collector-a",
   "quiet_until": "2026-11-01T12:00:00Z",
+  "maintenance_mode": "suppress",
   "maintenance_windows": [
     {"start": "2026-11-02T01:00:00Z", "end": "2026-11-02T02:00:00Z"}
+  ],
+  "recurring_maintenance_windows": [
+    {"start": "23:00", "end": "01:00", "timezone": "UTC", "weekdays": ["sun"]}
   ]
 }
 ```
@@ -1537,12 +1541,17 @@ from service-restricted hooks. Up to 128 services are allowed; routing is
 resolved again on reload, including for queued events.
 
 `quiet_until` defers delivery for at most 24 hours from configuration validation.
-`maintenance_windows` accepts up to 32 non-overlapping RFC3339 intervals, each
-at most 24 hours. These are **notification** windows: they do not pause probes,
+`maintenance_windows` accepts non-overlapping RFC3339 intervals, each at most
+24 hours. `recurring_maintenance_windows` accepts HH:MM in an IANA timezone
+(UTC by default). An omitted weekday list runs daily. An end before the start
+extends into the next day. Each hook may have up to 32 windows total. These are
+**notification** windows: they do not pause probes,
 change health, mark uptime or alter the incident ledger. An in-flight request may
 finish when a quiet period begins. Waiting open and close events retain their
 original timestamps and resume in order; normal queue capacity and one-day age
-limits still apply, so status may show drops after long quiet periods.
+limits still apply, so status may show drops after long quiet periods. Set
+`maintenance_mode` to `suppress` to skip newly observed events within a quiet
+period. Previously queued notifications resume afterward.
 
 For convenient local changes:
 

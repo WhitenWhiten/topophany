@@ -149,6 +149,16 @@ func (n *Notifier) Load() error {
 func (n *Notifier) Configure(a Config) {
 	n.configuring.Lock()
 	defer n.configuring.Unlock()
+	a.Webhooks = slices.Clone(a.Webhooks)
+	for i := range a.Webhooks {
+		w := &a.Webhooks[i]
+		w.schedule = nil
+		for _, window := range w.Recurring {
+			if schedule, err := compileWindow(window); err == nil {
+				w.schedule = append(w.schedule, schedule)
+			}
+		}
+	}
 	n.mu.Lock()
 	next := map[string]*hook{}
 	for _, w := range a.Webhooks {
@@ -260,7 +270,7 @@ func (n *Notifier) Observe(snap model.Snapshot, changes []ledger.Change, settled
 	for _, e := range events {
 		e, budgetErr := e.bounded()
 		for _, h := range n.hooks {
-			if !h.wantsEvent(e) {
+			if !h.wantsEvent(e) || h.MaintenanceMode == "suppress" && !h.quietDeadline(e.At).IsZero() {
 				continue
 			}
 			q := n.queues[h.ID]
