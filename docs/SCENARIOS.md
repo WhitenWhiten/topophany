@@ -888,6 +888,9 @@ require both the target and candidate revisions from review. Named regressions:
 
 ### Recent usability regression boundaries
 
+- `TestLocalizedAlertsKeepIncidentIdentity` renders grouped notifications
+  in Chinese and Japanese with the same idempotency key and incident record.
+
 - `TestNativePreferencesAndEditorLabelsAreLocalized` renders startup settings
   and the topology editor in Chinese and Japanese and preserves probe IDs and
   option values in the draft.

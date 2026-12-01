@@ -57,6 +57,7 @@ type Webhook struct {
 	RepeatSeconds       int               `json:"repeat_seconds,omitempty"`
 	FlapSeconds         int               `json:"flap_seconds,omitempty"`
 	ID                  string            `json:"id"`
+	Language            string            `json:"language,omitempty"`
 	Format              string            `json:"format"` // json, ntfy, slack, discord
 	URL                 string            `json:"url"`
 	Bearer              string            `json:"bearer,omitempty"`

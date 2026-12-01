@@ -10,6 +10,7 @@ import (
 
 	"github.com/WhitenWhiten/topophany/internal/model"
 	"github.com/WhitenWhiten/topophany/internal/secure"
+	"github.com/WhitenWhiten/topophany/internal/view"
 )
 
 type DeliveryState struct {
@@ -135,7 +136,8 @@ func ReadStatus(queuePath string) (StatusReport, error) {
 func TestDelivery(ctx context.Context, w Webhook, project string) (DeliveryState, error) {
 	n := &Notifier{Project: project, Instance: "notification-test"}
 	at := time.Now().UTC()
-	status, code := n.post(ctx, w, Event{Kind: "notification.test", At: at, Title: "Topophany notification test", Text: "This is an explicit notification test, not an incident."})
+	e := Event{Kind: "notification.test", At: at, Title: "Topophany notification test", Text: "This is an explicit notification test, not an incident."}
+	status, code := n.post(ctx, w, e.localized(view.View{}, w.Language))
 	result := DeliveryState{LastAttempt: at, HTTPStatus: status, Code: code}
 	if code == "" && status/100 == 2 {
 		result.LastSuccess = at

@@ -330,6 +330,7 @@ func (n *Notifier) Observe(snap model.Snapshot, changes []ledger.Change, settled
 			if !h.wantsEvent(e) || h.MaintenanceMode == "suppress" && !h.quietDeadline(e.At).IsZero() {
 				continue
 			}
+			e = e.localized(v, h.Language)
 			e, budgetErr := e.bounded()
 			if budgetErr != nil {
 				if sender {

@@ -1654,6 +1654,10 @@ from 2 to 3600 seconds after a notified close. A brief reopen that closes
 within the delay stays silent. A fresh failure that persists can notify
 when the delay ends. Each route keeps up to 64 incident timers.
 
+Set a destination's `language` to `zh` or `ja` for localized titles and
+labels in notifications. English is the default. Evidence text and alert
+identities are preserved.
+
 Add a destination with `escalation_seconds` to notify another team or
 channel when an incident stays open for 30 seconds to 24 hours. The route
 requires fresh evidence at delivery eligibility and respects its filters,

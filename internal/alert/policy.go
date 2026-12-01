@@ -78,6 +78,9 @@ func (s quietSchedule) deadline(now time.Time) time.Time {
 }
 
 func validatePolicy(w Webhook, c model.Config) error {
+	if w.Language != "" && w.Language != "en" && w.Language != "zh" && w.Language != "ja" {
+		return errors.New("notification language must be en, zh or ja")
+	}
 	if w.PrimaryInstance != "" && !config.ID(w.PrimaryInstance) {
 		return errors.New("primary_instance must be a collector instance ID")
 	}
