@@ -9,6 +9,7 @@
 | An interrupted ACK append can be retried from the last durable offset without restarting or dropping another recipient's copy. | `TestAckRetriesAfterTornAppend` |
 | Top-level and nested command help displays the applicable options without loading configuration or starting work. | `TestNestedCommandHelp` |
 | Interactive enrollment accepts a private credentials file or a token from stdin. Bundle instructions include the mandatory review receipt. | `TestDeploymentCLIInputBoundariesAndInteractiveSetup` |
+| A new TLS pair replaces the live pair only after both files validate. Private-key links require explicit directory confinement. | `TestServerTLSReloadKeepsLastValidPair` |
 
 ## Opt-in management regressions (1.7.0)
 

@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
 	"fmt"
 	"log"
@@ -23,7 +22,6 @@ import (
 	"github.com/WhitenWhiten/topophany/internal/monitor"
 	"github.com/WhitenWhiten/topophany/internal/rollup"
 	"github.com/WhitenWhiten/topophany/internal/runner"
-	"github.com/WhitenWhiten/topophany/internal/secure"
 	"github.com/WhitenWhiten/topophany/internal/store"
 	"github.com/WhitenWhiten/topophany/internal/update"
 )
@@ -47,6 +45,7 @@ func (a *App) serve(parent context.Context, args []string) (retErr error) {
 	workers := f.Int("concurrency", 4, "bounded local probe concurrency (1..32)")
 	cert := f.String("tls-cert", "", "PEM server certificate")
 	key := f.String("tls-key", "", "PEM server private key")
+	tlsRoot := f.String("tls-file-root", "", "allow TLS file symlinks confined to this directory")
 	insecure := f.Bool("allow-insecure", false, "explicitly allow plaintext non-loopback HTTP (unsafe without a secure tunnel)")
 	retention := f.Duration("retention", 24*time.Hour, "raw history/receipt retention and maximum accepted sample age")
 	stateBytes := f.Int64("state-bytes", 128<<20, "bounded state budget, at most 128 MiB")
@@ -77,7 +76,7 @@ func (a *App) serve(parent context.Context, args []string) (retErr error) {
 	if (*cert == "") != (*key == "") {
 		return errors.New("both tls-cert and tls-key required")
 	}
-	tc, e := serverTLS(*cert, *key)
+	tc, reloadTLS, e := serverTLS(*cert, *key, *tlsRoot)
 	if e != nil {
 		return e
 	}
@@ -309,7 +308,17 @@ func (a *App) serve(parent context.Context, args []string) (retErr error) {
 	}
 	reload := func() error {
 		if agent.Managed() || managedPaused || agent.Paused() || agent.Updating() {
-			return fmt.Errorf("managed_configuration_active: use a management deployment")
+			// The control plane owns topology. Auth and notification policy
+			// still belong to the operator of this collector.
+			auth, authErr := api.LoadAuth(*authPath, c)
+			if authErr == nil {
+				authErr = backend.Reload(c, auth)
+			}
+			alerts, alertErr := loadAlerts(*alertsPath, c)
+			if alertErr == nil && notifier != nil {
+				notifier.Configure(alerts)
+			}
+			return errors.Join(authErr, alertErr)
 		}
 		next, e := reloaded(*path, c, *observer)
 		if e != nil {
@@ -377,6 +386,9 @@ wait:
 			}
 			request.Done <- err
 		case <-hup:
+			if e := reloadTLS(); e != nil {
+				fmt.Fprintf(a.Err, "TLS reload refused: %v\n", e)
+			}
 			if e := reload(); e != nil {
 				fmt.Fprintf(a.Err, "reload refused; still serving revision %s: %v\n", config.Revision(c)[:12], e)
 			}
@@ -389,28 +401,6 @@ wait:
 		_ = srv.Close()
 	}
 	return result
-}
-
-// serverTLS loads a collector's certificate and key, if it has them. The
-// key is read as a credential, like auth.json: a regular file, not a
-// link, that no other user can read on POSIX.
-func serverTLS(cert, key string) (*tls.Config, error) {
-	if cert == "" {
-		return nil, nil
-	}
-	c, e := secure.ReadBounded(cert, 1<<20)
-	if e != nil {
-		return nil, fmt.Errorf("tls-cert %s: %w", cert, e)
-	}
-	k, e := secure.PrivateRead(key)
-	if e != nil {
-		return nil, fmt.Errorf("tls-key %s: %w", key, e)
-	}
-	pair, e := tls.X509KeyPair(c, k)
-	if e != nil {
-		return nil, fmt.Errorf("tls-cert and tls-key: %w", e)
-	}
-	return &tls.Config{Certificates: []tls.Certificate{pair}, MinVersion: tls.VersionTLS12}, nil
 }
 
 // loadAlerts reads a collector's alerts file, if it has one.
