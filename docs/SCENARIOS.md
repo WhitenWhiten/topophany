@@ -36,6 +36,7 @@
 | Status credentials reveal availability only for their authorized products. Topology remains restricted and expired credentials stop authenticating. | `TestStatusRoleScopesProductsAndRejectsExpiry` |
 | Alert routing matches application, environment, node group and severity with independent observer subscriptions and optional filtering of unconfirmed closures. | `TestSeverityAndApplicationRoutesIncludeExplicitObserverEvents` |
 | A target-group notification identifies the active observers and closes only after the last eligible observer's incident ends. | `TestSameDeclaredTargetGroupsObservationsUntilLastClosure` |
+| A declared dependency can hold an outage notification across restart. Release requires the dependent failure to remain current. | `TestDependentIncidentWaitsBehindFreshSameObserverFailure` |
 | Local auth management adds, lists and revokes named tokens. Listing shows stored metadata and hashes without revealing bearers. | `TestAuthCLIAddsListsAndRevokesByName` |
 | A live collector backup publishes the captured checkpoint and identity as a standalone copy while the live writer continues taking samples. | `TestLiveCollectorBackupPreservesCapturedState` |
 | Topology, credentials, profile and language support environment defaults. Explicit flags keep precedence. | `TestConfigAndCredentialsEnvironmentDefaults` |

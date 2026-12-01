@@ -6,6 +6,7 @@ import (
 
 	"github.com/WhitenWhiten/topophany/internal/ledger"
 	"github.com/WhitenWhiten/topophany/internal/model"
+	"github.com/WhitenWhiten/topophany/internal/secure"
 	"github.com/WhitenWhiten/topophany/internal/view"
 )
 
@@ -41,7 +42,7 @@ func targetGroup(e Event, targets map[string]string) string {
 
 // Group only same-target incidents offered to this route. The ledger retains
 // each observation's incident and recovery threshold.
-func (w Webhook) groupedEvents(v view.View, events []Event, targets map[string]string) []Event {
+func (w Webhook) groupedEvents(v view.View, events []Event, targets map[string]string, inhibited map[string]bool) []Event {
 	type activity struct {
 		observers []string
 		earlier   bool
@@ -55,7 +56,7 @@ func (w Webhook) groupedEvents(v view.View, events []Event, targets map[string]s
 	active := map[string]activity{}
 	for i := range v.Snapshot.Ledger {
 		record := &v.Snapshot.Ledger[i]
-		if record.State == "closed" {
+		if record.State == "closed" || len(inhibited) != 0 && inhibited[secure.Hash(record.ID)] {
 			continue
 		}
 		observer, _, _ := strings.Cut(record.Scope, "/")

@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"time"
@@ -115,7 +116,11 @@ func (n *Notifier) primaryHealth(h *hook, at time.Time, healthy bool) {
 	was := h.takeover
 	if healthy {
 		h.primaryDownAt = time.Time{}
-		h.shadow = queue{}
+		if was {
+			h.shadow.Inhibited = maps.Clone(n.queues[h.ID].Inhibited)
+		}
+		h.shadow.Waiting = nil
+		h.shadow.Dropped = 0
 		h.takeover = false
 	} else {
 		if h.primaryDownAt.IsZero() {
@@ -130,6 +135,7 @@ func (n *Notifier) primaryHealth(h *hook, at time.Time, healthy bool) {
 			for _, item := range h.shadow.Waiting {
 				n.addWaiting(h.ID, n.queues[h.ID], item, true)
 			}
+			n.queues[h.ID].Inhibited = h.shadow.Inhibited
 			h.shadow = queue{}
 		}
 	}

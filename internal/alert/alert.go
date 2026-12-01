@@ -35,42 +35,43 @@ type Config struct {
 // saw. Bearer, when set, is sent as an Authorization header. Plain HTTP
 // is refused except to a literal loopback address or with AllowInsecure.
 type Webhook struct {
-	PrimaryInstance  string            `json:"primary_instance,omitempty"`
-	Failover         *FailoverPolicy   `json:"failover,omitempty"`
-	QuietUntil       time.Time         `json:"quiet_until,omitzero"`
-	Windows          []QuietWindow     `json:"maintenance_windows,omitempty"`
-	MaintenanceMode  string            `json:"maintenance_mode,omitempty"`
-	Recurring        []RecurringWindow `json:"recurring_maintenance_windows,omitempty"`
-	schedule         []quietSchedule
-	Services         []string `json:"services,omitempty"`
-	serviceChecks    []string
-	Applications     []string          `json:"applications,omitempty"`
-	Environments     []string          `json:"environments,omitempty"`
-	Nodes            []string          `json:"nodes,omitempty"`
-	NodeGroups       []string          `json:"node_groups,omitempty"`
-	Severities       []string          `json:"severities,omitempty"`
-	IncludeUnbound   bool              `json:"include_unbound,omitempty"`
-	SkipUnconfirmed  bool              `json:"skip_unconfirmed,omitempty"`
-	GroupByTarget    bool              `json:"group_by_target,omitempty"`
-	ID               string            `json:"id"`
-	Format           string            `json:"format"` // json, ntfy, slack, discord
-	URL              string            `json:"url"`
-	Bearer           string            `json:"bearer,omitempty"`
-	URLEnv           string            `json:"url_env,omitempty"`
-	BearerEnv        string            `json:"bearer_env,omitempty"`
-	CAFile           string            `json:"ca_file,omitempty"`
-	ProxyURL         string            `json:"proxy_url,omitempty"`
-	AllowPrivate     bool              `json:"allow_private_network,omitempty"`
-	Headers          map[string]string `json:"headers,omitempty"`
-	SigningSecretEnv string            `json:"signing_secret_env,omitempty"`
-	Recipient        string            `json:"recipient,omitempty"`
-	RecipientEnv     string            `json:"recipient_env,omitempty"`
-	JSONTemplate     string            `json:"json_template,omitempty"`
-	SMTPFrom         string            `json:"smtp_from,omitempty"`
-	SMTPUserEnv      string            `json:"smtp_user_env,omitempty"`
-	Events           []string          `json:"events,omitempty"`
-	Observers        []string          `json:"observers,omitempty"`
-	AllowInsecure    bool              `json:"allow_insecure,omitempty"`
+	PrimaryInstance     string            `json:"primary_instance,omitempty"`
+	Failover            *FailoverPolicy   `json:"failover,omitempty"`
+	QuietUntil          time.Time         `json:"quiet_until,omitzero"`
+	Windows             []QuietWindow     `json:"maintenance_windows,omitempty"`
+	MaintenanceMode     string            `json:"maintenance_mode,omitempty"`
+	Recurring           []RecurringWindow `json:"recurring_maintenance_windows,omitempty"`
+	schedule            []quietSchedule
+	Services            []string `json:"services,omitempty"`
+	serviceChecks       []string
+	Applications        []string          `json:"applications,omitempty"`
+	Environments        []string          `json:"environments,omitempty"`
+	Nodes               []string          `json:"nodes,omitempty"`
+	NodeGroups          []string          `json:"node_groups,omitempty"`
+	Severities          []string          `json:"severities,omitempty"`
+	IncludeUnbound      bool              `json:"include_unbound,omitempty"`
+	SkipUnconfirmed     bool              `json:"skip_unconfirmed,omitempty"`
+	GroupByTarget       bool              `json:"group_by_target,omitempty"`
+	InhibitDependencies bool              `json:"inhibit_dependencies,omitempty"`
+	ID                  string            `json:"id"`
+	Format              string            `json:"format"` // json, ntfy, slack, discord
+	URL                 string            `json:"url"`
+	Bearer              string            `json:"bearer,omitempty"`
+	URLEnv              string            `json:"url_env,omitempty"`
+	BearerEnv           string            `json:"bearer_env,omitempty"`
+	CAFile              string            `json:"ca_file,omitempty"`
+	ProxyURL            string            `json:"proxy_url,omitempty"`
+	AllowPrivate        bool              `json:"allow_private_network,omitempty"`
+	Headers             map[string]string `json:"headers,omitempty"`
+	SigningSecretEnv    string            `json:"signing_secret_env,omitempty"`
+	Recipient           string            `json:"recipient,omitempty"`
+	RecipientEnv        string            `json:"recipient_env,omitempty"`
+	JSONTemplate        string            `json:"json_template,omitempty"`
+	SMTPFrom            string            `json:"smtp_from,omitempty"`
+	SMTPUserEnv         string            `json:"smtp_user_env,omitempty"`
+	Events              []string          `json:"events,omitempty"`
+	Observers           []string          `json:"observers,omitempty"`
+	AllowInsecure       bool              `json:"allow_insecure,omitempty"`
 }
 
 // Formats and event groups a webhook may name.

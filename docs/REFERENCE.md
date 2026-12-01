@@ -1588,6 +1588,12 @@ severity share an open notification until the last eligible incident ends.
 JSON notifications include `target_group` and up to 32 active `observers`.
 The ledger retains each incident and its ending independently.
 
+`inhibit_dependencies` holds critical notifications when every failing check
+has a declared service or path dependency confirmed down from the same
+observer. A held incident can notify once its dependency stops confirming
+failure and its own failure remains fresh. If it ends while held, both
+transitions stay silent. Each route tracks up to 64 held incidents.
+
 `quiet_until` defers delivery for at most 24 hours from configuration validation.
 `maintenance_windows` accepts non-overlapping RFC3339 intervals, each at most
 24 hours. `recurring_maintenance_windows` accepts HH:MM in an IANA timezone
