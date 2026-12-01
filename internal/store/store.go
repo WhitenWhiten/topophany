@@ -52,6 +52,7 @@ const heartbeatWriteInterval = time.Second
 // Retention is also the ingestion window: a receipt is kept until no
 // sample it could match can be accepted, an hour after it.
 type Options struct {
+	ExpectedProject string
 	Observers       []string
 	ObserverWeights map[string]int
 	weightTotal     int64
@@ -225,6 +226,11 @@ func Open(dir string, o Options) (s *Store, err error) {
 	if e := s.readCheckpoint(filepath.Join(dir, "checkpoint.json")); e != nil && !errors.Is(e, os.ErrNotExist) {
 		return nil, e
 	}
+	if o.ExpectedProject != "" {
+		if _, e := s.ValidateProject(o.ExpectedProject); e != nil {
+			return nil, e
+		}
+	}
 	s.rebuildExternalAccountingLocked()
 	// A reload can replace bindings without writing a new checkpoint. Drop
 	// obsolete checkpoint state before replay checks the entity/byte budgets,
@@ -286,6 +292,9 @@ func Open(dir string, o Options) (s *Store, err error) {
 		var batch model.Batch
 		if e = json.Unmarshal(payload, &batch); e != nil {
 			return nil, errors.New("invalid journal transaction")
+		}
+		if o.ExpectedProject != "" && batch.Project != "" && batch.Project != o.ExpectedProject {
+			return nil, errors.New("journal belongs to another project")
 		}
 		if e = s.apply(batch, nil, nil); e != nil {
 			return nil, e

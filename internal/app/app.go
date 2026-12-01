@@ -87,6 +87,7 @@ Deploy
   topo renew --bundle DIR --output DIR
                                     issue a new collector certificate under the bundle's CA
   topo backup --data DIR            request a live collector backup
+  topo sync --from DIR --to DIR      backfill retained observations between stopped collectors
   topo install                      install a reviewed bundle (--dry-run, --rollback DIR)
   topo alerts status --data DIR     inspect notification delivery without exposing URLs
   topo alerts test --webhook ID      explicitly test one configured notification destination
@@ -187,6 +188,8 @@ func (a *App) run(ctx context.Context, args []string) error {
 		return a.recovery(ctx, args[1:])
 	case "backup":
 		return a.backup(ctx, args[1:])
+	case "sync":
+		return a.syncHistory(ctx, args[1:])
 	case "runtime":
 		return a.runtimeStatus(args[1:])
 	case "views":
