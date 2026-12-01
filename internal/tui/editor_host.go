@@ -18,6 +18,7 @@ func addHostFields(f *Form, options *model.HostOptions, when func(*Form) bool) {
 	}
 	f.add("Host disk path", h.DiskPath, fText, "host: absolute local filesystem path; blank means /").when = when
 	f.add("Host disk paths", editorJSON(h.DiskPaths), fText, "JSON array of absolute paths; leave single disk path blank").when = when
+	f.add("Host systemd unit", h.SystemdUnit, fText, "Linux service expected to be active").when = when
 	for _, v := range []struct {
 		label string
 		n     float64
@@ -38,6 +39,7 @@ func hostFields(f *Form, kind string) (*model.HostOptions, error) {
 		return nil, nil
 	}
 	h := &model.HostOptions{DiskPath: f.val("Host disk path"), ProcessName: f.val("Host process name")}
+	h.SystemdUnit = f.val("Host systemd unit")
 	if raw := f.val("Host disk paths"); raw != "" {
 		if err := secure.Decode(strings.NewReader(raw), &h.DiskPaths, 16<<10); err != nil {
 			return nil, errors.New("invalid host disk paths JSON")

@@ -4,12 +4,17 @@ import (
 	"errors"
 	"math"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/WhitenWhiten/topophany/internal/model"
 	"github.com/WhitenWhiten/topophany/internal/secure"
 )
+
+var systemdUnit = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_@.:\-]{0,119}\.service$`)
+
+func SystemdUnit(name string) bool { return systemdUnit.MatchString(name) }
 
 func validateHost(x model.Check, c model.Config) error {
 	if x.Kind != "host" {
@@ -42,6 +47,9 @@ func validateHost(x model.Check, c model.Config) error {
 		return nil
 	}
 	h := x.Host
+	if h.SystemdUnit != "" && !SystemdUnit(h.SystemdUnit) {
+		return errors.New("host.systemd_unit must name one exact systemd .service unit")
+	}
 	if len(h.DiskPaths) > 8 || len(h.DiskPaths) > 0 && h.DiskPath != "" {
 		return errors.New("host.disk_paths allows up to eight paths and replaces disk_path")
 	}

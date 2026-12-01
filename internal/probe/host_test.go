@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"math"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -33,6 +34,36 @@ func TestHostMultipleDiskLimitsRetainIndependentReadings(t *testing.T) {
 	}
 	if code := config.ObservationBounds(o, 10*time.Second); code != "" {
 		t.Fatal(code)
+	}
+}
+
+func TestHostSystemdKeepsResourceEvidenceOnUnitFailure(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("requires Linux systemd command path")
+	}
+	c := testkit.Config()
+	x := model.Check{ID: "local-unit", Kind: "host", Observer: "home", TimeoutSeconds: 4, Host: &model.HostOptions{SystemdUnit: "web.service"}}
+	c.Checks = []model.Check{x}
+	config.Defaults(&c)
+	if err := config.Validate(c); err != nil {
+		t.Fatal(err)
+	}
+	r := Runner{
+		HostSample: func(context.Context, model.HostOptions) (HostSample, error) { return hostFixture(), nil },
+		Command: func(_ context.Context, name string, args ...string) ([]byte, error) {
+			if !allowedCommand(name, args) || args[len(args)-1] != "web.service" {
+				t.Fatalf("unexpected command %q", name)
+			}
+			return []byte("failed\n"), nil
+		},
+	}
+	o := r.Run(context.Background(), c, c.Checks[0])
+	if o.Outcome != "policy" || o.Facts["violations"] != "systemd_unit" || o.Facts["memory_total_bytes"] == "" ||
+		!strings.Contains(o.Facts["host_details"], `"systemd_active_state":"failed"`) {
+		t.Fatalf("unit result discarded host readings or produced incorrect state: %+v", o)
+	}
+	if allowedCommand("systemctl", []string{"stop", "web.service"}) || config.SystemdUnit("web*.service") {
+		t.Fatal("served a mutation or wildcard in the unit selector")
 	}
 }
 

@@ -108,6 +108,11 @@ volume supplies the usual disk counters. The `host_details` fact also
 includes each volume's percentages in config order. An empty entry means
 the reading was unavailable.
 
+`host.systemd_unit` reads the active state of one named Linux service
+through `systemctl show`. Inactive or failed units violate the assertion.
+Transitioning or unreadable units remain inconclusive. The other host
+readings remain available.
+
 `kind: "host"` reads the worker's OS view. It needs no endpoint or network target. It also works with `topo once` and `serve --observer`. Linux reads bounded `/proc` files; macOS reads libSystem counters in process, without running commands. Filesystem capacity comes from `statfs`. No third-party dependencies or root privileges are required on a normally configured host. An unsupported OS, denied access, malformed counters or exhausted read budget yields a monitor `error`, never a target failure.
 
 | `host` option | Meaning |

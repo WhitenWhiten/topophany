@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/WhitenWhiten/topophany/internal/config"
 	"github.com/WhitenWhiten/topophany/internal/model"
 )
 
@@ -27,6 +28,7 @@ type HostSample struct {
 	Disk                         HostDisk
 	DiskPath                     string
 	Volumes                      []HostDisk
+	SystemdState                 string
 	Processes, Zombies, Matching int
 	MatchingRSS                  uint64
 	MatchingRSSUnavailable       bool
@@ -70,6 +72,9 @@ func (r Runner) host(ctx context.Context, x model.Check, o *model.Observation) e
 	s.OS, s.LogicalCPUs = runtime.GOOS, runtime.NumCPU()
 	if !s.SampledAt.IsZero() {
 		o.SampledAt = s.SampledAt
+	}
+	if h.SystemdUnit != "" {
+		s.SystemdState = r.systemdState(ctx, h.SystemdUnit)
 	}
 	return ApplyHostSample(o, h, s)
 }
@@ -148,6 +153,19 @@ func ApplyHostSample(o *model.Observation, h model.HostOptions, s HostSample) er
 	violations := []string{}
 	missing := []string{}
 	extra := hostDetails{}
+	if h.SystemdUnit != "" {
+		extra.Systemd = s.SystemdState
+		switch s.SystemdState {
+		case "active":
+		case "inactive", "failed":
+			violations = append(violations, "systemd_unit")
+		default:
+			if extra.Systemd == "" {
+				extra.Systemd = "unknown"
+			}
+			missing = append(missing, "systemd_unit")
+		}
+	}
 	if len(h.DiskPaths) > 0 {
 		detail := summarizeDisks(h, s.Volumes)
 		extra.Volumes = detail.Volumes
@@ -207,7 +225,7 @@ func ApplyHostSample(o *model.Observation, h model.HostOptions, s HostSample) er
 		o.Facts["violations"] = strings.Join(violations, ",")
 		o.Detail = "local host resource assertions violated: " + strings.Join(violations, ", ")
 	}
-	if len(extra.Volumes) != 0 {
+	if len(extra.Volumes) != 0 || extra.Systemd != "" {
 		raw, _ := json.Marshal(extra)
 		o.Facts["host_details"] = string(raw)
 	}
@@ -221,6 +239,25 @@ type hostVolumePercent struct {
 
 type hostDetails struct {
 	Volumes []hostVolumePercent `json:"disk_volumes,omitempty"`
+	Systemd string              `json:"systemd_active_state,omitempty"`
+}
+
+func (r Runner) systemdState(ctx context.Context, name string) string {
+	if runtime.GOOS != "linux" || !config.SystemdUnit(name) {
+		return "unknown"
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	raw, err := r.command(ctx, "systemctl", "show", "--property=ActiveState", "--value", "--", name)
+	if err != nil || len(raw) > 64 {
+		return "unknown"
+	}
+	switch state := strings.TrimSpace(string(raw)); state {
+	case "active", "inactive", "failed", "activating", "deactivating", "reloading", "maintenance", "refreshing":
+		return state
+	default:
+		return "unknown"
+	}
 }
 
 type hostDiskSummary struct {

@@ -37,6 +37,7 @@
 | Collector readiness reflects durable storage, the incident ledger and the alert queue. Metrics report aggregate capacity and authorization denials. | `TestReadinessAndCollectorMetrics` |
 | Host inode, swap and load assertions can be violated independently. An unavailable reading never passes its assertion. | `TestHostInodeSwapAndLoadThresholds` |
 | Host disk checks evaluate every configured path and keep healthy readings when another path is unavailable. | `TestHostMultipleDiskLimitsRetainIndependentReadings` |
+| A Linux host check can report a failed systemd unit using a bounded read-only command and retain independent host counters. | `TestHostSystemdKeepsResourceEvidenceOnUnitFailure` |
 | Local CLI checks can be saved, executed from a terminal source, and removed without a collector or changes to other checks. | `TestLocalCLIUsesSavedChecksWithoutACollector` |
 | A local controller listening only on IPv6 loopback can be inspected and sampled by localhost without consulting DNS. | `TestLocalControllerOnIPv6LoopbackCanUseLocalhost` |
 | Local DNS, host and daemon checks retain their reviewed probe options. Cloudflared metrics remain on loopback. | `TestLocalNativeChecksRetainTheirOptions` |

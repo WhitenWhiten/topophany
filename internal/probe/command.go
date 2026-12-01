@@ -9,6 +9,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/WhitenWhiten/topophany/internal/config"
 )
 
 type cappedOutput struct {
@@ -48,6 +50,10 @@ func runCaptured(cmd *exec.Cmd) ([]byte, error) {
 }
 
 func allowedCommand(name string, args []string) bool {
+	if name == "systemctl" {
+		return len(args) == 5 && args[0] == "show" && args[1] == "--property=ActiveState" &&
+			args[2] == "--value" && args[3] == "--" && config.SystemdUnit(args[4])
+	}
 	if name == "tailscale" {
 		if len(args) == 2 && args[0] == "status" && args[1] == "--json" {
 			return true
