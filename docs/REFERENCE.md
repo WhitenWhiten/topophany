@@ -437,8 +437,9 @@ edge may be omitted, so `failures` has one bucket's (30-second) resolution. `sou
 the number of distinct addresses the counter tracked; `truncated` says more
 addresses were seen than it can track, making that count a lower bound.
 `failures` counts every failure in the window, including addresses omitted
-from `sources`. It counts failures reported by the HTTP server's own error
-log, before any request carried an observer identity. Read it as evidence
+from `sources`. Closed TLS connections with incomplete handshakes are counted
+from the connection state, before any request carries an observer identity.
+Typed transport and TLS errors contribute stable failure categories. Read it as evidence
 about delivery into the collector, not about a target: a failed handshake
 means that observer's evidence did not arrive, so the checks behind it read
 stale rather than failed, and a source stays an address because an observer

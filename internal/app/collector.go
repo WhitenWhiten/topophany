@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -166,11 +167,6 @@ func (a *App) serve(parent context.Context, args []string) (retErr error) {
 	backend.ExposeIngressSources = *exposeIngress
 	backend.MaxSampleAge = *retention
 	backend.Ledger = book
-	// A failed handshake is where an observer's evidence stops arriving, and
-	// net/http reports it only to the error log. Count it there so a snapshot
-	// can say delivery is failing instead of leaving checks merely stale.
-	// Attach the counter before any goroutine can read a snapshot: the monitor
-	// fetches one as soon as attachMonitor starts it.
 	ingress := api.NewIngressCounter(api.DefaultIngressWindow)
 	backend.Ingress = ingress
 	var notifier *alert.Notifier
@@ -224,17 +220,20 @@ func (a *App) serve(parent context.Context, args []string) (retErr error) {
 			case <-ctx.Done():
 				return
 			case line := <-handshakeLog:
-				fmt.Fprintln(a.Err, line)
+				fmt.Fprintln(a.Err, "collector ingress stage=tls code="+line)
 			}
 		}
 	}()
 	srv := &http.Server{Addr: *listen, Handler: backend.Handler(), TLSConfig: tc, ConnContext: api.ConnectionContext, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16384,
-		ErrorLog: log.New(ingress.Writer(func(line string) {
-			select {
-			case handshakeLog <- line:
-			default:
+		ErrorLog: log.New(io.Discard, "", 0),
+		ConnState: func(conn net.Conn, state http.ConnState) {
+			if kind := ingress.ConnectionState(conn, state); kind != "" {
+				select {
+				case handshakeLog <- kind:
+				default:
+				}
 			}
-		}), "", log.LstdFlags)}
+		}}
 	// Local checks, if any, under a topology; reloads replace them.
 	local := func(c model.Config) (*runner.Scheduler, error) {
 		if *observer == "" {

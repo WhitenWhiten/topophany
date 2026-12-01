@@ -4,17 +4,21 @@ import (
 	"cmp"
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/hex"
+	"errors"
 	"io"
 	"maps"
 	"net"
+	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/WhitenWhiten/topophany/internal/model"
+	"github.com/WhitenWhiten/topophany/internal/secure"
 )
 
 const (
@@ -30,9 +34,6 @@ const (
 	// ingressBuckets is the resolution of the rolling window. Each source,
 	// and the total, keeps one count per bucket instead of a lifetime count.
 	ingressBuckets = 60
-	// tlsHandshakePrefix is net/http's own wording for a failed handshake
-	// on the HTTP server's connection. Only lines with it count.
-	tlsHandshakePrefix = "http: TLS handshake error from "
 )
 
 type ingressBucket struct {
@@ -46,9 +47,7 @@ type ingressSource struct {
 }
 
 // IngressCounter counts TLS handshake failures by source over a rolling
-// window. It observes the HTTP server's error log rather than the sockets:
-// net/http does the handshake, and its error line is the only place the
-// failure is reported. A failed handshake is evidence that an observer's
+// window. A failed handshake is evidence that an observer's
 // delivery did not arrive; it is not evidence about anything the observer
 // watches, and it cannot be attributed to an observer because the observer
 // identifies itself only after the handshake succeeds.
@@ -79,54 +78,31 @@ func NewIngressCounter(window time.Duration) *IngressCounter {
 	return &IngressCounter{window: window, width: width, now: time.Now, sources: map[string]*ingressSource{}, failureKinds: map[string]*[ingressBuckets]ingressBucket{}}
 }
 
-// Writer passes every byte to next and counts the handshake failures among
-// them. Give it to the HTTP server's ErrorLog: log.Logger writes one message
-// per call, so a message is one line.
-func (c *IngressCounter) Writer(next func(string)) io.Writer {
-	return &ingressWriter{counter: c, next: next}
-}
-
-type ingressWriter struct {
-	counter *IngressCounter
-	next    func(string)
-}
-
-func (w *ingressWriter) Write(p []byte) (int, error) {
-	line := strings.TrimSuffix(string(p), "\n")
-	w.counter.observe(line)
-	if w.next != nil {
-		if handshakeOffset(line) >= 0 {
-			w.next("collector ingress stage=tls code=" + handshakeKind(line))
-		} else {
-			w.next(line)
-		}
+// ConnectionState records an incomplete TLS handshake when the HTTP server
+// closes its connection. At StateClosed the socket is already closed.
+// Handshake returns the result cached by tls.Conn without repeating the
+// exchange. Completed handshakes are excluded, even if HTTP later fails.
+func (c *IngressCounter) ConnectionState(conn net.Conn, state http.ConnState) string {
+	if state != http.StateClosed {
+		return ""
 	}
-	return len(p), nil
+	tlsConn, ok := conn.(*tls.Conn)
+	if !ok || tlsConn.ConnectionState().HandshakeComplete {
+		return ""
+	}
+	err := tlsConn.Handshake()
+	if err == nil {
+		return ""
+	}
+	kind := handshakeKind(err)
+	if ip := secure.PeerIP(conn.RemoteAddr()); ip.IsValid() {
+		c.recordFailure(ip.WithZone("").String(), kind)
+	}
+	return kind
 }
 
-// observe counts line when it is the HTTP server reporting a failed TLS
-// handshake, and ignores every other line. The line arrives as log.Logger
-// formatted it, so a timestamp can come first.
-func (c *IngressCounter) observe(line string) {
+func (c *IngressCounter) recordFailure(host, kind string) {
 	if c == nil || c.width <= 0 {
-		return
-	}
-	at := handshakeOffset(line)
-	if at < 0 {
-		return
-	}
-	rest := line[at+len(tlsHandshakePrefix):]
-	// "<host>:<port>: <error>"; the address is everything before the first
-	// ": " after the port, and IPv6 addresses keep their brackets.
-	cut := strings.Index(rest, ": ")
-	if cut < 0 {
-		return
-	}
-	host, port, err := net.SplitHostPort(rest[:cut])
-	if err != nil || host == "" {
-		return
-	}
-	if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
 		return
 	}
 	now := c.now()
@@ -139,7 +115,6 @@ func (c *IngressCounter) observe(line string) {
 		c.prune(now)
 	}
 	c.add(&c.total, now)
-	kind := handshakeKind(line)
 	if c.failureKinds[kind] == nil {
 		c.failureKinds[kind] = new([ingressBuckets]ingressBucket)
 	}
@@ -162,22 +137,6 @@ func (c *IngressCounter) observe(line string) {
 	c.add(&s.buckets, now)
 	s.last = now
 	c.sources[host] = s
-}
-
-// handshakeOffset returns where net/http's handshake message starts: at the
-// beginning, or after the one standard log timestamp the collector adds.
-// A message that merely quotes the prefix later is not a handshake report.
-func handshakeOffset(line string) int {
-	if strings.HasPrefix(line, tlsHandshakePrefix) {
-		return 0
-	}
-	const stamp = "2006/01/02 15:04:05 "
-	if len(line) > len(stamp) && strings.HasPrefix(line[len(stamp):], tlsHandshakePrefix) {
-		if _, err := time.Parse("2006/01/02 15:04:05", line[:len(stamp)-1]); err == nil {
-			return len(stamp)
-		}
-	}
-	return -1
 }
 
 // add records one failure at t in a bucket. Callers hold c.mu.
@@ -285,17 +244,18 @@ func (c *IngressCounter) Summary(now time.Time) *model.Ingress {
 	return out
 }
 
-// Match only bounded protocol categories, never retain the raw TLS error line.
-func handshakeKind(line string) string {
-	line = strings.ToLower(line)
+func handshakeKind(err error) string {
+	var network net.Error
+	var certificate *tls.CertificateVerificationError
+	var record tls.RecordHeaderError
 	switch {
-	case strings.Contains(line, "timeout"), strings.Contains(line, "deadline exceeded"):
+	case errors.As(err, &network) && network.Timeout():
 		return "tls_timeout"
-	case strings.Contains(line, "eof"), strings.Contains(line, "connection reset"), strings.Contains(line, "closed network"):
+	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, io.ErrClosedPipe), errors.Is(err, net.ErrClosed), errors.Is(err, syscall.ECONNRESET), errors.Is(err, syscall.EPIPE):
 		return "connection_closed"
-	case strings.Contains(line, "certificate"):
+	case errors.As(err, &certificate):
 		return "certificate_rejected"
-	case strings.Contains(line, "first record"), strings.Contains(line, "record header"), strings.Contains(line, "unsupported"):
+	case errors.As(err, &record):
 		return "invalid_tls"
 	default:
 		return "handshake_other"

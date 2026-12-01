@@ -1,9 +1,9 @@
 package api
 
 import (
-	"bytes"
+	"crypto/tls"
 	"encoding/json"
-	"log"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -18,8 +18,8 @@ func TestViewerIngressSourcesArePseudonymousByDefault(t *testing.T) {
 	}
 	ing := NewIngressCounter(time.Minute)
 	ing.now = srv.Now
-	ing.observe("http: TLS handshake error from 100.74.137.62:44484: i/o timeout")
-	ing.observe("http: TLS handshake error from 100.74.137.62:44485: EOF")
+	ing.recordFailure("100.74.137.62", "tls_timeout")
+	ing.recordFailure("100.74.137.62", "connection_closed")
 	srv.Ingress = ing
 
 	w := request(h, "GET", "/v1/snapshot", viewerToken, "", nil)
@@ -42,51 +42,33 @@ func TestViewerIngressSourcesArePseudonymousByDefault(t *testing.T) {
 	}
 }
 
-func TestIngressCountsOnlyHandshakeFailures(t *testing.T) {
+func TestIngressCountsOnlyClosedTLSConnections(t *testing.T) {
 	now := time.Date(2026, 10, 17, 12, 0, 0, 0, time.UTC)
 	c := NewIngressCounter(time.Minute)
 	c.now = func() time.Time { return now }
-	var logged []string
-	w := c.Writer(func(line string) { logged = append(logged, line) })
-	for _, line := range []string{
-		"http: TLS handshake error from 100.74.137.62:44484: EOF",
-		"http: TLS handshake error from 100.74.137.62:44485: read tcp 100.111.75.1:7447->100.74.137.62:44485: i/o timeout",
-		"http: TLS handshake error from [2605:52c0::1]:443: remote error: tls: bad certificate",
-		"2026/10/17 06:39:20 http: TLS handshake error from 100.75.127.43:1: i/o timeout",
-		"prefix http: TLS handshake error from 198.51.100.9:443: quoted",
-		"2026/10/17 06:39:20 incident http: TLS handshake error from 198.51.100.10:443: quoted",
-		"http: TLS handshake error from 100.75.127.43:1",
-		"http: TLS handshake error from 10.0.0.1:not-a-port: EOF",
-		"incident opened: s2-local/path/s2-collector",
-		"http: TLS handshake error from bad",
-	} {
-		if _, err := w.Write([]byte(line + "\n")); err != nil {
-			t.Fatal(err)
-		}
+	plain, _ := sourcePipe(t, "[2001:db8::1]:443")
+	tlsConn := tls.Server(plain, &tls.Config{})
+	if kind := c.ConnectionState(tlsConn, http.StateNew); kind != "" {
+		t.Fatalf("new connection was counted: %s", kind)
 	}
-	if len(logged) != 10 || logged[0] != "collector ingress stage=tls code=connection_closed" {
-		t.Fatalf("writer did not sanitize handshake diagnostics: %q", logged)
+	if err := plain.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if kind := c.ConnectionState(plain, http.StateClosed); kind != "" {
+		t.Fatalf("closed plaintext connection was counted: %s", kind)
+	}
+	if kind := c.ConnectionState(tlsConn, http.StateClosed); kind != "connection_closed" {
+		t.Fatalf("uncompleted TLS handshake classified as %q", kind)
 	}
 	got := c.Summary(now)
-	if got == nil || got.Failures != 4 || got.SourceCount != 3 || got.WindowSeconds != 60 {
+	if got == nil || got.Failures != 1 || got.SourceCount != 1 || got.Sources[0].Address != "2001:db8::1" || !got.Last.Equal(now) {
 		t.Fatalf("counted %+v", got)
-	}
-	if len(got.Sources) != 3 {
-		t.Fatalf("sources %+v", got.Sources)
-	}
-	if got.Sources[0].Address != "100.74.137.62" || got.Sources[0].Count != 2 {
-		t.Fatalf("busiest source first: %+v", got.Sources)
-	}
-	if !got.Last.Equal(now) {
-		t.Fatalf("last failure %v", got.Last)
 	}
 }
 
 func TestIngressZeroValueIsSafe(t *testing.T) {
 	var c IngressCounter
-	if _, err := c.Writer(nil).Write([]byte("http: TLS handshake error from 192.0.2.1:443: EOF\n")); err != nil {
-		t.Fatal(err)
-	}
+	c.recordFailure("192.0.2.1", "connection_closed")
 	if got := c.Summary(time.Now()); got != nil {
 		t.Fatalf("zero counter counted: %+v", got)
 	}
@@ -97,7 +79,7 @@ func TestIngressShowsTheBusiestAndCountsEverySource(t *testing.T) {
 	c := NewIngressCounter(time.Minute)
 	c.now = func() time.Time { return now }
 	for i := 0; i < 12; i++ {
-		c.observe("http: TLS handshake error from 192.0.2." + itoa(i) + ":1: EOF")
+		c.recordFailure("192.0.2."+itoa(i), "connection_closed")
 	}
 	got := c.Summary(now)
 	if got == nil || got.Failures != 12 || got.SourceCount != 12 || got.Truncated {
@@ -108,27 +90,11 @@ func TestIngressShowsTheBusiestAndCountsEverySource(t *testing.T) {
 	}
 }
 
-func TestIngressReadsTheServersFormattedLog(t *testing.T) {
-	c := NewIngressCounter(time.Minute)
-	var kept bytes.Buffer
-	// The collector gives this writer to log.Logger with LstdFlags, so the
-	// line arrives with a timestamp in front of net/http's message.
-	logger := log.New(c.Writer(func(line string) { kept.WriteString(line + "\n") }), "", log.LstdFlags)
-	logger.Print("http: TLS handshake error from 100.74.137.62:44484: i/o timeout")
-	summary := c.Summary(time.Now())
-	if summary == nil || summary.Failures != 1 || summary.SourceCount != 1 || summary.Sources[0].Address != "100.74.137.62" {
-		t.Fatalf("formatted log line was not read: %+v", summary)
-	}
-	if !strings.Contains(kept.String(), "collector ingress stage=tls code=tls_timeout") {
-		t.Fatalf("line was not safely classified: %q", kept.String())
-	}
-}
-
 func TestIngressForgetsOutsideTheWindowAndBoundsSources(t *testing.T) {
 	now := time.Date(2026, 10, 17, 12, 0, 0, 0, time.UTC)
 	c := NewIngressCounter(time.Minute)
 	c.now = func() time.Time { return now }
-	c.observe("http: TLS handshake error from 10.0.0.1:1: EOF")
+	c.recordFailure("10.0.0.1", "connection_closed")
 	if s := c.Summary(now); s == nil || s.Failures != 1 {
 		t.Fatal("failure not counted", s)
 	}
@@ -140,10 +106,10 @@ func TestIngressForgetsOutsideTheWindowAndBoundsSources(t *testing.T) {
 	// More addresses than the bound must not grow the map without limit.
 	// A live source already in the map must survive the flood, and failures
 	// from addresses that cannot be tracked still count in the total.
-	c.observe("http: TLS handshake error from 192.0.2.10:1: EOF")
+	c.recordFailure("192.0.2.10", "connection_closed")
 	for i := 0; i < maxIngressSources+32; i++ {
 		now = now.Add(time.Millisecond)
-		c.observe("http: TLS handshake error from 10.1." + itoa(i/256) + "." + itoa(i%256) + ":1: EOF")
+		c.recordFailure("10.1."+itoa(i/256)+"."+itoa(i%256), "connection_closed")
 	}
 	if len(c.sources) > maxIngressSources {
 		t.Fatalf("source map grew past its bound: %d", len(c.sources))
@@ -167,7 +133,7 @@ func TestIngressWindowIsRollingNotLifetime(t *testing.T) {
 	c.now = func() time.Time { return now }
 	for i := 0; i < 30; i++ {
 		now = base.Add(time.Duration(i) * time.Minute)
-		c.observe("http: TLS handshake error from 192.0.2.10:1: EOF")
+		c.recordFailure("192.0.2.10", "connection_closed")
 	}
 	got := c.Summary(base.Add(29 * time.Minute))
 	if got == nil {
@@ -202,8 +168,8 @@ func TestSnapshotCarriesIngressHandshakeFailures(t *testing.T) {
 	}
 	ing := NewIngressCounter(time.Minute)
 	ing.now = srv.Now
-	ing.observe("http: TLS handshake error from 100.74.137.62:44484: i/o timeout")
-	ing.observe("http: TLS handshake error from 100.74.137.62:44485: EOF")
+	ing.recordFailure("100.74.137.62", "tls_timeout")
+	ing.recordFailure("100.74.137.62", "connection_closed")
 	srv.Ingress = ing
 	srv.ExposeIngressSources = true
 

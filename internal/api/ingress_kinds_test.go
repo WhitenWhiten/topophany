@@ -1,26 +1,37 @@
 package api
 
 import (
-	"strings"
+	"crypto/tls"
+	"errors"
+	"io"
+	"os"
 	"testing"
 	"time"
 )
 
-func TestIngressKindsHaveWindowAndNeverLogPeerText(t *testing.T) {
+func TestIngressKindsUseTypedErrorsAndExpire(t *testing.T) {
 	counter := NewIngressCounter(time.Minute)
 	now := time.Now()
 	counter.now = func() time.Time { return now }
-	var logs []string
-	w := counter.Writer(func(line string) { logs = append(logs, line) })
-	for _, reason := range []string{"i/o timeout", "EOF", "remote error: tls: bad certificate", "tls: first record does not look like TLS", "private-token-from-peer"} {
-		w.Write([]byte("http: TLS handshake error from 127.0.0.1:5555: " + reason + "\n"))
+	for _, tc := range []struct {
+		err  error
+		kind string
+	}{
+		{os.ErrDeadlineExceeded, "tls_timeout"},
+		{io.EOF, "connection_closed"},
+		{&tls.CertificateVerificationError{Err: errors.New("private reason")}, "certificate_rejected"},
+		{tls.RecordHeaderError{Msg: "unknown wording"}, "invalid_tls"},
+		{errors.New("EOF, certificate and timeout in arbitrary text"), "handshake_other"},
+	} {
+		kind := handshakeKind(tc.err)
+		if kind != tc.kind {
+			t.Fatalf("classified %T as %q, want %q", tc.err, kind, tc.kind)
+		}
+		counter.recordFailure("127.0.0.1", kind)
 	}
 	got := counter.Summary(now)
 	if got.WindowSeconds != 60 || len(got.FailureTypes) != 5 || got.FailureTypes["tls_timeout"] != 1 || got.Failures != 5 {
 		t.Fatal(got)
-	}
-	if strings.Contains(strings.Join(logs, "\n"), "private-token-from-peer") {
-		t.Fatal("peer text logged")
 	}
 	now = now.Add(2 * time.Minute)
 	if counter.Summary(now) != nil {

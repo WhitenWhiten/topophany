@@ -781,12 +781,12 @@ fixtures do not establish that PocketBase issues or accepts such tokens.
   logs an informational recovery. Read clients retain 64 request records and
   publish them through session diagnostics without tokens or payloads. Enriched
   telemetry stays within the existing heartbeat byte budget. Ingress reports
-  rolling-window counts for TLS timeout, closure, certificate rejection, invalid
-  TLS and other handshake failures; raw peer error text is never logged. Tests:
+  rolling-window counts from TLS connection state and typed error categories.
+  Diagnostic logs include only the stable category. Tests:
   `TestRateLimitRecoveryDiagnosticsReachSnapshotCLIAndTUI`,
   `TestReadDiagnosticsRetainFailureWithoutSecrets`,
   `TestRecoveredRotationIsInformationalAndStructured`,
-  `TestIngressKindsHaveWindowAndNeverLogPeerText`.
+  `TestIngressKindsUseTypedErrorsAndExpire`, `TestCollectorCountsTLSHandshakeFailures`.
 
 - Collector address failover retries gateway 5xx responses through an authenticated
   alias while retaining sample IDs and timestamps. POST authorization, throttling,
