@@ -53,16 +53,20 @@ func Compare(a, b string) (int, error) {
 }
 
 type Root struct {
-	Schema       int              `json:"schema"`
-	Repository   string           `json:"repository"`
-	RepositoryID int64            `json:"repository_id"`
-	OwnerID      int64            `json:"owner_id"`
-	Trust        management.Trust `json:"trust"`
+	CatalogMaxAgeHours int              `json:"catalog_max_age_hours,omitempty"`
+	Schema             int              `json:"schema"`
+	Repository         string           `json:"repository"`
+	RepositoryID       int64            `json:"repository_id"`
+	OwnerID            int64            `json:"owner_id"`
+	Trust              management.Trust `json:"trust"`
 }
 
 func (r Root) Validate(now time.Time) error {
 	if r.Schema != 1 || r.Repository != Repository || r.RepositoryID <= 0 || r.OwnerID <= 0 {
 		return errors.New("invalid_publisher_identity")
+	}
+	if r.CatalogMaxAgeHours != 0 && (r.CatalogMaxAgeHours < 24 || r.CatalogMaxAgeHours > 168) {
+		return errors.New("invalid_publisher_catalog_lifetime")
 	}
 	return r.Trust.Validate(now)
 }
@@ -170,7 +174,8 @@ func VerifyCatalog(env management.Envelope, root Root, floor uint64, now time.Ti
 	if e = management.Decode(b, &c, 256<<10); e != nil {
 		return c, e
 	}
-	if c.Schema != 1 || c.RepositoryID != root.RepositoryID || c.RootEpoch != root.Trust.Epoch || c.Version == 0 || c.Version < floor || c.Version > 1<<53-1 || c.Issued.IsZero() || c.Issued.After(now.Add(30*time.Second)) || !c.Expires.After(now) || c.Expires.Sub(c.Issued) > 24*time.Hour || len(c.RevokedArtifacts) > 2048 || len(c.RevokedKeys) > 256 {
+	maxAge := time.Duration(max(root.CatalogMaxAgeHours, 24)) * time.Hour
+	if c.Schema != 1 || c.RepositoryID != root.RepositoryID || c.RootEpoch != root.Trust.Epoch || c.Version == 0 || c.Version < floor || c.Version > 1<<53-1 || c.Issued.IsZero() || c.Issued.After(now.Add(30*time.Second)) || !c.Expires.After(now) || !c.Expires.After(c.Issued) || c.Expires.Sub(c.Issued) > maxAge || len(c.RevokedArtifacts) > 2048 || len(c.RevokedKeys) > 256 {
 		return c, errors.New("invalid_or_expired_security_catalog")
 	}
 	if _, e = Version(c.Minimum); e != nil {

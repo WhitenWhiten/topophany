@@ -27,8 +27,22 @@ func publisher(t *testing.T) (Root, ed25519.PrivateKey) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	return Root{1, Repository, 123, 456, management.Trust{Schema: 1, ID: "official-publisher", Epoch: 1, Threshold: 1, Expires: time.Now().Add(time.Hour), Keys: []management.Key{{ID: "release", Public: base64.RawURLEncoding.EncodeToString(pub), Roles: []string{"release", "catalog", "root"}}}}}, key
+	return Root{Schema: 1, Repository: Repository, RepositoryID: 123, OwnerID: 456, Trust: management.Trust{Schema: 1, ID: "official-publisher", Epoch: 1, Threshold: 1, Expires: time.Now().Add(time.Hour), Keys: []management.Key{{ID: "release", Public: base64.RawURLEncoding.EncodeToString(pub), Roles: []string{"release", "catalog", "root"}}}}}, key
 }
+func TestCatalogLifetimeCanBeBoundedByLocalPublisherRoot(t *testing.T) {
+	root, key := publisher(t)
+	now := time.Now().UTC()
+	c := Catalog{Schema: 1, RepositoryID: root.RepositoryID, RootEpoch: root.Trust.Epoch, Version: 1, Issued: now.Add(-time.Minute), Expires: now.Add(47 * time.Hour), Minimum: "v1.7.0"}
+	signed := envelope(t, CatalogDomain, c, key)
+	if _, err := VerifyCatalog(signed, root, 0, now); err == nil {
+		t.Fatal("default root accepted a catalog valid longer than one day")
+	}
+	root.CatalogMaxAgeHours = 48
+	if _, err := VerifyCatalog(signed, root, 0, now); err != nil {
+		t.Fatal("explicit catalog lifetime was ignored", err)
+	}
+}
+
 func envelope(t *testing.T, domain string, v any, key ed25519.PrivateKey) management.Envelope {
 	t.Helper()
 	e, err := management.Sign(domain, management.Marshal(v), "release", key)

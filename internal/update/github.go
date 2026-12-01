@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/WhitenWhiten/topophany/internal/management"
+	"github.com/WhitenWhiten/topophany/internal/secure"
 )
 
 const apiOrigin = "https://api.github.com"
@@ -88,6 +89,14 @@ func request(ctx context.Context, h *http.Client, path, accept string) (*http.Re
 	req.Header.Set("Accept", accept)
 	req.Header.Set("X-GitHub-Api-Version", "2026-03-10")
 	req.Header.Set("User-Agent", "Topophany-release-verifier")
+	if req.URL.Scheme == "https" && req.URL.Host == "api.github.com" {
+		if token := os.Getenv("TOPO_RELEASE_GITHUB_TOKEN"); token != "" {
+			if len(token) > 4096 || strings.ContainsFunc(token, func(r rune) bool { return r <= ' ' || r > '~' }) {
+				return nil, errors.New("invalid_release_github_token")
+			}
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+	}
 	r, e := h.Do(req)
 	if e != nil {
 		return nil, errors.New("github_transport_failed")
@@ -330,7 +339,13 @@ func (g *GitHub) Download(ctx context.Context, a Artifact, destination *os.File)
 	if a.ID <= 0 || a.Size < 1 || a.Size > 128<<20 || !management.HashOK(a.SHA256) {
 		return errors.New("invalid_release_artifact")
 	}
-	r, e := request(ctx, g.download, apiOrigin+"/repos/"+Repository+"/releases/assets/"+strconv.FormatInt(a.ID, 10), "application/octet-stream")
+	var r *http.Response
+	var e error
+	if mirror := os.Getenv("TOPO_RELEASE_MIRROR"); mirror != "" {
+		r, e = mirrorArchive(ctx, mirror, a.SHA256)
+	} else {
+		r, e = request(ctx, g.download, apiOrigin+"/repos/"+Repository+"/releases/assets/"+strconv.FormatInt(a.ID, 10), "application/octet-stream")
+	}
 	if e != nil {
 		return e
 	}
@@ -341,4 +356,28 @@ func (g *GitHub) Download(ctx context.Context, a Artifact, destination *os.File)
 		return errors.New("release_archive_digest_mismatch")
 	}
 	return destination.Sync()
+}
+
+// The local mirror only supplies archive bytes after provenance and expected
+// digest came from the official release. It receives no GitHub credentials.
+func mirrorArchive(ctx context.Context, raw, hash string) (*http.Response, error) {
+	u, err := url.Parse(raw)
+	if err != nil || len(raw) > 2048 || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return nil, errors.New("invalid_release_mirror")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.JoinPath("sha256", hash).String(), nil)
+	if err != nil {
+		return nil, errors.New("invalid_release_mirror")
+	}
+	tr := &http.Transport{DialContext: (&net.Dialer{Timeout: 5 * time.Second}).DialContext, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}, DisableKeepAlives: true, DisableCompression: true, MaxResponseHeaderBytes: 32768, TLSHandshakeTimeout: 5 * time.Second, ResponseHeaderTimeout: 10 * time.Second}
+	client := &http.Client{Transport: tr, Timeout: 10 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	r, err := client.Do(req)
+	if err != nil {
+		return nil, errors.New(secure.ErrorCode(err))
+	}
+	if r.StatusCode != 200 {
+		r.Body.Close()
+		return nil, fmt.Errorf("release_mirror_refused_%d", r.StatusCode)
+	}
+	return r, nil
 }

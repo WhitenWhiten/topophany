@@ -284,7 +284,7 @@ func helperFixture(t *testing.T) (*Helper, Registration, management.Policy, mana
 	}
 	dir := t.TempDir()
 	root, key := publisher(t)
-	now := time.Now().UTC()
+	now := time.Now().UTC().Add(-time.Second)
 	oldVersion, newVersion := "v1.7.0", "v1.7.1"
 	oldBytes, newBytes := []byte("old synthetic binary"), []byte("new synthetic binary")
 	oldArtifact, oldArchive := testArtifact(t, oldVersion, 10, oldBytes)
@@ -417,6 +417,9 @@ func TestHelperFailedHealthRestoresBinaryWithoutRestoringData(t *testing.T) {
 	receipt, e := h.Handle(context.Background(), HelperRequest{activate, nil})
 	if e == nil || receipt.State != "rolled_back" {
 		t.Fatal(receipt, e)
+	}
+	if h.state.Highest != "v1.7.0" {
+		t.Fatal("a failed candidate advanced the durable version floor", h.state.Highest)
 	}
 	hash, e := fileDigest(reg.Binary, false)
 	if e != nil || hash != source.versions["v1.7.0"].Artifact.BinarySHA256 {

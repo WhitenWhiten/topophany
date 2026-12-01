@@ -530,9 +530,6 @@ func (h *Helper) Handle(ctx context.Context, request HelperRequest) (management.
 		return finish("healthy", "")
 	}
 	h.state.Phase = "activating"
-	if n, _ := Compare(h.state.Target.Version, h.state.Highest); n > 0 {
-		h.state.Highest = h.state.Target.Version
-	}
 	if e = h.save(); e != nil {
 		release()
 		return *h.state.Last, e

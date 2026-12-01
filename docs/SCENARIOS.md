@@ -36,6 +36,7 @@
 | Topology, credentials, profile and language support environment defaults. Explicit flags keep precedence. | `TestConfigAndCredentialsEnvironmentDefaults` |
 | JSON comments preserve offsets. Structured validation identifies semantic fields without printing their private values. | `TestJSONCommentsAndSemanticFieldDiagnostics` |
 | Profile lifecycle commands preserve credentials privately. Shell completion generates offline suggestions for nested commands. | `TestProfileLifecycleDoesNotPrintCredentials`, `TestShellCompletionUsesOfflineCommandSuggestions` |
+| An unsuccessful update restores the prior healthy binary and leaves the version floor at the last healthy release. The signed catalog lifetime stays bounded by trusted local policy. | `TestHelperFailedHealthRestoresBinaryWithoutRestoringData`, `TestCatalogLifetimeCanBeBoundedByLocalPublisherRoot` |
 
 ## Opt-in management regressions (1.7.0)
 
