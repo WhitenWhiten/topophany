@@ -97,7 +97,7 @@ Deploy
 Settings
   topo monitor                      configure and run persistent display panels
   topo monitor stream               stream requested panels as NDJSON; --capabilities lists support
-  topo monitor stream --profiles     list saved client profiles
+  topo profiles list|use|show|remove  manage saved client profiles
   topo views list|save|open|remove  named local views with perspective and filters
   topo preferences show|set|reset   the TUI's saved startup defaults
   topo version                      print the version
@@ -176,6 +176,10 @@ func (a *App) run(ctx context.Context, args []string) error {
 		return a.monitor(ctx, args[1:])
 	case "preferences":
 		return a.preferences(args[1:])
+	case "profiles":
+		return a.profiles(args[1:])
+	case "completion":
+		return a.completion(args[1:])
 	case "recovery":
 		return a.recovery(ctx, args[1:])
 	case "runtime":

@@ -93,6 +93,9 @@ func Save(path string, c Credentials) error {
 	if e != nil {
 		return e
 	}
+	if len(b) >= 1<<20 {
+		return errors.New("credentials exceed the private file budget")
+	}
 	return secure.AtomicWrite(path, append(b, '\n'), 0600)
 }
 func (p Profile) Validate() error {

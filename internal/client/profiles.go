@@ -26,19 +26,29 @@ func EditCredentials(path string, change func(*Credentials) error) error {
 		return err
 	}
 	defer unlock()
-	c, err := Load(path)
+	c, err := readCredentials(path)
 	if errors.Is(err, os.ErrNotExist) {
 		c = Credentials{Schema: 1, Profiles: map[string]Profile{}}
 	} else if err != nil {
 		return err
 	}
+	if err := validateEditableCredentials(c); err != nil {
+		return err
+	}
 	if err = change(&c); err != nil {
 		return err
 	}
-	if err = c.Validate(); err != nil {
+	if err = validateEditableCredentials(c); err != nil {
 		return err
 	}
 	return Save(path, c)
+}
+
+func validateEditableCredentials(c Credentials) error {
+	if c.Schema == 1 && len(c.Profiles) == 0 && c.Active == "" {
+		return nil
+	}
+	return c.Validate()
 }
 
 // WithServer updates a verified address within its existing replica and

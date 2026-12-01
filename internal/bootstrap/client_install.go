@@ -31,6 +31,9 @@ func mergeClientInstall(m Manifest, b *verified, path string) error {
 		return nil
 	}
 	if err != nil {
+		if profiles, listErr := client.ListProfiles(path); listErr == nil && len(profiles) == 0 {
+			return nil
+		}
 		// Older installs allowed replacing a malformed file and kept its
 		// bytes for rollback. Recognizable JSON may be from a newer client,
 		// so changing an unsupported schema remains an explicit decision.
