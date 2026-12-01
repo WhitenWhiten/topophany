@@ -532,13 +532,21 @@ func (n *Notifier) save() {
 
 // post sends e to w once: the status it answered, or why it did not.
 func (n *Notifier) post(ctx context.Context, w Webhook, e Event) (int, string) {
+	w, err := w.resolvedDelivery()
+	if err != nil {
+		return 0, "alert_destination_unavailable"
+	}
 	req, err := w.request(ctx, e, n.Project, n.Instance)
 	if err != nil {
 		return 0, "invalid request"
 	}
 	client := n.Client
 	if client == nil {
-		client = defaultClient
+		client, err = w.httpClient()
+		if err != nil {
+			return 0, "alert_transport_unavailable"
+		}
+		defer client.CloseIdleConnections()
 	}
 	resp, err := client.Do(req)
 	if err != nil {

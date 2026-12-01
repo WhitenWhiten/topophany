@@ -35,22 +35,29 @@ type Config struct {
 // saw. Bearer, when set, is sent as an Authorization header. Plain HTTP
 // is refused except to a literal loopback address or with AllowInsecure.
 type Webhook struct {
-	PrimaryInstance string            `json:"primary_instance,omitempty"`
-	Failover        *FailoverPolicy   `json:"failover,omitempty"`
-	QuietUntil      time.Time         `json:"quiet_until,omitzero"`
-	Windows         []QuietWindow     `json:"maintenance_windows,omitempty"`
-	MaintenanceMode string            `json:"maintenance_mode,omitempty"`
-	Recurring       []RecurringWindow `json:"recurring_maintenance_windows,omitempty"`
-	schedule        []quietSchedule
-	Services        []string `json:"services,omitempty"`
-	serviceChecks   []string
-	ID              string   `json:"id"`
-	Format          string   `json:"format"` // json, ntfy, slack, discord
-	URL             string   `json:"url"`
-	Bearer          string   `json:"bearer,omitempty"`
-	Events          []string `json:"events,omitempty"`
-	Observers       []string `json:"observers,omitempty"`
-	AllowInsecure   bool     `json:"allow_insecure,omitempty"`
+	PrimaryInstance  string            `json:"primary_instance,omitempty"`
+	Failover         *FailoverPolicy   `json:"failover,omitempty"`
+	QuietUntil       time.Time         `json:"quiet_until,omitzero"`
+	Windows          []QuietWindow     `json:"maintenance_windows,omitempty"`
+	MaintenanceMode  string            `json:"maintenance_mode,omitempty"`
+	Recurring        []RecurringWindow `json:"recurring_maintenance_windows,omitempty"`
+	schedule         []quietSchedule
+	Services         []string `json:"services,omitempty"`
+	serviceChecks    []string
+	ID               string            `json:"id"`
+	Format           string            `json:"format"` // json, ntfy, slack, discord
+	URL              string            `json:"url"`
+	Bearer           string            `json:"bearer,omitempty"`
+	URLEnv           string            `json:"url_env,omitempty"`
+	BearerEnv        string            `json:"bearer_env,omitempty"`
+	CAFile           string            `json:"ca_file,omitempty"`
+	ProxyURL         string            `json:"proxy_url,omitempty"`
+	AllowPrivate     bool              `json:"allow_private_network,omitempty"`
+	Headers          map[string]string `json:"headers,omitempty"`
+	SigningSecretEnv string            `json:"signing_secret_env,omitempty"`
+	Events           []string          `json:"events,omitempty"`
+	Observers        []string          `json:"observers,omitempty"`
+	AllowInsecure    bool              `json:"allow_insecure,omitempty"`
 }
 
 // Formats and event groups a webhook may name.
@@ -99,11 +106,8 @@ func Validate(a Config, c model.Config) error {
 		if !slices.Contains(Formats, w.Format) {
 			return fmt.Errorf("webhook %s: format must be one of %s", w.ID, strings.Join(Formats, ", "))
 		}
-		if e := checkURL(w.URL, w.AllowInsecure); e != nil {
+		if e := validateDelivery(w); e != nil {
 			return fmt.Errorf("webhook %s: %w", w.ID, e)
-		}
-		if len(w.Bearer) > 4096 || strings.ContainsFunc(w.Bearer, func(r rune) bool { return r <= ' ' || r > '~' }) {
-			return fmt.Errorf("webhook %s: bearer must be printable ASCII without spaces", w.ID)
 		}
 		for i, g := range w.Events {
 			if !slices.Contains(Groups, g) || slices.Contains(w.Events[:i], g) {

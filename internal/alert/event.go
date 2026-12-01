@@ -3,6 +3,9 @@ package alert
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"mime"
@@ -182,11 +185,23 @@ func (w Webhook) request(ctx context.Context, e Event, project, instance string)
 		return nil, err
 	}
 	req.Header = header
+	for name, value := range w.Headers {
+		req.Header.Set(name, value)
+	}
 	req.Header.Set("Content-Type", content)
 	req.Header.Set("Idempotency-Key", EventKey(e, project))
 	req.Header.Set("User-Agent", "Topophany/"+model.Version)
 	if w.Bearer != "" {
 		req.Header.Set("Authorization", "Bearer "+w.Bearer)
+	}
+	if w.SigningSecretEnv != "" {
+		key, err := secure.SecretEnv(w.SigningSecretEnv)
+		if err != nil || len(key) > 4096 {
+			return nil, errors.New("notification signing key unavailable")
+		}
+		mac := hmac.New(sha256.New, []byte(key))
+		mac.Write(body)
+		req.Header.Set("X-Topophany-Signature", "sha256="+hex.EncodeToString(mac.Sum(nil)))
 	}
 	return req, nil
 }
