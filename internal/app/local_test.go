@@ -158,3 +158,26 @@ func TestLocalCommandEnvelopesSecretsAndExitCodes(t *testing.T) {
 		t.Fatal(e, out.String())
 	}
 }
+
+func TestLocalCLIUsesSavedChecksWithoutACollector(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "local")
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
+	defer s.Close()
+	if _, _, err := invoke("", "local", "add", "--local-root", root, "--kind", "http", "--id", "lc-web", "--status", "204", s.URL); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := invoke("", "local", "add", "--local-root", root, "--kind", "host", "--id", "lc-host"); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err := invoke("", "--source", "local", "--local-root", root, "--json", "--wait", "3s")
+	if err != nil || !strings.Contains(out, `"id": "lc-web"`) || !strings.Contains(out, `"id": "lc-host"`) || !strings.Contains(out, `"http_status": "204"`) {
+		t.Fatalf("local snapshot missing saved checks: %v\n%s", err, out)
+	}
+	if _, _, err = invoke("", "local", "remove", "lc-web", "--local-root", root); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err = invoke("", "local", "list", "--json", "--local-root", root)
+	if err != nil || strings.Contains(out, "lc-web") || !strings.Contains(out, "lc-host") {
+		t.Fatalf("local remove lost another check: %v\n%s", err, out)
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -27,13 +28,25 @@ type localEnvelope struct {
 // never printed.
 func (a *App) local(ctx context.Context, args []string) error {
 	if len(args) > 0 && helpFlag(args[0]) {
-		_, err := fmt.Fprintln(a.Out, "Usage: topo local list --json | inspect|save|remove --json-stdin [--local-root PATH]")
+		_, err := fmt.Fprintln(a.Out, "Usage: topo local add|status|remove ID [options]\n       topo local list --json | inspect|save|remove --json-stdin [--local-root PATH]")
 		return err
 	}
 	cmd := ""
 	if len(args) > 0 {
 		cmd = args[0]
 		args = args[1:]
+	}
+	if cmd == "status" {
+		for _, arg := range args {
+			name, _, _ := strings.Cut(strings.TrimLeft(arg, "-"), "=")
+			if name == "source" {
+				return errors.New("topo local status reads this machine's checks")
+			}
+		}
+		return a.read(ctx, "status", append([]string{"--source=local"}, args...), nil)
+	}
+	if cmd == "add" || cmd == "remove" && localRemoveHasID(args) {
+		return a.editLocalChecks(ctx, cmd, args)
 	}
 	f := a.flags("local " + cmd)
 	root := f.String("local-root", "", "absolute private local check configuration root")
@@ -176,4 +189,13 @@ func (a *App) local(ctx context.Context, args []string) error {
 	}
 	out.Data = map[string]any{"profile_revision": p.Revision, "check_id": check.ID}
 	return finish(nil)
+}
+
+func localRemoveHasID(args []string) bool {
+	for _, arg := range args {
+		if strings.TrimLeft(arg, "-") == "json-stdin" || strings.HasPrefix(strings.TrimLeft(arg, "-"), "json-stdin=") {
+			return false
+		}
+	}
+	return len(args) > 0
 }

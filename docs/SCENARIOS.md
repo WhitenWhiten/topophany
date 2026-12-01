@@ -24,6 +24,7 @@
 | CNAME, TXT, MX, NS and SRV queries validate their matching records and report counts without storing record text. | `TestDNSRecordTypesAndAssertions` |
 | Collector readiness reflects durable storage, the incident ledger and the alert queue. Metrics report aggregate capacity and authorization denials. | `TestReadinessAndCollectorMetrics` |
 | Host inode, swap and load assertions can be violated independently. An unavailable reading never passes its assertion. | `TestHostInodeSwapAndLoadThresholds` |
+| Local CLI checks can be saved, executed from a terminal source, and removed without a collector or changes to other checks. | `TestLocalCLIUsesSavedChecksWithoutACollector` |
 
 ## Opt-in management regressions (1.7.0)
 

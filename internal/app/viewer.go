@@ -39,6 +39,9 @@ func (a *App) view(ctx context.Context, args []string) error {
 	if *mode.source == "direct" {
 		return a.viewDirect(ctx, f, mode, *observer, *jsonOut, *noColor, *device, panelFlags, startupFlags)
 	}
+	if *mode.source == "local" {
+		return a.viewLocal(ctx, mode, *observer, *jsonOut, *noColor, *device, panelFlags, startupFlags)
+	}
 	c, e := connect()
 	if e != nil {
 		return e

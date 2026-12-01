@@ -275,7 +275,15 @@ func (a *App) read(ctx context.Context, cmd string, args []string, pv *previewed
 		return errors.New("preview cannot be combined with --source")
 	}
 	var r reader
-	if pv == nil && *mode.source == "direct" {
+	if pv == nil && *mode.source == "local" {
+		s, err := openLocal(ctx, *mode.localRoot, *observer)
+		if err != nil {
+			return err
+		}
+		defer s.Close()
+		waitLocal(ctx, s, *mode.wait)
+		r = a.localReader(s)
+	} else if pv == nil && *mode.source == "direct" {
 		if cmd == "history" {
 			return &direct.Error{Code: "history_unsupported_in_direct_mode", Message: "History is not supported in direct mode."}
 		}

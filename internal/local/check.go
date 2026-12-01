@@ -82,7 +82,7 @@ func AsError(err error) *Error {
 
 // Adapters are the kinds of local check, in the order a client offers them:
 // a proxy engine's controller, then the network checks.
-var Adapters = []string{"mihomo", "http", "tcp", "tls", "icmp"}
+var Adapters = []string{"mihomo", "http", "tcp", "tls", "icmp", "host"}
 
 // answered is what an http check accepts when no status is expected: the
 // site answered, with a page or with where the page is. The probe follows no
@@ -99,20 +99,21 @@ var answered = []int{200, 201, 202, 203, 204, 205, 206, 301, 302, 303, 304, 307,
 // on an https or tls check, and MaxDurationMS of a slow answer on any
 // network check.
 type Check struct {
-	ID             string `json:"id"`
-	Name           string `json:"name"`
-	Adapter        string `json:"adapter"`
-	URL            string `json:"url"`
-	Target         string `json:"target,omitempty"`
-	Interval       int    `json:"interval_seconds"`
-	Timeout        int    `json:"timeout_seconds"`
-	Stale          int    `json:"stale_seconds"`
-	RootProxy      string `json:"root_proxy"`
-	ExpectedMode   string `json:"expected_mode"`
-	ExpectedTUN    *bool  `json:"expected_tun"`
-	ExpectedStatus int    `json:"expected_status,omitempty"`
-	TLSMinDays     int    `json:"tls_min_days,omitempty"`
-	MaxDurationMS  int    `json:"max_duration_ms,omitempty"`
+	Host           *model.HostOptions `json:"host,omitempty"`
+	ID             string             `json:"id"`
+	Name           string             `json:"name"`
+	Adapter        string             `json:"adapter"`
+	URL            string             `json:"url"`
+	Target         string             `json:"target,omitempty"`
+	Interval       int                `json:"interval_seconds"`
+	Timeout        int                `json:"timeout_seconds"`
+	Stale          int                `json:"stale_seconds"`
+	RootProxy      string             `json:"root_proxy"`
+	ExpectedMode   string             `json:"expected_mode"`
+	ExpectedTUN    *bool              `json:"expected_tun"`
+	ExpectedStatus int                `json:"expected_status,omitempty"`
+	TLSMinDays     int                `json:"tls_min_days,omitempty"`
+	MaxDurationMS  int                `json:"max_duration_ms,omitempty"`
 }
 
 // Engine says whether the check reads a proxy engine's controller, which
@@ -144,10 +145,13 @@ func (c Check) Validate() error {
 		if _, err := NormalizeURL(c.URL); err != nil {
 			return err
 		}
-		if c.Target != "" || c.ExpectedStatus != 0 || c.TLSMinDays != 0 || c.MaxDurationMS != 0 {
+		if c.Target != "" || c.ExpectedStatus != 0 || c.TLSMinDays != 0 || c.MaxDurationMS != 0 || c.Host != nil {
 			return fail("invalid_request")
 		}
 	} else {
+		if c.Adapter != "host" && c.Host != nil {
+			return fail("invalid_request")
+		}
 		if _, err := c.address(); err != nil {
 			return err
 		}
@@ -202,10 +206,13 @@ func (c Check) verifiesCertificate() bool {
 }
 
 // address is a network check's address in canonical form: an http(s) URL
-// with a host and no userinfo or fragment, a host:port, or an IPv4 literal.
+// with a host and no userinfo or fragment, a host:port, or an IP literal.
 // The other address field must be empty.
 func (c Check) address() (string, error) {
 	bad := fail("invalid_target")
+	if c.Adapter == "host" && c.URL == "" && c.Target == "" {
+		return "", nil
+	}
 	raw, other := c.Target, c.URL
 	if c.Adapter == "http" {
 		raw, other = c.URL, c.Target
@@ -331,7 +338,7 @@ func tokenEnv(id string) string { return "TOPO_LOCAL_TOKEN_" + id }
 func (c Check) model(token bool) model.Check {
 	if !c.Engine() {
 		address, _ := c.address()
-		x := model.Check{ID: c.ID, Name: c.Name, Kind: c.Adapter, Observer: Observer, Target: address, IntervalSeconds: c.Interval, TimeoutSeconds: c.Timeout, StaleSeconds: c.Stale, FailureThreshold: FailureThreshold, RecoveryThreshold: RecoveryThreshold, TLSMinDays: c.TLSMinDays, MaxDurationMS: c.MaxDurationMS}
+		x := model.Check{ID: c.ID, Name: c.Name, Kind: c.Adapter, Observer: Observer, Target: address, IntervalSeconds: c.Interval, TimeoutSeconds: c.Timeout, StaleSeconds: c.Stale, FailureThreshold: FailureThreshold, RecoveryThreshold: RecoveryThreshold, TLSMinDays: c.TLSMinDays, MaxDurationMS: c.MaxDurationMS, Host: c.Host}
 		if c.Adapter == "http" {
 			x.HTTP.Status = slices.Clone(answered)
 			if c.ExpectedStatus != 0 {

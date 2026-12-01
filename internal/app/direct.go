@@ -17,19 +17,26 @@ import (
 type directFlags struct {
 	source, root *string
 	wait         *time.Duration
+	localRoot    *string
 }
 
 func addDirectFlags(f *flag.FlagSet) directFlags {
-	return directFlags{f.String("source", "client", "current-state source: client or direct (synthetic: topo preview)"), f.String("direct-root", "", "absolute private direct configuration root"), f.Duration("wait", 15*time.Second, "overall one-shot direct first-attempt wait (0..5m)")}
+	return directFlags{
+		source:    f.String("source", "client", "current-state source: client, direct or local (synthetic: topo preview)"),
+		root:      f.String("direct-root", "", "absolute private direct configuration root"),
+		wait:      f.Duration("wait", 15*time.Second, "overall first-attempt wait for direct and local reads (0..5m)"),
+		localRoot: f.String("local-root", "", "absolute private local check configuration root"),
+	}
 }
 func (d directFlags) validate(f *flag.FlagSet) error {
-	if *d.source != "client" && *d.source != "direct" {
-		return errors.New("--source must be client or direct; use topo preview for synthetic data")
+	localMode := *d.source == "local" && d.localRoot != nil
+	if *d.source != "client" && *d.source != "direct" && !localMode {
+		return errors.New("unsupported --source; use this command's --help to list its sources")
 	}
 	if *d.wait < 0 || *d.wait > 5*time.Minute {
 		return errors.New("--wait must be 0..5m")
 	}
-	if *d.source == "direct" {
+	if *d.source == "direct" || localMode {
 		bad := false
 		f.Visit(func(v *flag.Flag) {
 			switch v.Name {
@@ -37,8 +44,16 @@ func (d directFlags) validate(f *flag.FlagSet) error {
 				bad = bad || v.Value.String() != ""
 			case "token-stdin", "allow-insecure":
 				bad = bad || v.Value.String() != "false"
+			case "project", "profile":
+				bad = bad || localMode && v.Value.String() != ""
 			}
 		})
+		if localMode {
+			if bad || *d.root != "" {
+				return errors.New("local checks use --local-root and take no collector or direct-source connection options")
+			}
+			return nil
+		}
 		if bad {
 			return errors.New("direct reads use a named profile; client connection overrides do not apply")
 		}
