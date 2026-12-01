@@ -21,6 +21,7 @@ func (a *App) startSetup(ctx context.Context, args []string) error {
 	task := f.String("task", "", "website, direct or network")
 	root := f.String("direct-root", "", "private direct configuration root")
 	secretFile := f.String("credential-file", "", "private source token/password file; never a command-line secret")
+	allowQuery := f.Bool("allow-query", false, "permit an HTTPS website URL with a query")
 	if err := parsed(f, args); err != nil {
 		return err
 	}
@@ -43,7 +44,7 @@ func (a *App) startSetup(ctx context.Context, args []string) error {
 	}
 	switch *task {
 	case "website":
-		address, err := ask("Website health URL (expects HTTP 200)")
+		address, err := ask("Website health URL")
 		if err != nil {
 			return err
 		}
@@ -54,7 +55,11 @@ func (a *App) startSetup(ctx context.Context, args []string) error {
 		if dir == "" || address == "" {
 			return errors.New("choose a new configuration directory")
 		}
-		return a.init([]string{"--url", address, "--dir", dir})
+		flags := []string{"--url", address, "--dir", dir}
+		if *allowQuery {
+			flags = append(flags, "--allow-query")
+		}
+		return a.init(flags)
 	case "network":
 		fmt.Fprintln(a.Out, "Use the same reviewed topology on each collector and worker. Setup prepares an installation bundle; review it before installing.")
 		role, err := ask("Role (server/worker/client)")
@@ -72,7 +77,7 @@ func (a *App) startSetup(ctx context.Context, args []string) error {
 		if role == "server" {
 			fields = append(fields, struct{ label, flag string }{"Collector HTTPS URL", "--server"})
 		} else {
-			fields = append(fields, struct{ label, flag string }{"Enrollment credentials file", "--credentials"}, struct{ label, flag string }{"Trusted CA PEM path", "--ca-file"})
+			fields = append(fields, struct{ label, flag string }{"Enrollment credentials file", "--credentials"}, struct{ label, flag string }{"Trusted CA PEM path (blank for system trust or saved CA)", "--ca-file"})
 		}
 		if role == "worker" {
 			fields = append(fields, struct{ label, flag string }{"Observer ID", "--observer"})
@@ -83,6 +88,9 @@ func (a *App) startSetup(ctx context.Context, args []string) error {
 				return err
 			}
 			if value == "" {
+				if field.flag == "--ca-file" {
+					continue
+				}
 				return fmt.Errorf("%s is required", field.label)
 			}
 			flags = append(flags, field.flag, value)
@@ -178,7 +186,7 @@ func (a *App) setupDirect(ctx context.Context, root, secretFile string, ask func
 	// silently replaced by a first-time setup session.
 	for _, entry := range p.Sources {
 		if entry.Source.ID == r.Source.ID {
-			return errors.New("source already exists; edit it with topo sources or Data sources settings")
+			return errors.New("source already exists; use topo sources save --json-stdin to edit it")
 		}
 	}
 	commandCtx, cancel := context.WithTimeout(ctx, 30*time.Second)

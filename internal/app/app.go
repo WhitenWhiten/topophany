@@ -319,6 +319,7 @@ func (a *App) init(args []string) error {
 	f := a.flags("init")
 	dir := f.String("dir", "./topophany-demo", "NEW monitoring directory (refuses existing files)")
 	target := f.String("url", "", "website HTTP(S) URL; generate a real check without making requests")
+	allowQuery := f.Bool("allow-query", false, "permit a query on an HTTPS --url in the private topology")
 	if e := parsed(f, args); e != nil {
 		if errors.Is(e, flag.ErrHelp) {
 			return a.setup([]string{"--help"})
@@ -328,7 +329,7 @@ func (a *App) init(args []string) error {
 	c := DemoConfig()
 	if *target != "" {
 		var err error
-		c, err = websiteConfig(*target)
+		c, err = websiteConfig(*target, *allowQuery)
 		if err != nil {
 			return err
 		}
@@ -370,7 +371,7 @@ func (a *App) init(args []string) error {
 		}
 	}
 	if *target != "" {
-		fmt.Fprintf(a.Out, "Website monitoring prepared at %s. No requests have been sent.\nReview topology.json, then start the collector:\n  topo serve --config %q --auth %q --data %q --observer demo\nIn another terminal:\n  topo --credentials %q\nWait for initial evidence with: topo doctor --credentials %q --wait 90s\nExpected response: HTTP 200. Edit the assertion for your application. This measures access from this machine, not origin health.\n", *dir, filepath.Join(*dir, "topology.json"), filepath.Join(*dir, "auth.json"), filepath.Join(*dir, "data"), filepath.Join(*dir, "credentials.json"), filepath.Join(*dir, "credentials.json"))
+		fmt.Fprintf(a.Out, "Website monitoring prepared at %s. No requests have been sent.\nReview topology.json, then start the collector:\n  topo serve --config %q --auth %q --data %q --observer demo\nIn another terminal:\n  topo --credentials %q\nWait for initial evidence with: topo doctor --credentials %q --wait 90s\nExpected response is a standard HTTP success or redirect. Edit the assertion for your application. This measures access from this machine.\n", *dir, filepath.Join(*dir, "topology.json"), filepath.Join(*dir, "auth.json"), filepath.Join(*dir, "data"), filepath.Join(*dir, "credentials.json"), filepath.Join(*dir, "credentials.json"))
 		return nil
 	}
 	fmt.Fprintf(a.Out, "Demo created at %s (only loopback probes; fresh private credentials).\n\nCollector:\n  topo serve --config %s --auth %s --data %s --observer demo\n\nIn another terminal:\n  topo --credentials %s\n\nDo not run a second executor with observer=demo concurrently.\n", *dir, filepath.Join(*dir, "topology.json"), filepath.Join(*dir, "auth.json"), filepath.Join(*dir, "data"), filepath.Join(*dir, "credentials.json"))

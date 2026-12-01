@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -26,6 +27,11 @@ func TestWebsiteSetupCreatesUsablePrivateEnrollment(t *testing.T) {
 	if len(c.Checks) != 1 || c.Checks[0].AvailabilityScope != "remote" {
 		t.Fatal(c.Checks)
 	}
+	for _, code := range []int{200, 204, 301, 302, 307, 308} {
+		if !slices.Contains(c.Checks[0].HTTP.Status, code) {
+			t.Fatalf("missing accepted status %d", code)
+		}
+	}
 	if _, err := api.LoadAuth(filepath.Join(dir, "auth.json"), c); err != nil {
 		t.Fatal(err)
 	}
@@ -38,6 +44,24 @@ func TestWebsiteSetupCreatesUsablePrivateEnrollment(t *testing.T) {
 	}
 	if _, _, err := invoke("", "init", "--url", "https://example.invalid", "--dir", dir); err == nil {
 		t.Fatal("overwrote existing enrollment")
+	}
+}
+
+func TestWebsiteSetupQueryRequiresOptInAndKeepsItPrivate(t *testing.T) {
+	const query = "secret-query-value"
+	dir := filepath.Join(t.TempDir(), "website")
+	input := "https://example.invalid/health?key=" + query + "\n" + dir + "\n"
+	out, diag, err := invoke(input, "setup", "--task", "website", "--allow-query")
+	if err != nil || strings.Contains(out+diag, query) {
+		t.Fatal("setup failed or disclosed the query", err)
+	}
+	c, err := config.Load(filepath.Join(dir, "topology.json"))
+	if err != nil || !config.HasLiteralSecret(c) || strings.Contains(config.Public(c).Endpoints[0].Address, query) {
+		t.Fatal("query missing from private topology or disclosed by public topology", err)
+	}
+	dir = filepath.Join(t.TempDir(), "plaintext")
+	if _, _, err := invoke("", "init", "--dir", dir, "--allow-query", "--url", "http://example.invalid/?key="+query); err == nil {
+		t.Fatal("accepted a query over plaintext HTTP")
 	}
 }
 func TestWebsiteSetupRejectsSecretsBeforeWriting(t *testing.T) {

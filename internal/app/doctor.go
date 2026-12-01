@@ -118,7 +118,7 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 		s, _, err := a.openDirect(ctx, f, mode)
 		if err != nil {
 			report.Code = direct.AsError(err).Code
-			report.Next = []string{"Review the named direct profile with topo sources list --json and reconnect the affected source in Data sources settings."}
+			report.Next = []string{"Review the direct profile with topo sources list --json. Use topo sources save --json-stdin to update the affected source."}
 			return finish(1)
 		}
 		defer s.Close()
@@ -140,7 +140,7 @@ func (a *App) doctor(ctx context.Context, args []string) error {
 				if src.Code != nil {
 					code = *src.Code
 				}
-				report.Findings = append(report.Findings, DiagnosticFinding{Code: code, Count: 1, Action: "Inspect this source in Data sources settings; check credentials, certificate trust and the next retry time."})
+				report.Findings = append(report.Findings, DiagnosticFinding{Code: code, Count: 1, Action: "Check the credentials, certificate trust and next retry time with topo sources list --json."})
 			}
 		}
 		report.Next = []string{"Direct mode reports acquisition and resource freshness, not server availability. Use topo status --source direct --profile NAME locally for per-source details."}

@@ -109,15 +109,14 @@ topo init --url https://example.com/health --dir ./website
 Setup makes no network requests. It creates a private directory with a topology,
 collector authentication and matching viewer/worker credentials, then prints
 commands to run the local collector and open the viewer. Review `topology.json`
-before starting those commands. The check expects HTTP 200 and samples every
-60 seconds; change the response assertion to match your application's health
+before starting those commands. The check expects a standard HTTP success or
+redirect and samples every 60 seconds. Change the assertion to match your health
 endpoint. Run only one executor with observer `demo` for this configuration.
 
-The URL cannot contain credentials, a query or a fragment. For authenticated
-endpoints, configure private request headers using environment variables after
-setup. The collector listens on loopback; use the deployment guide before
-exposing it remotely. The result establishes remote access from this machine,
-not independent origin health or availability from other locations.
+For an HTTPS query, use `topo setup --task website --allow-query` and enter
+the URL at the prompt. The query stays in the private topology. Configure
+authenticated endpoints with environment-backed request headers. The collector
+listens on loopback. The result establishes remote access from this machine.
 
 ## Verify enrollment and wait for evidence
 
