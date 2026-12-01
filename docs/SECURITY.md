@@ -58,7 +58,13 @@ records. In `tunnel_colos` and `oldest_connection_at`, a value containing the
 token or a run of at least eight bytes of it is dropped; shorter fragments may
 be indistinguishable from three-letter colos.
 
-POSIX credential files, the collector's TLS private key among them, require `0600` or stricter file permissions and reject static symlinks and non-regular files; a collector whose key is otherwise refuses to start. Copy a key out of a certificate tool's directory, such as Let's Encrypt's `live/` whose files are links, rather than pointing `--tls-key` at it. The parent directory must be owned and controlled by a trusted user; no defense is claimed against race-condition replacement attacks within a world-writable parent directory. Windows runtime reads rely on filesystem ACLs. Native bundle generation and installation replace and verify directory and existing child DACLs, allowing only the current user SID and necessary Administrators/SYSTEM before writing credentials. They reject unrelated owners and reparse points; they do not audit arbitrary parent-directory ACLs or defend against replacement races in untrusted writable parents. Manual deployers must confirm those same read-access limits.
+Credential files require `0600` or stricter permissions on POSIX. On Windows
+the opened file must be owned by the current user, SYSTEM or Administrators.
+Its DACL must grant access only to those principals. Topophany applies the
+restricted DACL when it creates a private file. Keep all installation and
+credential parent directories under trusted ownership. Credential reads
+refuse symlinks and non-regular files. For certificate tools that rotate
+symlinked TLS files within a trusted tree, configure `--tls-file-root`.
 
 Privileged Unix installation checks every existing component of installation
 and data paths before mutation and rejects symbolic links, except macOS's fixed

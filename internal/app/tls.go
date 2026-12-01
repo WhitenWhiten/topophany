@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sync/atomic"
 
 	"github.com/WhitenWhiten/topophany/internal/secure"
@@ -69,8 +68,6 @@ func readTLSFiles(cert, key, dir string) ([]byte, []byte, error) {
 					return err
 				case !s.Mode().IsRegular() || s.Size() > limit:
 					return errors.New("expected a bounded regular TLS file")
-				case private && runtime.GOOS != "windows" && s.Mode().Perm()&0077 != 0:
-					return errors.New("TLS key permissions must be 0600 or stricter")
 				}
 				return nil
 			}
@@ -84,6 +81,11 @@ func readTLSFiles(cert, key, dir string) ([]byte, []byte, error) {
 			defer f.Close()
 			if err = check(f.Stat()); err != nil {
 				return nil, err
+			}
+			if private {
+				if err := secure.CheckPrivateFile(f); err != nil {
+					return nil, err
+				}
 			}
 			data, err := io.ReadAll(io.LimitReader(f, limit+1))
 			if len(data) > limit {

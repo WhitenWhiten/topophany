@@ -186,7 +186,11 @@ forward the override to an implicit failover destination. `--token-stdin` and
 `--credential-file` are mutually exclusive; the former `--credential TOKEN`
 option is no longer accepted, to keep tokens out of process arguments.
 
-Credentials are saved by default to the operating system user configuration path under `topophany/credentials.json` (`$XDG_CONFIG_HOME` or `~/.config` on Linux; `~/Library/Application Support` on macOS; `%APPDATA%` on Windows). The `--credentials` flag overrides the file path, and `--profile` switches between saved project profiles. On Windows, files inherit ACLs from the user profile directory; **the application does not treat POSIX 0600 as a substitute for Windows ACLs** (verify per [SECURITY.md](SECURITY.md)).
+Credentials are saved under `topophany/credentials.json` in the operating
+system's user configuration directory. Use `--credentials` to override the
+file and `--profile` to select a saved project. On Windows, credential reads
+require a trusted owner and a restricted DACL. Topophany creates private
+files with that DACL. [Credential permissions](SECURITY.md#credentials-and-transport)
 
 Until the first snapshot arrives, the TUI shows the globe turning beside the wordmark and names the collector it is asking. Should none answer, the scene goes still and says which collector did not answer and why (connection refused, timed out, a host name not found, a TLS certificate from an authority not trusted here or for another name), tries again every 3 seconds (`r` tries at once) and says what to check. `topo status` and the other read commands give the same reasons in their error. Run without saved credentials, `topo` points to `topo preview`, `topo init` and `topo login`.
 

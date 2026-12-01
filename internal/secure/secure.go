@@ -66,8 +66,7 @@ func Decode(r io.Reader, v any, limit int64) error {
 	return nil
 }
 
-// PrivateRead rejects symlink files and permissive POSIX modes. Windows ACLs
-// are inherited from the per-user config directory and must be reviewed there.
+// PrivateRead opens one credential file and checks its access before reading.
 func PrivateRead(path string) ([]byte, error) {
 	s, e := os.Lstat(path)
 	if e != nil {
@@ -76,13 +75,43 @@ func PrivateRead(path string) ([]byte, error) {
 	if !s.Mode().IsRegular() {
 		return nil, errors.New("credential must be a regular non-symlink file")
 	}
-	if runtime.GOOS != "windows" && s.Mode().Perm()&0077 != 0 {
-		return nil, errors.New("credential permissions must be 0600 or stricter")
-	}
 	if s.Size() > 1<<20 {
 		return nil, errors.New("credential file too large")
 	}
-	return ReadBounded(path, 1<<20)
+	f, e := os.Open(path)
+	if e != nil {
+		return nil, e
+	}
+	defer f.Close()
+	info, e := f.Stat()
+	if e != nil {
+		return nil, e
+	}
+	if !os.SameFile(s, info) || !info.Mode().IsRegular() {
+		return nil, errors.New("credential file changed while opening")
+	}
+	if e := checkPrivateFile(f, info); e != nil {
+		return nil, e
+	}
+	const limit = 1 << 20
+	data, e := io.ReadAll(io.LimitReader(f, limit+1))
+	if len(data) > limit {
+		return nil, errors.New("credential file too large")
+	}
+	return data, e
+}
+
+// CheckPrivateFile checks an open file's mode or ACL. Callers that use a
+// rooted open can validate the final file while keeping their path boundary.
+func CheckPrivateFile(f *os.File) error {
+	info, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return errors.New("expected a regular private file")
+	}
+	return checkPrivateFile(f, info)
 }
 func AtomicWrite(path string, b []byte, mode os.FileMode) error {
 	return atomicWrite(path, b, mode, true, nil)
@@ -145,7 +174,7 @@ func atomicWriteFunc(path string, mode os.FileMode, durable bool, counter *ioacc
 	if s, e := os.Lstat(path); e == nil && !s.Mode().IsRegular() {
 		return errors.New("refusing to replace non-regular file")
 	}
-	f, e := os.CreateTemp(dir, ".topophany-*")
+	f, e := createWriteTemp(dir, mode)
 	if e != nil {
 		return e
 	}

@@ -472,6 +472,10 @@ uses validated topologies with services and endpoints, exercising actual cards.
 
 ## Security scan regression coverage (2026-10-19)
 
+- `TestWindowsPrivateReadRejectsBroadGrant` uses an actual temporary file
+  security descriptor on Windows, rejects a grant to Everyone and verifies
+  that an atomic replacement has the restricted DACL.
+
 | Scenario | Regression |
 | --- | --- |
 | Force-tracked dist content is rejected; ignored local ZIPs cannot seed fresh archives; publication rejects unexpected files, traversal, links, extra members and checksum paths | `ReleaseArtifactIntegrity`, `ReleaseTagBindingTests` |
