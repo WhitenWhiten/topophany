@@ -1,7 +1,7 @@
 # External source adapters and upgrades
 
 This guide describes the external-source contract and how to add an adapter.
-The production registry ships three host resource adapters.
+The production registry ships four host resource adapters.
 
 - `beszel` reads Beszel Hub resources and optional reported system status.
   [Guide](../internal/adapters/beszel/README.md) · [Example](../examples/beszel.json)
@@ -9,6 +9,8 @@ The production registry ships three host resource adapters.
   Monitor. [Guide](../internal/adapters/komari/README.md) · [Example](../examples/komari.json)
 - `cf-server-monitor` reads CPU, memory and aggregate disk from a
   CF-Server-Monitor Worker. [Guide](../internal/adapters/cfservermonitor/README.md) · [Example](../examples/cf-server-monitor.json)
+- `nezha` reads CPU, memory and aggregate disk reports from a Nezha Dashboard.
+  [Guide](../internal/adapters/nezha/README.md)
 
 Unknown adapter names are rejected before collection. Synthetic adapters
 remain test-only.

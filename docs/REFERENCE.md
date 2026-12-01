@@ -166,8 +166,8 @@ Custom topologies such as `topo preview --config examples/host-resources.json` a
 
 ### External source bindings
 
-External sources are opt-in. The built-in adapters support Beszel, Komari and
-CF-Server-Monitor. See [EXTERNAL-ADAPTERS.md](EXTERNAL-ADAPTERS.md) for their
+External sources are opt-in. The built-in adapters support Beszel, Komari,
+CF-Server-Monitor and Nezha. See [EXTERNAL-ADAPTERS.md](EXTERNAL-ADAPTERS.md) for their
 configuration and for adapter authoring. A fresh, confirmed resource assertion
 can open a policy incident based on reported evidence.
 

@@ -125,6 +125,9 @@ sample for each configured UUID from the Worker API. It preserves the upstream
 timestamp and supports anonymous reads or an explicit Bearer JWT.
 [CF-Server-Monitor guide](cfservermonitor/README.md)
 
+`nezha` reads the bound server IDs from Nezha Dashboard's authenticated
+inventory and maps each server's last agent report. [Nezha guide](nezha/README.md)
+
 Register a real adapter only in `probe.ProductionSourceAdapters`, explicitly.
 Synthetic adapters live in `internal/testkit` and must never be added to that
 map. An adapter should not need changes to persistence deduplication,

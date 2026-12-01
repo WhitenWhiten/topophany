@@ -707,6 +707,12 @@ and the [adapter guide](../internal/adapters/komari/README.md).
 
 ## Shared external-source safety (2026-10-22)
 
+- `TestNezhaInventoryReportsOnlyBoundFreshResources` uses the production
+  source transport with a synthetic Dashboard. One authenticated inventory
+  read publishes the selected server's agent receive time and exact byte
+  counters, ignores unbound and never-seen servers, and preserves absent or
+  inconsistent counters as unavailable.
+
 Beszel and Komari share safety mechanisms without sharing their protocol
 mapping. All regression credentials below are synthetic; numeric/timestamp
 fixtures do not establish that PocketBase issues or accepts such tokens.

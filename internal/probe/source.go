@@ -13,6 +13,7 @@ import (
 	"github.com/WhitenWhiten/topophany/internal/adapters/beszel"
 	"github.com/WhitenWhiten/topophany/internal/adapters/cfservermonitor"
 	"github.com/WhitenWhiten/topophany/internal/adapters/komari"
+	"github.com/WhitenWhiten/topophany/internal/adapters/nezha"
 	"github.com/WhitenWhiten/topophany/internal/config"
 	"github.com/WhitenWhiten/topophany/internal/model"
 	"github.com/WhitenWhiten/topophany/internal/secure"
@@ -207,6 +208,7 @@ func ProductionSourceAdapters() map[string]source.Adapter {
 		"beszel":             beszel.Adapter{},
 		cfservermonitor.Name: cfservermonitor.Adapter{},
 		"komari":             komari.Adapter{},
+		"nezha":              nezha.Adapter{},
 	}
 }
 
