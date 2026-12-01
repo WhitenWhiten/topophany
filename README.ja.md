@@ -11,7 +11,7 @@
 <p align="center">
   <a href="https://topophany.com/ja/"><b>topophany.com</b></a> ·
   <a href="https://github.com/WhitenWhiten/topophany/releases">ダウンロード</a> ·
-  <a href="docs/GUIDE.md">ユーザーガイド (英語)</a>
+  <a href="docs/GUIDE.ja.md">日本語ユーザーガイド</a>
 </p>
 
 <p align="center"><sub><a href="README.md">English</a> · <b>日本語</b> · <a href="README.zh.md">简体中文</a></sub></p>

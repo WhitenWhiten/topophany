@@ -98,11 +98,11 @@ worker 执行检查，把看到的结果投递给一个或两个采集器；采�
 
 ## 文档
 
-除中文使用指南外，详细文档均为英文。
+使用指南有简体中文、日语和英语版本。
 
 | | |
 |---|---|
-| [用户指南（英文）](docs/GUIDE.md) · [中文使用指南](docs/GUIDE.zh.md) | 部署、TUI、预览模式、探针、多地部署 |
+| [英文使用指南](docs/GUIDE.md) · [中文使用指南](docs/GUIDE.zh.md) · [日语使用指南](docs/GUIDE.ja.md) | 部署、TUI、预览模式、探针、多地部署 |
 | [配置与 API 参考](docs/REFERENCE.md) | 每种实体、探针参数和 API 端点 |
 | [产品模式](docs/PRODUCTS.md) | 给发布 App 和网站的人用的概览 |
 | [Cloudflare](docs/CLOUDFLARE.md) · [直连模式](docs/DIRECT.md) | 从边缘到源站；不经采集器直接读取的资源数据源 |

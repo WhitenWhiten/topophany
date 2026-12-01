@@ -100,7 +100,7 @@ Nine tabs, from the Overview to the incidents, with services folded into the app
 
 | | |
 |---|---|
-| [User guide](docs/GUIDE.md) · [Chinese guide](docs/GUIDE.zh.md) | Setting up, the TUI, preview mode, probes and multi-location deployment |
+| [User guide](docs/GUIDE.md) · [Chinese guide](docs/GUIDE.zh.md) · [Japanese guide](docs/GUIDE.ja.md) | Setting up, the TUI, preview mode, probes and multi-location deployment |
 | [Configuration and API reference](docs/REFERENCE.md) | Every entity, probe parameter and API endpoint |
 | [Products mode](docs/PRODUCTS.md) | The Overview for people who ship apps and sites |
 | [Cloudflare](docs/CLOUDFLARE.md) · [Direct mode](docs/DIRECT.md) | From edge to origin; resource sources read without a collector |
