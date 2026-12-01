@@ -45,6 +45,14 @@ func decodeTopologyDocument(r io.Reader, budget int64) (doc topologyDocument, re
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.DisallowUnknownFields()
 	if err := d.Decode(&doc); err != nil {
+		var typeErr *json.UnmarshalTypeError
+		if errors.As(err, &typeErr) {
+			// Go versions differ on whether they include the name of the
+			// embedded Go field in a JSON type diagnostic.
+			field := *typeErr
+			field.Field = strings.TrimPrefix(field.Field, "Config.")
+			err = &field
+		}
 		return doc, 0, fmt.Errorf("invalid topology JSON: %w", err)
 	}
 	var extra any

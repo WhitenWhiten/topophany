@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -14,12 +15,7 @@ import (
 // connection most often fails on one of these.
 func TestNoAnswerSaysWhy(t *testing.T) {
 	token := strings.Repeat("a", 64)
-	closed, e := net.Listen("tcp", "127.0.0.1:0")
-	if e != nil {
-		t.Fatal(e)
-	}
-	refused := "https://" + closed.Addr().String()
-	closed.Close()
+	const refused = "https://127.0.0.1:1"
 	untrusted := httptest.NewTLSServer(http.NotFoundHandler())
 	defer untrusted.Close()
 	plain := httptest.NewServer(http.NotFoundHandler())
@@ -32,6 +28,13 @@ func TestNoAnswerSaysWhy(t *testing.T) {
 		cl, e := New(Profile{Project: "demo", Servers: []Endpoint{{URL: c.url, Token: token}}})
 		if e != nil {
 			t.Fatal(e)
+		}
+		if c.url == refused {
+			// Hold the refusal constant even if another parallel test
+			// starts a listener on a port this test previously released.
+			cl.transports[0].Transport = &http.Transport{DialContext: func(context.Context, string, string) (net.Conn, error) {
+				return nil, &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}
+			}}
 		}
 		_, _, e = cl.Snapshot(context.Background(), "")
 		cl.Close()
