@@ -294,6 +294,7 @@ func (a *App) serve(parent context.Context, args []string) (retErr error) {
 			return e
 		}
 		if scheduler != nil {
+			scheduler.Continue(previous)
 			running = background(ctx, &wg, scheduler, failures)
 		}
 		also := " and tokens"

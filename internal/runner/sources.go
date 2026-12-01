@@ -76,7 +76,7 @@ func (s *Scheduler) sourceGeneration(src model.Source) string {
 	// do not leave a reusable session. This value identifies the scheduler
 	// boot and source instance for rejecting an old execution generation.
 	h := sha256.New()
-	h.Write([]byte(s.Boot))
+	h.Write([]byte(s.sourceBoot))
 	h.Write([]byte{0})
 	h.Write([]byte(src.ID))
 	h.Write([]byte{0})

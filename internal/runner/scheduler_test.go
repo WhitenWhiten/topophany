@@ -43,6 +43,12 @@ func TestOnceScopeIdentityAndExclusions(t *testing.T) {
 	if e != nil || s2.Boot == old {
 		t.Fatal("boot identities reused")
 	}
+	due := time.Now().Add(time.Minute)
+	s.next = map[string]time.Time{c.Checks[0].ID: due}
+	s2.Continue(s)
+	if s2.Boot != old || s2.sequence != uint64(len(got)) || s2.next[c.Checks[0].ID] != due || s2.sourceBoot == s.sourceBoot {
+		t.Fatal("reload lost cadence or sequence, or reused the source execution generation")
+	}
 }
 func TestSchedulerConcurrencyTargetExclusionAndCancellation(t *testing.T) {
 	c := testkit.Config()

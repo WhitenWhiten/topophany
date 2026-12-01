@@ -182,6 +182,7 @@ func (a *App) worker(parent context.Context, args []string) (retErr error) {
 			return e
 		}
 		running.stop()
+		s.Continue(running.Scheduler)
 		d.SetHeartbeatInterval(idleHeartbeatInterval(next, *observer, *heartbeatInterval))
 		if localView != nil {
 			localView.Reload(next)

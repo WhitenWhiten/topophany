@@ -18,14 +18,17 @@ import (
 type Probe func(context.Context, model.Config, model.Check) model.Observation
 type Sink func(model.Observation) error
 type Scheduler struct {
-	Config    model.Config
-	Observer  string
-	Workers   int
-	Boot      string
-	Probe     Probe
-	Sink      Sink
-	sequence  uint64
-	contracts map[string]string
+	Config     model.Config
+	Observer   string
+	Workers    int
+	Boot       string
+	Probe      Probe
+	Sink       Sink
+	sequence   uint64
+	contracts  map[string]string
+	next       map[string]time.Time
+	resumed    bool
+	sourceBoot string
 
 	sources       SourceRuntime
 	sourceSink    BatchSink
@@ -54,7 +57,37 @@ func New(c model.Config, observer string, workers int, p Probe, sink Sink) (*Sch
 	if e != nil {
 		return nil, e
 	}
-	return &Scheduler{Config: c, Observer: observer, Workers: workers, Boot: boot, Probe: p, Sink: sink, sourceWorkers: maxSourceWorkers}, nil
+	return &Scheduler{Config: c, Observer: observer, Workers: workers, Boot: boot, sourceBoot: boot, Probe: p, Sink: sink, sourceWorkers: maxSourceWorkers}, nil
+}
+
+// Continue resumes sequencing and the cadence of unchanged checks after the
+// previous scheduler has stopped. Newly introduced work is spread over its
+// interval, up to ten seconds.
+func (s *Scheduler) Continue(previous *Scheduler) {
+	if previous == nil || previous.Observer != s.Observer || previous.Config.Project != s.Config.Project {
+		return
+	}
+	s.Boot, s.sequence, s.resumed = previous.Boot, previous.sequence, true
+	s.next = make(map[string]time.Time)
+	oldChecks := map[string]model.Check{}
+	for _, x := range previous.checks() {
+		oldChecks[x.ID] = x
+	}
+	s.contracts = config.Contracts(s.Config)
+	oldContracts := config.Contracts(previous.Config)
+	for _, x := range s.checks() {
+		if old, ok := oldChecks[x.ID]; ok && old.IntervalSeconds == x.IntervalSeconds && oldContracts[x.ID] == s.contracts[x.ID] {
+			s.next[x.ID] = previous.next[x.ID]
+		}
+	}
+}
+
+func (s *Scheduler) initialDue(now time.Time, interval int) time.Time {
+	spread := time.Second
+	if s.resumed {
+		spread = time.Duration(max(1, min(10, interval))) * time.Second
+	}
+	return now.Add(rand.N(spread))
 }
 func (s *Scheduler) stamp(v model.Observation) model.Observation {
 	s.sequence++
@@ -145,7 +178,7 @@ func (s *Scheduler) Run(parent context.Context) error {
 		sourceIdle = min(s.sourceWorkers, len(sources))
 		start := time.Now()
 		for i := range sourceDue {
-			sourceDue[i] = start.Add(time.Duration(rand.IntN(1000)) * time.Millisecond)
+			sourceDue[i] = s.initialDue(start, sources[i].IntervalSeconds)
 		}
 		for range min(s.sourceWorkers, len(sources)) {
 			wg.Add(1)
@@ -174,15 +207,23 @@ func (s *Scheduler) Run(parent context.Context) error {
 	defer func() { cancel(); wg.Wait() }()
 	due := make([]time.Time, len(checks))
 	active := make([]bool, len(checks))
-	busy := map[string]bool{}
+	type routeTarget struct{ Target, Path, BindIP, ResolveIP string }
+	busy := map[routeTarget]bool{}
+	keys := make([]routeTarget, len(checks))
 	ready := make([]int, 0, len(checks))
 	now := time.Now()
-	for i := range due {
-		due[i] = now.Add(time.Duration(rand.IntN(1000)) * time.Millisecond)
+	if s.next == nil {
+		s.next = make(map[string]time.Time, len(checks))
+	}
+	for i, x := range checks {
+		keys[i] = routeTarget{config.Target(s.Config, x), x.Path, x.BindIP, x.ResolveIP}
+		due[i] = s.next[x.ID]
+		if !due[i].After(now) {
+			due[i] = s.initialDue(now, x.IntervalSeconds)
+		}
 	}
 	tick := time.NewTicker(100 * time.Millisecond)
 	defer tick.Stop()
-	key := func(x model.Check) string { return x.Observer + "/" + config.Target(s.Config, x) }
 	idle := s.Workers
 	// hand gives idle workers the checks that are due, the longest overdue
 	// first, so under load each check waits its turn instead of those
@@ -199,8 +240,7 @@ func (s *Scheduler) Run(parent context.Context) error {
 			if idle == 0 {
 				return
 			}
-			x := checks[i]
-			if busy[key(x)] {
+			if busy[keys[i]] {
 				continue
 			}
 			select {
@@ -210,7 +250,7 @@ func (s *Scheduler) Run(parent context.Context) error {
 			}
 			idle--
 			active[i] = true
-			busy[key(x)] = true
+			busy[keys[i]] = true
 		}
 	}
 	handSources := func(now time.Time) {
@@ -245,7 +285,7 @@ func (s *Scheduler) Run(parent context.Context) error {
 		case r := <-done:
 			idle++
 			active[r.index] = false
-			delete(busy, key(checks[r.index]))
+			delete(busy, keys[r.index])
 			if ctx.Err() != nil {
 				return nil
 			}
@@ -254,6 +294,7 @@ func (s *Scheduler) Run(parent context.Context) error {
 			}
 			interval := time.Duration(checks[r.index].IntervalSeconds) * time.Second
 			due[r.index] = time.Now().Add(interval + time.Duration(float64(interval)*(rand.Float64()-.5)*.1))
+			s.next[checks[r.index].ID] = due[r.index]
 			hand(time.Now())
 		case r := <-sourceDone:
 			sourceIdle++

@@ -11,6 +11,7 @@
 | Interactive enrollment accepts a private credentials file or a token from stdin. Bundle instructions include the mandatory review receipt. | `TestDeploymentCLIInputBoundariesAndInteractiveSetup` |
 | A new TLS pair replaces the live pair only after both files validate. Private-key links require explicit directory confinement. | `TestServerTLSReloadKeepsLastValidPair` |
 | A recurring maintenance window can cross midnight from the selected weekday. Suppress mode keeps new events out of the queue. | `TestRecurringMaintenanceSuppressesNewEvents` |
+| Reload preserves observer boot, sequence and unchanged check cadence. Same-target probes share an execution slot only on the same route. | `TestOnceScopeIdentityAndExclusions`, `TestSchedulerConcurrencyTargetExclusionAndCancellation` |
 
 ## Opt-in management regressions (1.7.0)
 
