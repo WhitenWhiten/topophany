@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -52,6 +53,18 @@ func TestMonitorImportUpdateAndExport(t *testing.T) {
 	}
 	if _, _, e = invoke("", "monitor", "run", "desktop", "--monitor-dir", root); e == nil {
 		t.Fatal("standalone collector accepted")
+	}
+	if out, _, err := invoke("", "monitor", "list", "--monitor-dir", root); err != nil || !strings.Contains(out, `"name": "desktop"`) {
+		t.Fatal("missing listed panel", out, err)
+	}
+	if _, _, err := invoke("", "monitor", "remove", "desktop", "--monitor-dir", root); err != nil {
+		t.Fatal(err)
+	}
+	if out, _, err := invoke("", "monitor", "list", "--monitor-dir", root); err != nil || strings.Contains(out, "desktop") {
+		t.Fatal("removed panel is still listed", out, err)
+	}
+	if _, err := os.Stat(output); err != nil {
+		t.Fatal("panel removal discarded the last output", err)
 	}
 }
 func TestMonitorInvalidUpdatePreservesConfiguration(t *testing.T) {
