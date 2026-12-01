@@ -7,6 +7,7 @@
 | A process listed by the host still contributes to the visible process count when its RSS is unavailable. The host's other counters remain usable. | `TestDarwinCounterFixtures` |
 | An unreachable replica retains its outbox share and authenticates when reachable. Healthy replicas continue to receive samples. | `TestUnavailableCollectorIdentifiedOnDelivery` |
 | An interrupted ACK append can be retried from the last durable offset without restarting or dropping another recipient's copy. | `TestAckRetriesAfterTornAppend` |
+| Top-level and nested command help displays the applicable options without loading configuration or starting work. | `TestNestedCommandHelp` |
 
 ## Opt-in management regressions (1.7.0)
 

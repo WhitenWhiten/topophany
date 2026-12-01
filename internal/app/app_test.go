@@ -102,6 +102,21 @@ func TestCLIDispatchAndHelp(t *testing.T) {
 		t.Fatal(e, out)
 	}
 }
+
+func TestNestedCommandHelp(t *testing.T) {
+	for _, tc := range []struct{ command, contains string }{
+		{"local", "list --json"}, {"sources", "export"}, {"local list", "-local-root"},
+		{"alerts", "quiet"}, {"views", "save"}, {"monitor configure", "-template"},
+		{"monitor run", "-monitor-dir"}, {"management config", "plan|publish"},
+		{"management deployment", "quiesce|activate|cancel"}, {"management update", "publish|activate|cancel"}, {"init", "-role"},
+	} {
+		args := append(strings.Fields(tc.command), "--help")
+		out, stderr, err := invoke("", args...)
+		if err != nil && !errors.Is(err, flag.ErrHelp) || !strings.Contains(out+stderr, tc.contains) {
+			t.Errorf("%q did not show %q: %v, %q", tc.command, tc.contains, err, out+stderr)
+		}
+	}
+}
 func TestInitFreshCredentialsNoOverwriteAndSanitizedExport(t *testing.T) {
 	dir, c, a, cr := initialized(t)
 	if e := config.Validate(c); e != nil {

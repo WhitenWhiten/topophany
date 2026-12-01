@@ -230,6 +230,8 @@ func parsed(f *flag.FlagSet, args []string) error {
 	return nil
 }
 
+func helpFlag(arg string) bool { return arg == "--help" || arg == "-help" || arg == "-h" }
+
 // printJSON writes v as indented JSON, for a program or a terminal to
 // read. encoding/json escapes C0 controls in strings but writes DEL, the
 // C1 controls and bidi controls as they are, and a terminal may act on a
@@ -303,6 +305,9 @@ func (a *App) init(args []string) error {
 	dir := f.String("dir", "./topophany-demo", "NEW monitoring directory (refuses existing files)")
 	target := f.String("url", "", "website HTTP(S) URL; generate a real check without making requests")
 	if e := parsed(f, args); e != nil {
+		if errors.Is(e, flag.ErrHelp) {
+			return a.setup([]string{"--help"})
+		}
 		return e
 	}
 	c := DemoConfig()

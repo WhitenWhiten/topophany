@@ -26,16 +26,23 @@ type localEnvelope struct {
 // bounds and exit codes as topo sources. Secrets go to private files and are
 // never printed.
 func (a *App) local(ctx context.Context, args []string) error {
+	if len(args) > 0 && helpFlag(args[0]) {
+		_, err := fmt.Fprintln(a.Out, "Usage: topo local list --json | inspect|save|remove --json-stdin [--local-root PATH]")
+		return err
+	}
 	cmd := ""
 	if len(args) > 0 {
 		cmd = args[0]
 		args = args[1:]
 	}
 	f := a.flags("local " + cmd)
-	f.SetOutput(io.Discard)
 	root := f.String("local-root", "", "absolute private local check configuration root")
 	asJSON := f.Bool("json", false, "print JSON (list)")
 	stdin := f.Bool("json-stdin", false, "read one bounded JSON request through EOF")
+	if len(args) > 0 && helpFlag(args[0]) {
+		return parsed(f, args)
+	}
+	f.SetOutput(io.Discard)
 	out := localEnvelope{Schema: 1}
 	code := 0
 	finish := func(err error) error {

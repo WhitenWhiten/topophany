@@ -33,13 +33,17 @@ func (a *App) monitor(ctx context.Context, args []string) error {
 		return errors.New("usage: topo monitor configure|run|show|path|preview|export NAME [options]; topo monitor metrics")
 	}
 	action, name := args[0], args[1]
-	if action == "configure" {
-		return a.configureMonitor(name, args[2:])
+	options := args[2:]
+	if helpFlag(name) {
+		name, options = "", args[1:]
 	}
-	f := a.flags("monitor " + action)
+	if action == "configure" {
+		return a.configureMonitor(name, options)
+	}
+	f := a.flags("monitor " + action + " NAME")
 	root := f.String("monitor-dir", "", "explicit monitor configuration root (also for service accounts)")
 	directRoot := f.String("direct-root", "", "absolute private direct configuration root")
-	if e := parsed(f, args[2:]); e != nil {
+	if e := parsed(f, options); e != nil {
 		return e
 	}
 	path, e := monitor.ConfigPath(*root, name)

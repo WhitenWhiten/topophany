@@ -369,6 +369,11 @@ func (a *App) managementRequest(ctx context.Context, args []string) error {
 			return errors.New("choose config plan|publish or deployment activate|cancel")
 		}
 		action := args[0]
+		if helpFlag(action) {
+			actions := map[string]string{"config": "plan|publish", "deployment": "quiesce|activate|cancel", "update": "publish|activate|cancel"}
+			_, e := fmt.Fprintf(a.Out, "Usage: topo management %s %s [--server URL] [--credential-file FILE] [--ca-file FILE] --request-file FILE\n", operation, actions[operation])
+			return e
+		}
 		args = args[1:]
 		method = "POST"
 		switch operation + "/" + action {

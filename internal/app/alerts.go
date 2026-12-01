@@ -14,6 +14,10 @@ import (
 )
 
 func (a *App) alerts(ctx context.Context, args []string) error {
+	if len(args) > 0 && helpFlag(args[0]) {
+		_, err := fmt.Fprintln(a.Out, "Usage: topo alerts status|test|quiet|resume [options]")
+		return err
+	}
 	if len(args) == 0 {
 		return errors.New("use alerts status, test, quiet or resume")
 	}

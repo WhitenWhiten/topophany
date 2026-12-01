@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -13,6 +14,10 @@ import (
 )
 
 func (a *App) views(ctx context.Context, args []string) error {
+	if len(args) > 0 && helpFlag(args[0]) {
+		_, err := fmt.Fprintln(a.Out, "Usage: topo views list | save|open|remove NAME [options]")
+		return err
+	}
 	if len(args) == 0 {
 		return errors.New("use views list, save, open or remove")
 	}

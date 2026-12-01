@@ -23,6 +23,10 @@ type sourceEnvelope struct {
 }
 
 func (a *App) sources(ctx context.Context, args []string) error {
+	if len(args) > 0 && helpFlag(args[0]) {
+		_, err := fmt.Fprintln(a.Out, "Usage: topo sources list --json | inspect|save|remove --json-stdin | export [--direct-root PATH]")
+		return err
+	}
 	if len(args) > 0 && args[0] == "export" {
 		return a.exportDirect(args[1:])
 	}
@@ -32,10 +36,13 @@ func (a *App) sources(ctx context.Context, args []string) error {
 		args = args[1:]
 	}
 	f := a.flags("sources " + cmd)
-	f.SetOutput(io.Discard)
 	root := f.String("direct-root", "", "absolute private direct configuration root")
 	asJSON := f.Bool("json", false, "print JSON (list)")
 	stdin := f.Bool("json-stdin", false, "read one bounded JSON request through EOF")
+	if len(args) > 0 && helpFlag(args[0]) {
+		return parsed(f, args)
+	}
+	f.SetOutput(io.Discard)
 	out := sourceEnvelope{Schema: 1}
 	code := 0
 	finish := func(err error) error {
