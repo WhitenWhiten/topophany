@@ -1565,12 +1565,14 @@ Reload the collector after applying. Edits detect concurrent file changes and
 preserve credentials privately. Resume clears the manual quiet deadline, leaving
 scheduled windows intact. Notification tests explicitly bypass these policies.
 
-`primary_instance` permits delivery only from that collector's `--instance`.
-Other collectors remain in standby with bounded queues. This is an explicit
-operator policy, not leader election or automatic failover. Promote a different
-instance by reviewing and reloading the policy; inspect pending/expired events
-before promotion. Without the field, the existing behavior of each collector
-sending its own notifications remains unchanged.
+`primary_instance` names the normal sender by its `--instance`. An optional
+`failover` object names one `standby_instance` and the `primary_health_url`
+(an HTTPS `/healthz` URL, or HTTP on literal loopback). Set `ca_file` when
+the primary uses a private CA. The standby takes over after continuous health
+failures for `after_seconds` (default 30), and returns control when a health
+request succeeds. A bounded memory buffer covers the detection interval.
+If the standby loses connectivity to a still-running primary, both may send.
+Use a receiver that honors the event idempotency key for such deployments.
 
 Every attempt carries `Idempotency-Key`; generic JSON also contains `event_key`.
 The key is stable across retries and equivalent incident/observer evidence,

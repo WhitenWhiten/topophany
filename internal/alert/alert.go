@@ -36,6 +36,7 @@ type Config struct {
 // is refused except to a literal loopback address or with AllowInsecure.
 type Webhook struct {
 	PrimaryInstance string            `json:"primary_instance,omitempty"`
+	Failover        *FailoverPolicy   `json:"failover,omitempty"`
 	QuietUntil      time.Time         `json:"quiet_until,omitzero"`
 	Windows         []QuietWindow     `json:"maintenance_windows,omitempty"`
 	MaintenanceMode string            `json:"maintenance_mode,omitempty"`

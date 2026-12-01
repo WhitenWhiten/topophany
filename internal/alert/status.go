@@ -44,8 +44,10 @@ func (n *Notifier) statusLocked(at time.Time) StatusReport {
 		if h := n.hooks[id]; h != nil {
 			s.Mode = "ready"
 			s.PrimaryInstance = h.PrimaryInstance
-			if h.PrimaryInstance != "" && h.PrimaryInstance != n.Instance {
+			if !n.sender(h) {
 				s.Mode = "standby"
+			} else if h.takeover {
+				s.Mode = "failover"
 			}
 			if until := h.quietDeadline(at); !until.IsZero() {
 				s.ResumeAt = until

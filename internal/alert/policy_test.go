@@ -37,6 +37,33 @@ func TestRecurringMaintenanceSuppressesNewEvents(t *testing.T) {
 	}
 }
 
+func TestStandbyTakesOverAfterContinuousPrimaryFailure(t *testing.T) {
+	now := time.Now().UTC()
+	h := &hook{Webhook: Webhook{ID: "ops", Format: "json", URL: "https://example.invalid", PrimaryInstance: "primary", Failover: &FailoverPolicy{StandbyInstance: "secondary", AfterSeconds: 10, PrimaryHealthURL: "https://primary.example/healthz"}}, wake: make(chan struct{}, 1)}
+	q := &queue{}
+	n := &Notifier{Instance: "secondary", hooks: map[string]*hook{"ops": h}, queues: map[string]*queue{"ops": q}}
+	if err := validateFailover(h.Webhook); err != nil {
+		t.Fatal(err)
+	}
+	n.Observe(model.Snapshot{GeneratedAt: now, Observers: []model.ObserverState{{ID: "home", Health: "unknown"}}}, nil, true)
+	if len(q.Waiting) != 0 || len(h.shadow.Waiting) != 1 {
+		t.Fatal("standby wrote to the delivery queue before takeover")
+	}
+	n.primaryHealth(h, now, false)
+	n.primaryHealth(h, now.Add(9*time.Second), false)
+	if n.sender(h) {
+		t.Fatal("standby took over before the delay")
+	}
+	n.primaryHealth(h, now.Add(10*time.Second), false)
+	if !n.sender(h) || len(q.Waiting) != 1 || q.Waiting[0].Event.Kind != "observer.silent" {
+		t.Fatal("standby did not assume delivery of buffered events")
+	}
+	n.primaryHealth(h, now.Add(11*time.Second), true)
+	if n.sender(h) {
+		t.Fatal("standby did not release delivery after the primary recovered")
+	}
+}
+
 func TestQuietDeadlineAndServiceMembership(t *testing.T) {
 	now := time.Now()
 	c := model.Config{Services: []model.Service{{ID: "web"}, {ID: "db"}}, Checks: []model.Check{{ID: "http", Service: "web"}, {ID: "sql", Service: "db"}}}

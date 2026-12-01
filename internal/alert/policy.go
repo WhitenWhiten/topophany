@@ -81,6 +81,9 @@ func validatePolicy(w Webhook, c model.Config) error {
 	if w.PrimaryInstance != "" && !config.ID(w.PrimaryInstance) {
 		return errors.New("primary_instance must be a collector instance ID")
 	}
+	if err := validateFailover(w); err != nil {
+		return err
+	}
 	if w.QuietUntil.After(time.Now().Add(24 * time.Hour)) {
 		return errors.New("quiet_until must be within 24 hours")
 	}

@@ -63,9 +63,12 @@ type Notifier struct {
 
 type hook struct {
 	Webhook
-	wake   chan struct{}
-	cancel context.CancelFunc
-	done   chan struct{}
+	wake          chan struct{}
+	cancel        context.CancelFunc
+	done          chan struct{}
+	primaryDownAt time.Time // under Notifier.mu, as are takeover and shadow
+	takeover      bool
+	shadow        queue
 }
 
 // queue is what waits for a webhook, oldest first, and what came of the
@@ -273,6 +276,14 @@ func (n *Notifier) Observe(snap model.Snapshot, changes []ledger.Change, settled
 			if !h.wantsEvent(e) || h.MaintenanceMode == "suppress" && !h.quietDeadline(e.At).IsZero() {
 				continue
 			}
+			if !n.sender(h) {
+				if h.Failover != nil && h.Failover.StandbyInstance == n.Instance && budgetErr == nil {
+					// Volatile buffer between peer checks. A reachable primary
+					// clears it, so normal standby operation makes no disk writes.
+					n.addWaiting(h.ID, &h.shadow, queued{Event: e, Observer: e.Observer, Queued: time.Now().UTC()}, false)
+				}
+				continue
+			}
 			q := n.queues[h.ID]
 			if budgetErr != nil {
 				q.Dropped++
@@ -280,23 +291,35 @@ func (n *Notifier) Observe(snap model.Snapshot, changes []ledger.Change, settled
 				queuedAny = true // persist the drop count too
 				continue
 			}
-			if len(q.Waiting) >= queueSize {
-				q.Dropped++
-				gone, ok := q.room(e.Observer)
-				if !ok {
-					n.logf("alert %s from observer %s to webhook %s dropped: %d alerts already wait", e.Kind, e.Observer, h.ID, queueSize)
-					continue
-				}
-				n.logf("alert %s from observer %s to webhook %s dropped for one from observer %s: %d alerts already wait, most of them from %s", gone.Event.Kind, gone.Observer, h.ID, e.Observer, queueSize, gone.Observer)
-			}
-			q.Waiting = append(q.Waiting, queued{Event: e, Observer: e.Observer, Queued: time.Now().UTC()})
+			n.addWaiting(h.ID, q, queued{Event: e, Observer: e.Observer, Queued: time.Now().UTC()}, true)
 			queuedAny = true
-			select {
-			case h.wake <- struct{}{}:
-			default:
-			}
+			signalHook(h)
 		}
 	}
+}
+
+func signalHook(h *hook) {
+	select {
+	case h.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (n *Notifier) addWaiting(id string, q *queue, item queued, log bool) {
+	if len(q.Waiting) >= queueSize {
+		q.Dropped++
+		gone, ok := q.room(item.Observer)
+		if !ok {
+			if log {
+				n.logf("alert %s from observer %s to webhook %s dropped: %d alerts already wait", item.Event.Kind, item.Observer, id, queueSize)
+			}
+			return
+		}
+		if log {
+			n.logf("alert %s from observer %s to webhook %s dropped for one from observer %s: %d alerts already wait", gone.Event.Kind, gone.Observer, id, item.Observer, queueSize)
+		}
+	}
+	q.Waiting = append(q.Waiting, item)
 }
 
 // room makes room in a full q for an alert from observer. The newest
@@ -327,11 +350,26 @@ func (q *queue) room(observer string) (queued, bool) {
 // deliver sends what waits for h, oldest first, until ctx ends.
 func (n *Notifier) deliver(ctx context.Context, h *hook) {
 	defer close(h.done)
+	if h.Failover != nil && h.Failover.StandbyInstance == n.Instance {
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			n.watchPrimary(ctx, h)
+		}()
+		defer func() { <-done }()
+	}
 	lastFailure := ""
 	for {
-		if h.PrimaryInstance != "" && h.PrimaryInstance != n.Instance {
-			<-ctx.Done()
-			return
+		n.mu.Lock()
+		active := n.sender(h)
+		n.mu.Unlock()
+		if !active {
+			select {
+			case <-ctx.Done():
+				return
+			case <-h.wake:
+				continue
+			}
 		}
 		if until := h.quietDeadline(time.Now()); !until.IsZero() {
 			timer := time.NewTimer(time.Until(until))
@@ -346,7 +384,7 @@ func (n *Notifier) deliver(ctx context.Context, h *hook) {
 		n.mu.Lock()
 		q := n.queues[h.ID]
 		var next *queued
-		if q != nil && len(q.Waiting) > 0 {
+		if n.sender(h) && q != nil && len(q.Waiting) > 0 {
 			v := q.Waiting[0]
 			next = &v
 		}
