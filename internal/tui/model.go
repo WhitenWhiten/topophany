@@ -635,6 +635,10 @@ func (m *Model) Key(k string) string {
 			m.Selected -= 10
 		}
 	case "home", "g":
+		if k == "g" && m.nativeTerminal && m.Tab == tabIncidents && m.Detail {
+			m.incidentDestinations()
+			return ""
+		}
 		m.Selected = 0
 		m.Offset = 0
 	case "end", "G":

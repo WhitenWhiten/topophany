@@ -24,6 +24,7 @@
 | Split evidence scrolls independently of the list. Closing About restores the previous tab and scroll position. | `TestEvidenceWheelAndAboutPreserveListPosition` |
 | The native terminal can copy a selected entity's redacted address or summary. Clipboard escape sequences carry sanitized, bounded text. | `TestTerminalClipboardOffersRedactedAddressAndEncodesText` |
 | A saved view selected in the terminal restores its tab, observer, language and search without changing the registry. | `TestTerminalNamedViewRestoresTheSavedObserverAndFilters` |
+| The terminal can navigate from an active incident to its check, service or server. | `TestTerminalIncidentCanJumpToItsCheckServiceAndServer` |
 | Login verifies private-file and environment credentials and preserves the profile's other replicas and aliases. | `TestLoginPreservesReplicasAndCredentialReferences` |
 | A saved language survives unrelated preference changes. History applies the selected language to its text labels. | `TestPreferenceCLIOverridesAndPersistence`, `TestReadCommandsAgainstACollector` |
 | Once emits one JSON line per observation and escapes terminal control characters without changing decoded values. | `TestOnceJSONLineEscapesTerminalControls` |

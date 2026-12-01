@@ -548,6 +548,9 @@ func (m *Model) actions() []action {
 	}
 	if m.Tab == tabIncidents {
 		add(1, "b", "Related", "b")
+		if m.nativeTerminal && m.Detail {
+			add(1, "g", "Go to entity", "g")
+		}
 	}
 	add(2, "v", "View", "v")
 	if m.Edit == nil {

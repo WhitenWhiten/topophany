@@ -238,6 +238,7 @@ In a split view, hover over the evidence pane to scroll it with the mouse.
 The `[` and `]` keys also scroll that pane. Press `y` to copy the selected
 entity's ID, address or evidence summary through the terminal clipboard.
 Press `V` to switch to a view saved with `topo views save NAME`.
+In incident details, press `g` to open a related check, service or server.
 
 The TUI is built to answer one question before anything is read: *is anything wrong, and where?*
 
