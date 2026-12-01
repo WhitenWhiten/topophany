@@ -881,6 +881,10 @@ require both the target and candidate revisions from review. Named regressions:
 
 ### Recent usability regression boundaries
 
+- `TestEditorRenamesReferencesAndTogglesCheck` verifies that node references
+  follow a renamed ID, rejects duplicate IDs without a partial draft change
+  and undoes a check's enable action.
+
 - `TestEditorAddressAndProxyHopEditing` adds a shared address, binds it from
   a proxy hop, refuses deletion while referenced and removes the hop.
 

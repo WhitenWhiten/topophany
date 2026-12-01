@@ -19,12 +19,14 @@ func (m *Model) sourceMenu() {
 			return ""
 		}
 		id := sources[i-1].ID
-		m.modal = &modal{kind: "menu", title: id, items: []menuItem{{key: "e", label: "Edit"}, {key: "d", label: "Delete"}}, pick: func(action int) string {
+		m.modal = &modal{kind: "menu", title: id, items: []menuItem{{key: "e", label: "Edit"}, {key: "d", label: "Delete"}, {key: "I", label: "Rename ID"}}, pick: func(action int) string {
 			switch action {
 			case 0:
 				m.openForm("source", id)
 			case 1:
 				m.confirmDelete("source", id)
+			case 2:
+				m.renameForm("source", id)
 			}
 			return ""
 		}}

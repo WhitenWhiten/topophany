@@ -221,6 +221,10 @@ func (m *Model) editKey(k string) {
 		m.sourceMenu()
 	case "R":
 		m.addressMenu()
+	case "I":
+		if ok && editable(row.Kind) {
+			m.renameForm(row.Kind, row.ID)
+		}
 	case "a":
 		def := map[int]string{tabTopology: "node", tabServices: "service", tabPaths: "path", tabChecks: "check", tabObservers: "observer"}[m.Tab]
 		if ok && row.Kind == "node" {
@@ -279,11 +283,14 @@ func (m *Model) applicationMenu() {
 			return ""
 		}
 		app := apps[i-1]
-		m.modal = &modal{kind: "menu", title: app.Name, items: []menuItem{{key: "e", label: "Edit"}, {key: "d", label: "Delete"}}, pick: func(action int) string {
-			if action == 0 {
+		m.modal = &modal{kind: "menu", title: app.Name, items: []menuItem{{key: "e", label: "Edit"}, {key: "d", label: "Delete"}, {key: "I", label: "Rename ID"}}, pick: func(action int) string {
+			switch action {
+			case 0:
 				m.openForm("application", app.ID)
-			} else {
+			case 1:
 				m.confirmDelete("application", app.ID)
+			case 2:
+				m.renameForm("application", app.ID)
 			}
 			return ""
 		}}
@@ -355,13 +362,17 @@ func (m *Model) modalKey(k string) string {
 				return ""
 			}
 			m.modal = nil
+			id := f.val("ID")
+			if f.kind == "observer" && f.orig != "" && m.Observer == f.orig {
+				m.Observer = id
+			}
 			m.rebuild()
 			verb := "Added "
 			if f.orig != "" {
 				verb = "Updated "
 			}
-			m.say(verb+f.kind+" "+f.val("ID")+" to the draft (u undo · ^S save)", false)
-			m.selectEntity(f.kind, f.val("ID"))
+			m.say(verb+f.kind+" "+id+" to the draft (u undo · ^S save)", false)
+			m.selectEntity(f.kind, id)
 		}
 	}
 	return ""
@@ -776,10 +787,12 @@ func (m *Model) openForm(kind, id string) {
 		f.add("Lat", lat, fFloat, "Latitude −90…90 (declared placement for the geo map)")
 		f.add("Lon", lon, fFloat, "Longitude −180…180")
 		f.add("Provider", n.Provider, fText, "Who runs it, e.g. cloudflare, vercel, supabase, or a VPS vendor")
+		f.add("Resource checks", strings.Join(n.ResourceChecks, ", "), fList, "Comma-separated check IDs, primary then fallbacks")
 		f.add("Notes", n.Notes, fText, "")
 		f.commit = func(c *model.Config) error {
 			pf.blur(f)
 			n.ID, n.Name, n.Kind, n.Group, n.Provider, n.Parent, n.Notes = f.val("ID"), f.val("Name"), f.val("Kind"), f.val("Group"), f.val("Provider"), f.val("Parent"), f.val("Notes")
+			n.ResourceChecks = f.list("Resource checks")
 			n.Location = nil
 			if f.val("Lat") != "" || f.val("Lon") != "" {
 				la, e1 := strconv.ParseFloat(f.val("Lat"), 64)

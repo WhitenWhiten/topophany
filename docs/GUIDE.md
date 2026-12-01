@@ -328,6 +328,11 @@ observer and collection schedule for each binding.
 Press `R` to edit the address registry. Edit a path's **Proxy hops** field
 with a JSON array in the order connections traverse the hops.
 
+Press Space to pause or enable a selected check. Press `I` to rename the
+selected topology entity and update references within the draft. Applications
+and sources offer the same action in their menus. After a rename, update any
+references in credentials, alerts, or saved views separately.
+
 In the editor, `a` opens the Add menu (Nodes, Links, Endpoints, Services, Observers, Paths, Checks; defaults to the highlighted entity type), `e` edits the selected item, `d` deletes an item (refused with an explanatory error if still referenced), `u` undoes changes, `Ctrl-S` saves, and `q` prompts for confirmation if unsaved changes exist. Every edit triggers a complete `topo validate` pass; validation failures remain in the form with error details. In the Node form, entering recognized city names in the Place field autocompletes latitude and longitude coordinates. The Check form shows the options of the kind chosen (HTTP status, body, exit, trace and expected-pops fields for `http`, including the secret request-header list, the name, record type and transport for `dns`, the token variable, read, identifiers and expectations for `cloudflare`, the expected connections (1..8) and expected colos for `cloudflared`, thresholds and the process for `host`); a kind's options are cleared when the check is saved as another kind, and what the other kinds hold is kept. Saving is atomic, preserving file permissions (`0600` for new files) and updating the revision hash. Collectors and workers apply the saved file when reloaded (`SIGHUP`, or `systemctl reload` with the shipped units) or restarted.
 
 ### Preview Mode (Synthetic Evidence)

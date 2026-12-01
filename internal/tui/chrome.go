@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/WhitenWhiten/topophany/internal/config"
 	"github.com/WhitenWhiten/topophany/internal/secure"
 	viewpkg "github.com/WhitenWhiten/topophany/internal/view"
 )
@@ -503,6 +504,16 @@ func (m *Model) actions() []action {
 		add(0, "u", "Undo", "u")
 		add(2, "S", "Sources", "S")
 		add(2, "R", "Addresses", "R")
+		if r, ok := m.selectedRow(); ok && editable(r.Kind) {
+			add(2, "I", "Rename ID", "I")
+			if r.Kind == "check" {
+				label := "Pause"
+				if x, ok := config.Check(m.Edit.Config, r.ID); ok && x.Disabled {
+					label = "Enable"
+				}
+				add(2, "Space", label, " ")
+			}
+		}
 	}
 	if m.Detail && m.Tab != tabAbout {
 		add(1, "↵", "Back", "enter")

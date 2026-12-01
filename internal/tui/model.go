@@ -553,9 +553,15 @@ func (m *Model) Key(k string) string {
 		m.Debug = !m.Debug
 	case "a", "A", "e", "d", "delete":
 		m.editKey(k)
-	case "S", "R":
+	case "S", "R", "I":
 		if m.Edit != nil {
 			m.editKey(k)
+		}
+	case " ":
+		if m.Edit != nil {
+			if row, ok := m.selectedRow(); ok && row.Kind == "check" {
+				m.toggleCheckPaused(row.ID)
+			}
 		}
 	case "ctrl-s", "w":
 		if m.Edit != nil {

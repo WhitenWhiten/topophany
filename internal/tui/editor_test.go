@@ -210,6 +210,49 @@ func TestEditorAddressAndProxyHopEditing(t *testing.T) {
 	}
 }
 
+func TestEditorRenamesReferencesAndTogglesCheck(t *testing.T) {
+	m, _ := editorModel(t)
+	m.selectEntity("node", "home")
+	m.Key("I")
+	if m.modal == nil || m.modal.form == nil {
+		t.Fatal("could not rename the selected node")
+	}
+	m.modal.form.get("ID").value = "new-home"
+	m.Key("ctrl-s")
+	if m.modal != nil {
+		t.Fatal(m.modal.form.err)
+	}
+	c := m.Edit.Config
+	if c.Nodes[0].ID != "new-home" || c.Nodes[1].Parent != "new-home" ||
+		c.Observers[0].Node != "new-home" || c.Links[0].From != "new-home" ||
+		c.Paths[0].Nodes[0] != "new-home" {
+		t.Fatal("node rename did not carry all its references")
+	}
+	m.selectEntity("check", "home-http")
+	m.Key(" ")
+	check, _ := config.Check(m.Edit.Config, "home-http")
+	if !check.Disabled {
+		t.Fatal("space did not pause the selected check")
+	}
+	m.Key(" ")
+	check, _ = config.Check(m.Edit.Config, "home-http")
+	if check.Disabled {
+		t.Fatal("space did not enable the selected check")
+	}
+	m.Key("u")
+	check, _ = config.Check(m.Edit.Config, "home-http")
+	if !check.Disabled {
+		t.Fatal("pause and enable must participate in undo")
+	}
+	m.selectEntity("endpoint", "dmit-http")
+	m.Key("I")
+	m.modal.form.get("ID").value = "dmit-ssh"
+	m.Key("ctrl-s")
+	if m.modal == nil || m.modal.form.err == "" || m.Edit.Config.Checks[0].Endpoint != "dmit-http" {
+		t.Fatal("duplicate ID mutated the draft")
+	}
+}
+
 func TestEditorTraceFieldsRoundTrip(t *testing.T) {
 	m, _ := editorModel(t)
 	id := m.Edit.Config.Checks[0].ID
