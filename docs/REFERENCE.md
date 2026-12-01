@@ -214,6 +214,18 @@ scoped to a native host check.
 
 ### HTTP Probe Specifications
 
+Set `http2` to negotiate HTTP/2 over HTTPS or use cleartext HTTP/2 directly for
+an `http://` URL. The observation records `http_protocol`. `follow_redirects`
+allows up to five redirects on the same origin. HTTP probes can load a client
+certificate from `client_cert_file` and a private PEM key from `client_key_file`
+for mutual TLS. Set both `basic_auth_user_env` and `basic_auth_password_env` to
+use HTTP Basic Auth. Private paths and credential references are omitted from
+the public topology.
+
+Set `websocket` on an HTTP or HTTPS GET check to verify the HTTP/1.1 upgrade.
+The check validates the server's challenge response and closes the connection
+after the handshake. It accepts status 101 and has no body assertions.
+
 `http.method` supports `GET` and `HEAD` (defaults to `GET`). `status` accepts an array of expected HTTP status codes; defaults to 2xx when omitted. `contains`, `body_regex`, and `headers` define response body and header assertions. `request_headers` defines static non-sensitive headers, each named once whatever its case; `Host` (a host or `host:port`) sets the Host the request carries, for a virtual host the URL does not name, while TLS still names the URL's host unless `server_name` says otherwise; `Authorization` and `Cookie` headers are prohibited; bearer tokens must be referenced via `bearer_env`. A query in an `http` check's URL is taken for a credential, as a service's token often travels in one: it is sent only over HTTPS or to a direct literal loopback address, like `bearer_env`, and what the peer answers is kept as for a secret (above). Use `bearer_env` where the service takes one.
 
 `request_header_envs` is an `http` option that sends request headers whose values are read from the worker's environment: a map of header name to environment variable name, for example `{"CF-Access-Client-Id": "CF_ACCESS_ID", "CF-Access-Client-Secret": "CF_ACCESS_SECRET"}` for a Cloudflare Access service token; `topo edit` takes the same map as comma-separated `Name=ENV_VAR` entries. Header names follow `request_headers`: each is an HTTP token, `Authorization` and `Cookie` are refused in favor of `bearer_env`, and a name may not appear in both maps, whatever its case. A variable name is 1..128 bytes with no whitespace, `=`, comma, control or bidi character, the same rule `bearer_env` now follows; the variable's value is never written in the topology. Upgrade note: this rule also applies to `bearer_env`, so a spelling older releases accepted that contains one of these characters is now refused. A nonempty map counts as a credential, so a plain `http` target is refused except direct literal loopback, and a missing or empty variable is a monitor error before the request is sent. `Host` is allowed and sets the request Host after the resolved value is checked as an outbound host: a reg-name, an IPv4 address or a bracketed IPv6 literal, with an optional 1..65535 port; raw non-ASCII/IDN, quotes, angle brackets, unbalanced brackets, unbracketed IPv6 and empty or out-of-range ports are refused. TLS still names the URL's host unless `server_name` says otherwise. Only `http` checks accept the map; another kind that takes HTTP options refuses it. The map is inside `http`, so its header and variable names are part of the measurement contract, never their values: setting or changing it changes that check's contract and history, while an unset field leaves every contract unchanged. Older collectors/viewers reject the new field. Upgrade collectors and all viewers to 1.4.0 or newer before enabling it in a topology; default configurations omit the field and remain readable by older clients.

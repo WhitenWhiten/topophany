@@ -5,8 +5,11 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -63,6 +66,69 @@ func TestHTTP2AndSameOriginRedirectBudget(t *testing.T) {
 	x.Target = s.URL + "/other"
 	if got := run.Run(context.Background(), model.Config{}, x); got.Code != "unexpected_status" || otherCalls.Load() != 0 {
 		t.Fatalf("redirect left the origin: %+v", got)
+	}
+}
+
+func TestHTTPClientCertificateAndBasicAuth(t *testing.T) {
+	s := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		user, pass, ok := r.BasicAuth()
+		if !ok || user != "synthetic-user" || pass != "synthetic-password" || len(r.TLS.PeerCertificates) != 1 {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	s.TLS = &tls.Config{ClientAuth: tls.RequireAnyClientCert}
+	s.StartTLS()
+	defer s.Close()
+	root := t.TempDir()
+	cert := filepath.Join(root, "certificate.pem")
+	key := filepath.Join(root, "private.pem")
+	pair := s.TLS.Certificates[0]
+	keyBytes, err := x509.MarshalPKCS8PrivateKey(pair.PrivateKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(cert, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: pair.Certificate[0]}), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(key, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyBytes}), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TOPO_HTTP_TEST_USER", "synthetic-user")
+	t.Setenv("TOPO_HTTP_TEST_PASSWORD", "synthetic-password")
+	x := httpCheck(s.URL)
+	x.CAFile, x.HTTP.ClientCertFile, x.HTTP.ClientKeyFile = cert, cert, key
+	x.HTTP.BasicAuthUserEnv, x.HTTP.BasicAuthPasswordEnv = "TOPO_HTTP_TEST_USER", "TOPO_HTTP_TEST_PASSWORD"
+	got := (Runner{}).Run(context.Background(), model.Config{}, x)
+	if got.Outcome != "ok" || got.Facts["http_status"] != "" || got.Facts["peer_text"] != withheld {
+		t.Fatalf("credentialed probe = %+v", got)
+	}
+}
+
+func TestWebSocketProbeVerifiesUpgradeChallenge(t *testing.T) {
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		accept := webSocketAccept(r.Header.Get("Sec-WebSocket-Key"))
+		if r.URL.Path == "/invalid" {
+			accept = "invalid"
+		}
+		conn, buf, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		fmt.Fprintf(buf, "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Accept: %s\r\n\r\n", accept)
+		_ = buf.Flush()
+	}))
+	defer s.Close()
+	x := httpCheck(s.URL)
+	x.HTTP.WebSocket = true
+	if got := (Runner{}).Run(context.Background(), model.Config{}, x); got.Outcome != "ok" || got.Facts["websocket_upgrade"] != "verified" {
+		t.Fatalf("websocket probe = %+v", got)
+	}
+	x.Target += "/invalid"
+	if got := (Runner{}).Run(context.Background(), model.Config{}, x); got.Code != "invalid_upgrade_reply" {
+		t.Fatalf("invalid upgrade = %+v", got)
 	}
 }
 func TestHTTPAssertionsAndExitPolicy(t *testing.T) {

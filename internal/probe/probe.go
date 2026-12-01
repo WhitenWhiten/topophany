@@ -253,6 +253,9 @@ func (r Runner) http(ctx context.Context, c model.Config, d Dialer, x model.Chec
 	if e != nil {
 		return e
 	}
+	if e = addHTTPClientCertificate(tc, x.HTTP); e != nil {
+		return e
+	}
 	// Compression stays off: a body the transport decoded would be counted
 	// after decoding, so a peer could stream compressed nothing, empty
 	// gzip members without end, for as long as the check may take while
@@ -358,11 +361,21 @@ func (r Runner) http(ctx context.Context, c model.Config, d Dialer, x model.Chec
 		}
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
+	if e = setBasicAuth(req, x.HTTP); e != nil {
+		return e
+	}
+	var websocketAccept string
+	if x.HTTP.WebSocket {
+		websocketAccept, e = prepareWebSocket(req)
+		if e != nil {
+			return e
+		}
+	}
 	// Any configured header, including a Host override, may be private.
 	// Count the topology's headers because Host lives in Request.Host,
 	// outside Request.Header; an environment-backed header, a bearer or a
 	// query is private too.
-	secret := len(x.HTTP.RequestHeaders) > 0 || len(x.HTTP.RequestHeaderEnvs) > 0 || token != "" || req.URL.RawQuery != "" || u.Scheme != "https" && proxyCredentials(d.Proxies)
+	secret := len(x.HTTP.RequestHeaders) > 0 || len(x.HTTP.RequestHeaderEnvs) > 0 || token != "" || x.HTTP.BasicAuthUserEnv != "" || x.HTTP.ClientCertFile != "" || req.URL.RawQuery != "" || u.Scheme != "https" && proxyCredentials(d.Proxies)
 	client.CheckRedirect = func(next *http.Request, via []*http.Request) error {
 		if len(via) > x.HTTP.FollowRedirects || next.URL.Scheme != u.Scheme || !strings.EqualFold(next.URL.Host, u.Host) || next.URL.User != nil {
 			return http.ErrUseLastResponse
@@ -425,6 +438,9 @@ func (r Runner) http(ctx context.Context, c model.Config, d Dialer, x model.Chec
 	}
 	if secret {
 		o.Facts["peer_text"] = withheld
+	}
+	if x.HTTP.WebSocket {
+		return verifyWebSocket(resp, websocketAccept, o)
 	}
 	limit := x.HTTP.MaxBodyBytes
 	if limit <= 0 {

@@ -267,15 +267,20 @@ type HostOptions struct {
 	MaxProcesses     int     `json:"max_processes,omitempty"`
 }
 type HTTPOptions struct {
-	HTTP2           bool                       `json:"http2,omitempty"`
-	FollowRedirects int                        `json:"follow_redirects,omitempty"`
-	JSONEquals      map[string]json.RawMessage `json:"json_equals,omitempty"`
-	Method          string                     `json:"method,omitempty"`
-	Status          []int                      `json:"status,omitempty"`
-	Contains        string                     `json:"contains,omitempty"`
-	BodyRegex       string                     `json:"body_regex,omitempty"`
-	Headers         map[string]string          `json:"headers,omitempty"` // response assertions, not request secrets
-	RequestHeaders  map[string]string          `json:"request_headers,omitempty"`
+	BasicAuthUserEnv     string                     `json:"basic_auth_user_env,omitempty"`
+	BasicAuthPasswordEnv string                     `json:"basic_auth_password_env,omitempty"`
+	ClientCertFile       string                     `json:"client_cert_file,omitempty"`
+	ClientKeyFile        string                     `json:"client_key_file,omitempty"`
+	WebSocket            bool                       `json:"websocket,omitempty"`
+	HTTP2                bool                       `json:"http2,omitempty"`
+	FollowRedirects      int                        `json:"follow_redirects,omitempty"`
+	JSONEquals           map[string]json.RawMessage `json:"json_equals,omitempty"`
+	Method               string                     `json:"method,omitempty"`
+	Status               []int                      `json:"status,omitempty"`
+	Contains             string                     `json:"contains,omitempty"`
+	BodyRegex            string                     `json:"body_regex,omitempty"`
+	Headers              map[string]string          `json:"headers,omitempty"` // response assertions, not request secrets
+	RequestHeaders       map[string]string          `json:"request_headers,omitempty"`
 	// RequestHeaderEnvs names a header's environment variable, never its
 	// value, so a credential need not be written into the topology.
 	RequestHeaderEnvs map[string]string `json:"request_header_envs,omitempty"`

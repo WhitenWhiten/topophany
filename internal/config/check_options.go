@@ -92,6 +92,8 @@ func publicCheckOptions(x model.Check) model.Check {
 	x.Target = PublicURL(x.Target)
 	x.HTTP.JSONEquals = nil
 	x.HTTP.BearerEnv = ""
+	x.HTTP.BasicAuthUserEnv, x.HTTP.BasicAuthPasswordEnv = "", ""
+	x.HTTP.ClientCertFile, x.HTTP.ClientKeyFile = "", ""
 	x.Adapter.TokenEnv = ""
 	if ref := x.Adapter.ProviderReference; ref != nil {
 		ref.URL, ref.TokenEnv, ref.CAFile = PublicURL(ref.URL), "", ""
