@@ -393,10 +393,18 @@ func (p *Plan) buildSnapshot(instance, view string, now time.Time, allStates map
 	edgeStatuses := map[string][]edgeStatus{}
 	edgeChecks, incidentChecks := map[string]int{}, map[string]int{}
 	for _, x := range c.Checks {
-		if !relevant(x) || x.Kind == "external" {
+		if !relevant(x) {
 			continue
 		}
 		s := allStates[x.ID]
+		if x.Kind == "external" {
+			if s.Freshness == "fresh" && s.PolicyConfirmed && x.External.Assertions != nil {
+				base := p.scope(x)
+				scope := base + "/policy"
+				incidents[scope] = &model.Incident{ID: p.incidents[base] + "/" + scope, Scope: scope, Summary: "reported resource policy violation", Checks: []string{x.ID}, CounterEvidence: []string{}, Since: s.Since}
+			}
+			continue
+		}
 		if s.Freshness != "fresh" || s.Last == nil {
 			continue
 		}

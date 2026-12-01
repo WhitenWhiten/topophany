@@ -129,10 +129,10 @@ Custom topologies such as `topo preview --config examples/host-resources.json` a
 
 ### External source bindings
 
-External probes are disabled by default because no production adapter is
-implemented yet. The configuration and storage formats are versioned now; see
-[EXTERNAL-ADAPTERS.md](EXTERNAL-ADAPTERS.md) for the authoring and upgrade
-guide. Synthetic adapters used by tests are never production adapters.
+External sources are opt-in. The built-in adapters support Beszel, Komari and
+CF-Server-Monitor. See [EXTERNAL-ADAPTERS.md](EXTERNAL-ADAPTERS.md) for their
+configuration and for adapter authoring. A fresh, confirmed resource assertion
+can open a policy incident based on reported evidence.
 
 A topology may declare bounded `sources` and external checks. A source owns one
 observer, target, transport, credential reference, schedule and collection

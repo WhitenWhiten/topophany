@@ -197,6 +197,12 @@ func TestExternalResourcePolicyUsesIndependentStats(t *testing.T) {
 			t.Fatalf("external check state = %+v", cs)
 		}
 	}
+	if len(snap.Incidents) != 1 || snap.Incidents[0].Scope != "home/external/external-check/policy" || snap.Incidents[0].Summary != "reported resource policy violation" {
+		t.Fatalf("reported policy incidents = %+v", snap.Incidents)
+	}
+	if expired := NewPlan(c).PrepareExternal(nil, nil, nil, ext).Build("test", "", now.Add(5*time.Minute)); len(expired.Incidents) != 0 {
+		t.Fatalf("expired report kept a current incident: %+v", expired.Incidents)
+	}
 }
 
 func TestExternalDataAndContactDeadlinesAreIndependent(t *testing.T) {

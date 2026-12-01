@@ -59,13 +59,16 @@ func NewPlan(c model.Config) *Plan {
 	for _, s := range c.Services {
 		p.services[s.ID] = s
 	}
-	measured := map[string][]string{}
+	incidentContracts := map[string][]string{}
 	for _, x := range c.Checks {
 		p.checks[x.ID] = x
 		// External resources/status are reported evidence, not measured
 		// connectivity. They never vote in endpoint, path, link, node or
 		// service measured aggregation; their own projection carries them.
 		if x.Kind == "external" {
+			if x.External != nil && x.External.Assertions != nil {
+				incidentContracts[p.scope(x)] = []string{p.publicContracts[x.ID]}
+			}
 			continue
 		}
 		p.endpointChecks[x.Endpoint] = append(p.endpointChecks[x.Endpoint], x.ID)
@@ -79,9 +82,9 @@ func NewPlan(c model.Config) *Plan {
 			}
 		}
 		scope := p.scope(x)
-		measured[scope] = append(measured[scope], p.publicContracts[x.ID])
+		incidentContracts[scope] = append(incidentContracts[scope], p.publicContracts[x.ID])
 	}
-	for scope, contracts := range measured {
+	for scope, contracts := range incidentContracts {
 		p.incidents[scope] = digest(contracts)[:12]
 	}
 	return p
@@ -89,6 +92,8 @@ func NewPlan(c model.Config) *Plan {
 
 func (p *Plan) scope(x model.Check) string {
 	switch {
+	case x.Kind == "external":
+		return x.Observer + "/external/" + x.ID
 	case x.Path != "":
 		return x.Observer + "/path/" + x.Path
 	case x.Endpoint != "":

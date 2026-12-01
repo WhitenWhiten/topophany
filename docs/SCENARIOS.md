@@ -1,5 +1,9 @@
 # Scenario Contracts and Test Mapping
 
+| Scenario and invariant | Automated evidence |
+| --- | --- |
+| Fresh, confirmed external resource assertions open a reported policy incident. Stale reports and upstream status do not open measured incidents. | `TestExternalResourcePolicyUsesIndependentStats` |
+
 ## Opt-in management regressions (1.7.0)
 
 These cases use isolated files, loopback TLS, synthetic credentials and signed
