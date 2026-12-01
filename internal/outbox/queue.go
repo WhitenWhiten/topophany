@@ -66,6 +66,8 @@ type Queue struct {
 	ackFile          *os.File
 	ackBytes         int64
 	acked            map[string]bool
+	ackRewrites      map[string]bool
+	ackFlushDone     chan struct{}
 	ackDirty         bool
 }
 
@@ -450,6 +452,7 @@ func (q *Queue) ack(id, recipient string) (bool, error) {
 		q.account(Item{ID: id}, 0)
 		delete(q.items, id)
 		delete(q.itemSizes, id)
+		delete(q.ackRewrites, id)
 		return true, nil
 	}
 	return false, q.logAcks([]string{id}, recipient)

@@ -1,12 +1,54 @@
 package outbox
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/WhitenWhiten/topophany/internal/ioaccount"
 )
+
+func TestBackgroundAckCheckpointPreservesPendingRecipients(t *testing.T) {
+	q := queue(t)
+	a, b := Recipient("a"), Recipient("b")
+	if err := q.Add(makeBatch(1), []string{a, b}); err != nil {
+		t.Fatal(err)
+	}
+	id := q.Pending(a, 1)[0].ID
+	if err := q.Ack([]string{id}, a); err != nil {
+		t.Fatal(err)
+	}
+	q.mu.Lock()
+	q.flushAckRewrites()
+	done := q.ackFlushDone
+	q.mu.Unlock()
+	<-done
+
+	raw, err := os.ReadFile(q.file(id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var item Item
+	if err := json.Unmarshal(raw, &item); err != nil || len(item.Pending) != 1 || item.Pending[0] != b {
+		t.Fatalf("disk recipients = %v, %v", item.Pending, err)
+	}
+	if q.ackBytes == 0 {
+		t.Fatal("checkpoint below the reset threshold unexpectedly truncated the journal")
+	}
+	dir := q.dir
+	if err := q.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(dir, "lab", 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	if len(reopened.Pending(a, 0)) != 0 || len(reopened.Pending(b, 0)) != 1 {
+		t.Fatal("replay changed the durable pending recipients")
+	}
+}
 
 func TestPartialAckBatchOneSyncAndCrashReplay(t *testing.T) {
 	q := queue(t)

@@ -21,6 +21,8 @@ import (
 // Payload and recipient reservations remain conservative until compaction.
 const maxAckJournal = 1 << 20
 
+var errAckCompacting = errors.New("outbox ACK checkpoint in progress; delivery will retry")
+
 type ackRecord struct {
 	Project   string   `json:"project"`
 	Recipient string   `json:"recipient"`
@@ -45,6 +47,7 @@ func (q *Queue) openAcks() error {
 		return err
 	}
 	q.acked = map[string]bool{}
+	q.ackRewrites = map[string]bool{}
 	offset := 0
 	for len(raw) > 0 {
 		end := bytes.IndexByte(raw, '\n')
@@ -88,6 +91,7 @@ func (q *Queue) applyAck(id, recipient string) {
 	}
 	v.Pending = slices.DeleteFunc(slices.Clone(v.Pending), func(r string) bool { return r == recipient })
 	q.account(Item{ID: id, Pending: v.Pending, Batch: model.Batch{Observations: []model.Observation{{SampledAt: v.At}}}}, q.itemSizes[id])
+	q.ackRewrites[id] = true
 }
 
 func (q *Queue) logAcks(ids []string, recipient string) error {
@@ -105,6 +109,10 @@ func (q *Queue) logAcks(ids []string, recipient string) error {
 	}
 	raw = append(raw, '\n')
 	if q.ackBytes+int64(len(raw)) > maxAckJournal {
+		if len(q.ackRewrites) != 0 {
+			q.flushAckRewrites()
+			return errAckCompacting
+		}
 		if err = q.compactAcks(); err != nil {
 			return err
 		}
@@ -127,6 +135,67 @@ func (q *Queue) logAcks(ids []string, recipient string) error {
 		q.acked[id] = true
 		q.applyAck(id, recipient)
 	}
+	if q.ackBytes >= maxAckJournal/4 {
+		q.flushAckRewrites()
+	}
+	return nil
+}
+
+// Start flushing before the journal fills. Each rewrite is individually
+// durable and leaves the journal intact until all pending lists are synced.
+// Other callers wait for at most one payload write to take the queue lock.
+func (q *Queue) flushAckRewrites() {
+	if q.ackFlushDone != nil || len(q.ackRewrites) == 0 {
+		return
+	}
+	done := make(chan struct{})
+	q.ackFlushDone = done
+	go func() {
+		defer func() {
+			q.mu.Lock()
+			q.ackFlushDone = nil
+			close(done)
+			q.mu.Unlock()
+		}()
+		for {
+			q.mu.Lock()
+			if q.closed {
+				q.mu.Unlock()
+				return
+			}
+			if len(q.ackRewrites) == 0 {
+				if q.ackBytes >= maxAckJournal/4 {
+					// No payloads remain to rewrite. A failed reset is
+					// retried by the next append.
+					_ = q.compactAcks()
+				}
+				q.mu.Unlock()
+				return
+			}
+			var err error
+			for id := range q.ackRewrites {
+				err = q.rewriteAck(id)
+				break
+			}
+			q.mu.Unlock()
+			if err != nil {
+				return
+			}
+		}
+	}()
+}
+
+func (q *Queue) rewriteAck(id string) error {
+	if _, ok := q.items[id]; ok {
+		v, err := q.loadItem(id)
+		if err != nil {
+			return err
+		}
+		if err := q.write(v); err != nil {
+			return err
+		}
+	}
+	delete(q.ackRewrites, id)
 	return nil
 }
 
@@ -155,15 +224,9 @@ func (q *Queue) compactAcks() error {
 	}
 	// Publish every changed pending list before truncating. A crash in either
 	// phase replays ACKs idempotently and can only cause duplicate delivery.
-	for id := range q.acked {
-		if _, ok := q.items[id]; ok {
-			v, err := q.loadItem(id)
-			if err != nil {
-				return err
-			}
-			if err := q.write(v); err != nil {
-				return err
-			}
+	for id := range q.ackRewrites {
+		if err := q.rewriteAck(id); err != nil {
+			return err
 		}
 	}
 	if err := q.ackFile.Truncate(0); err != nil {
