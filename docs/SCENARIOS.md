@@ -18,6 +18,7 @@
 | A recurring maintenance window can cross midnight from the selected weekday. Suppress mode keeps new events out of the queue. | `TestRecurringMaintenanceSuppressesNewEvents` |
 | A dated check maintenance window resumes scheduling automatically. Pre-window failures do not establish a post-window incident. | `TestSchedulerStartsCheckAfterTimedMaintenance`, `TestCheckLeavesTimedMaintenanceWithoutReusingPriorFailures` |
 | Reload preserves observer boot, sequence and unchanged check cadence. Same-target probes share an execution slot only on the same route. | `TestOnceScopeIdentityAndExclusions`, `TestSchedulerConcurrencyTargetExclusionAndCancellation` |
+| Worker and collector credentials can rotate through SIGHUP while samples continue through the running outbox. | `TestServeAndWorkerReloadOnHangup` |
 | A configured standby buffers changes in memory and takes over after sustained primary health failure. It yields when primary health returns. | `TestStandbyTakesOverAfterContinuousPrimaryFailure` |
 | An application can be edited and deleted from the editor. Changing a probe kind discards fields owned by the old kind and validates the new options. | `TestEditorApplicationLifecycleAndProbeKindChanges` |
 | Login verifies private-file and environment credentials and preserves the profile's other replicas and aliases. | `TestLoginPreservesReplicasAndCredentialReferences` |

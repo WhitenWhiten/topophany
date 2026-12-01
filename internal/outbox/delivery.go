@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math/rand/v2"
-	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -16,12 +16,12 @@ import (
 type destination struct {
 	attempt, lastFailure model.TransportEvent
 	attemptID            uint64
-	// endpoint and http are immutable after construction. Read them by index
-	// or pointer: copying the whole destination also reads Tick's retry state.
+	// The endpoint's addresses are fixed for the lifetime of its outbox.
 	endpoint      client.Endpoint
-	collectorID   string // synchronized by Delivery.mu after construction
+	credentials   deliveryCredentials // protected by Delivery.mu
+	lastVersion   uint64              // only used by the destination's sender
+	collectorID   string              // synchronized by Delivery.mu after construction
 	address       int
-	http          *http.Client
 	next          time.Time
 	failures      int
 	isolating     bool
@@ -59,6 +59,7 @@ type Delivery struct {
 	mu                sync.Mutex
 	reports           map[string]model.DeliveryStatus
 	heartbeatInterval time.Duration
+	credentialVersion uint64
 	revision          string // what the worker runs; a reload changes it mid-round
 }
 type Result struct {
@@ -76,12 +77,13 @@ func NewDelivery(p client.Profile, revision string) (*Delivery, error) {
 	}
 	d := &Delivery{Now: time.Now, Project: p.Project, revision: revision}
 	for _, ep := range p.Servers {
-		h, e := client.HTTP(ep)
+		credentials, e := prepareDeliveryCredentials(ep)
 		if e != nil {
 			d.Close()
 			return nil, e
 		}
-		d.destinations = append(d.destinations, destination{endpoint: ep, collectorID: ep.CollectorID, http: h})
+		addresses := client.Endpoint{URL: ep.URL, AlternateURLs: slices.Clone(ep.AlternateURLs)}
+		d.destinations = append(d.destinations, destination{endpoint: addresses, collectorID: ep.CollectorID, credentials: credentials})
 	}
 	return d, nil
 }
@@ -105,8 +107,10 @@ func (d *Delivery) Recipients() []string {
 	return r
 }
 func (d *Delivery) Close() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	for i := range d.destinations {
-		d.destinations[i].http.CloseIdleConnections()
+		d.destinations[i].credentials.http.CloseIdleConnections()
 	}
 }
 
@@ -246,6 +250,13 @@ func (d *Delivery) send(ctx context.Context, q *Queue, i int, hb *model.Heartbea
 	}()
 	revision := d.currentRevision()
 	now := d.Now()
+	d.mu.Lock()
+	version := d.credentialVersion
+	d.mu.Unlock()
+	if version != dest.lastVersion {
+		dest.lastVersion = version
+		dest.next, dest.lastBeat, dest.failures = time.Time{}, time.Time{}, 0
+	}
 	if now.Before(dest.next) {
 		if dest.separateBeat && hb != nil {
 			if e := d.heartbeat(ctx, dest, revision, hb); e != nil {

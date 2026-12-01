@@ -16,9 +16,11 @@ import (
 	"time"
 
 	"github.com/WhitenWhiten/topophany/internal/alert"
+	"github.com/WhitenWhiten/topophany/internal/api"
 	"github.com/WhitenWhiten/topophany/internal/client"
 	"github.com/WhitenWhiten/topophany/internal/config"
 	"github.com/WhitenWhiten/topophany/internal/model"
+	"github.com/WhitenWhiten/topophany/internal/secure"
 )
 
 // A collector and a worker reload their topology on SIGHUP. An edit that
@@ -211,6 +213,42 @@ func TestServeAndWorkerReloadOnHangup(t *testing.T) {
 	logged(workerLog, "1 check measures something new and start afresh: api-health")
 	counted(asserted, time.Now())
 	reports("current")
+
+	authPath := filepath.Join(dir, "auth.json")
+	auth, e := api.LoadAuth(authPath, asserted)
+	if e != nil {
+		t.Fatal(e)
+	}
+	rotated, e := secure.Token()
+	if e != nil {
+		t.Fatal(e)
+	}
+	for i := range auth.Tokens {
+		if auth.Tokens[i].Role == "worker" {
+			auth.Tokens[i].TokenSHA256 = secure.Hash(rotated)
+		}
+	}
+	if e = api.SaveAuth(authPath, auth); e != nil {
+		t.Fatal(e)
+	}
+	wp.Servers[0].Token = rotated
+	wc.Profiles["demo"] = wp
+	if e = client.Save(workerCreds, wc); e != nil {
+		t.Fatal(e)
+	}
+	const workerReload = "worker credentials reloaded"
+	const collectorReload = "reloaded topology revision "
+	workerBefore := strings.Count(workerLog.String(), workerReload)
+	collectorBefore := strings.Count(serveLog.String(), collectorReload)
+	serveHup <- syscall.SIGHUP
+	workerHup <- syscall.SIGHUP
+	waitFor("both credential files reloaded", func(context.Context) bool {
+		return strings.Count(workerLog.String(), workerReload) > workerBefore &&
+			strings.Count(serveLog.String(), collectorReload) > collectorBefore
+	})
+	// Confirm delivery after the collector has revoked the old token and the
+	// worker replaced it, through the existing worker outbox.
+	counted(asserted, time.Now())
 
 	// A broken file and another project are refused; both keep running.
 	if e = os.WriteFile(topology, []byte("{broken"), 0600); e != nil {

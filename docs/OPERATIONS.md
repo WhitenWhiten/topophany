@@ -38,6 +38,12 @@ amd64 and arm64. The protected release job verifies the archive digest and
 copies it to GHCR. Managed stable releases retain their separate promotion
 process and skip automatic OCI publication.
 
+Replacing a worker's credential file and sending SIGHUP reloads the token
+and CA for its original profile. Collector addresses, authenticated
+identities and plaintext transport policy must match the running outbox.
+Pending samples and retry evidence survive the rotation. Managed workers
+also reload credentials while their assigned topology remains active.
+
 ## Dual Collector Deployment
 
 Deploy each collector instance with its own data directory and unique instance identifier, sharing the same project ID and reviewed topology. Worker credential profiles list both collector endpoints; each collector recognizes that observer's token. Tokens may differ per instance and are configured on a per-server basis. Client viewer credentials can also list both collector endpoints for read-only failover.

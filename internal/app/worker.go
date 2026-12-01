@@ -198,7 +198,7 @@ func (a *App) worker(parent context.Context, args []string) (retErr error) {
 	}
 	reload := func() error {
 		if agent.Managed() || managedPaused || agent.Paused() || agent.Updating() {
-			return fmt.Errorf("managed_configuration_active: use a management deployment")
+			return nil
 		}
 		next, e := reloaded(*path, c, *observer)
 		if e != nil {
@@ -211,6 +211,17 @@ func (a *App) worker(parent context.Context, args []string) (retErr error) {
 			return agent.LocalReload(next)
 		}
 		return nil
+	}
+	reloadCredentials := func() error {
+		latest, err := client.Load(*credPath)
+		if err != nil {
+			return err
+		}
+		next, ok := latest.Profiles[name]
+		if !ok {
+			return errors.New("worker credential profile is missing")
+		}
+		return d.ReloadCredentials(next)
 	}
 	if agent != nil {
 		wg.Go(func() { agent.Run(ctx, func(code string) { fmt.Fprintln(a.Err, "management:", code) }) })
@@ -272,6 +283,11 @@ func (a *App) worker(parent context.Context, args []string) (retErr error) {
 			request.Done <- err
 			heartbeat()
 		case <-hup:
+			if e := reloadCredentials(); e != nil {
+				fmt.Fprintf(a.Err, "worker credential reload refused: %v\n", e)
+			} else {
+				fmt.Fprintln(a.Err, "worker credentials reloaded")
+			}
 			if e := reload(); e != nil {
 				fmt.Fprintf(a.Err, "reload refused; still running revision %s: %v\n", config.Revision(c)[:12], e)
 			}
