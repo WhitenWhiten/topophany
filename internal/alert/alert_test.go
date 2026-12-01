@@ -174,7 +174,8 @@ func TestWebhookFormats(t *testing.T) {
 	snap, changes := failing(t)
 	endpoints := map[string]*endpoint{}
 	hooks := []Webhook{}
-	for _, f := range Formats {
+	legacy := []string{"json", "ntfy", "slack", "discord"}
+	for _, f := range legacy {
 		endpoints[f] = newEndpoint(t)
 		hooks = append(hooks, Webhook{ID: f, Format: f, URL: endpoints[f].srv.URL + "/hook?token=secret", Bearer: "tk_" + f})
 	}
@@ -182,7 +183,7 @@ func TestWebhookFormats(t *testing.T) {
 	n.Configure(Config{Schema: 1, Webhooks: hooks})
 	defer n.Close()
 	n.Observe(snap, changes, false)
-	for _, f := range Formats {
+	for _, f := range legacy {
 		wait(t, func() bool { return len(endpoints[f].received()) == 1 })
 		got := endpoints[f].received()[0]
 		// No compression is asked for: what is read of an answer is what was sent.

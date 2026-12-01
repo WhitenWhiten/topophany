@@ -164,6 +164,13 @@ func (w Webhook) request(ctx context.Context, e Event, project, instance string)
 			EventKey  string `json:"event_key"`
 			Event
 		}{1, project, instance, EventKey(e, project), e})
+		if w.JSONTemplate != "" {
+			var err error
+			body, err = w.renderTemplate(e, project, instance)
+			if err != nil {
+				return nil, err
+			}
+		}
 	case "ntfy":
 		content = "text/plain; charset=utf-8"
 		body = []byte(text + "\nCollector: " + instance + " · " + project)
@@ -179,6 +186,12 @@ func (w Webhook) request(ctx context.Context, e Event, project, instance string)
 	case "discord":
 		// Names must not mention anyone, such as @everyone.
 		body, _ = json.Marshal(map[string]any{"content": "**" + title + "**\n" + text + "\n*" + instance + " · " + project + "*", "allowed_mentions": map[string]any{"parse": []string{}}})
+	default:
+		var err error
+		body, err = w.channelBody(e, project, instance, title, text)
+		if err != nil {
+			return nil, err
+		}
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, w.URL, bytes.NewReader(body))
 	if err != nil {
@@ -191,7 +204,7 @@ func (w Webhook) request(ctx context.Context, e Event, project, instance string)
 	req.Header.Set("Content-Type", content)
 	req.Header.Set("Idempotency-Key", EventKey(e, project))
 	req.Header.Set("User-Agent", "Topophany/"+model.Version)
-	if w.Bearer != "" {
+	if w.Bearer != "" && w.Format != "pushover" && w.Format != "pagerduty" {
 		req.Header.Set("Authorization", "Bearer "+w.Bearer)
 	}
 	if w.SigningSecretEnv != "" {

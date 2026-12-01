@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"os"
@@ -552,9 +551,8 @@ func (n *Notifier) post(ctx context.Context, w Webhook, e Event) (int, string) {
 	if err != nil {
 		return 0, secure.ErrorCode(err)
 	}
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-	resp.Body.Close()
-	return resp.StatusCode, ""
+	defer resp.Body.Close()
+	return channelResult(w.Format, resp)
 }
 
 var defaultClient = &http.Client{

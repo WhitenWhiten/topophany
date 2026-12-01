@@ -55,6 +55,9 @@ type Webhook struct {
 	AllowPrivate     bool              `json:"allow_private_network,omitempty"`
 	Headers          map[string]string `json:"headers,omitempty"`
 	SigningSecretEnv string            `json:"signing_secret_env,omitempty"`
+	Recipient        string            `json:"recipient,omitempty"`
+	RecipientEnv     string            `json:"recipient_env,omitempty"`
+	JSONTemplate     string            `json:"json_template,omitempty"`
 	Events           []string          `json:"events,omitempty"`
 	Observers        []string          `json:"observers,omitempty"`
 	AllowInsecure    bool              `json:"allow_insecure,omitempty"`
@@ -62,7 +65,7 @@ type Webhook struct {
 
 // Formats and event groups a webhook may name.
 var (
-	Formats = []string{"json", "ntfy", "slack", "discord"}
+	Formats = []string{"json", "ntfy", "slack", "discord", "telegram", "bark", "feishu", "wecom", "dingtalk", "gotify", "pushover", "pagerduty"}
 	Groups  = []string{"incidents", "observers"}
 )
 
@@ -107,6 +110,9 @@ func Validate(a Config, c model.Config) error {
 			return fmt.Errorf("webhook %s: format must be one of %s", w.ID, strings.Join(Formats, ", "))
 		}
 		if e := validateDelivery(w); e != nil {
+			return fmt.Errorf("webhook %s: %w", w.ID, e)
+		}
+		if e := validateFormat(w); e != nil {
 			return fmt.Errorf("webhook %s: %w", w.ID, e)
 		}
 		for i, g := range w.Events {

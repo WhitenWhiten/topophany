@@ -27,6 +27,7 @@
 | Local CLI checks can be saved, executed from a terminal source, and removed without a collector or changes to other checks. | `TestLocalCLIUsesSavedChecksWithoutACollector` |
 | Notification credentials may be resolved from the service environment. Direct notification dials filter nonpublic addresses and private CAs are supported. | `TestWebhookPrivateCAAndReferencedCredentials`, `TestWebhookDialFiltersNonpublicAddresses` |
 | A client bundle can use the system CA store and preserves existing enrollment profiles when installed over a prior enrollment. | `TestClientBundleUsesSystemTrustAndPreservesSavedProfiles` |
+| Channel-specific request bodies and provider acknowledgments are interpreted without logging returned message content. Templates escape event strings. | `TestNotificationFormatsAndProviderReceipts`, `TestNotificationTemplateEscapesEventStrings` |
 
 ## Opt-in management regressions (1.7.0)
 
