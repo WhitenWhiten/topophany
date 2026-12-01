@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"errors"
 	"math/big"
 	"net"
 	"time"
@@ -19,18 +20,13 @@ func certificates(hosts []string) (ca, key, cert, serverKey []byte, err error) {
 		err = e
 		return
 	}
-	serial := func() *big.Int {
-		n, e := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
-		if e != nil {
-			err = e
-		}
-		return n
-	}
 	now := time.Now()
-	authority := &x509.Certificate{SerialNumber: serial(), Subject: pkix.Name{CommonName: "Topophany private CA"}, NotBefore: now.Add(-5 * time.Minute), NotAfter: now.AddDate(5, 0, 0), IsCA: true, BasicConstraintsValid: true, MaxPathLen: 0, MaxPathLenZero: true, KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageCRLSign}
-	if err != nil {
+	serial, e := certificateSerial()
+	if e != nil {
+		err = e
 		return
 	}
+	authority := &x509.Certificate{SerialNumber: serial, Subject: pkix.Name{CommonName: "Topophany private CA"}, NotBefore: now.Add(-5 * time.Minute), NotAfter: now.AddDate(5, 0, 0), IsCA: true, BasicConstraintsValid: true, MaxPathLen: 0, MaxPathLenZero: true, KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageCRLSign}
 	raw, e := x509.CreateCertificate(rand.Reader, authority, authority, pub, priv)
 	if e != nil {
 		err = e
@@ -43,35 +39,64 @@ func certificates(hosts []string) (ca, key, cert, serverKey []byte, err error) {
 		return
 	}
 	key = pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: private})
-	serverPub, serverPriv, e := ed25519.GenerateKey(rand.Reader)
-	if e != nil {
-		err = e
-		return
-	}
-	leaf := &x509.Certificate{SerialNumber: serial(), Subject: pkix.Name{CommonName: "Topophany collector"}, NotBefore: authority.NotBefore, NotAfter: now.AddDate(1, 0, 0), KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+	var names []string
+	var ips []net.IP
 	for _, h := range hosts {
 		if ip := net.ParseIP(h); ip != nil {
-			leaf.IPAddresses = append(leaf.IPAddresses, ip)
+			ips = append(ips, ip)
 		} else {
-			leaf.DNSNames = append(leaf.DNSNames, h)
+			names = append(names, h)
 		}
 	}
-	if err != nil {
-		return
-	}
-	raw, e = x509.CreateCertificate(rand.Reader, leaf, authority, serverPub, priv)
-	if e != nil {
-		err = e
-		return
-	}
-	cert = pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: raw})
-	private, e = x509.MarshalPKCS8PrivateKey(serverPriv)
-	if e != nil {
-		err = e
-		return
-	}
-	serverKey = pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: private})
+	cert, serverKey, err = serverCertificate(authority, priv, names, ips, now, now.AddDate(1, 0, 0))
 	return
+}
+
+func certificateSerial() (*big.Int, error) {
+	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
+	if err != nil {
+		return nil, err
+	}
+	if serial.Sign() == 0 {
+		serial.SetInt64(1)
+	}
+	return serial, nil
+}
+
+func serverCertificate(ca *x509.Certificate, signer ed25519.PrivateKey, names []string, ips []net.IP, now, until time.Time) ([]byte, []byte, error) {
+	if now.Before(ca.NotBefore) || !now.Before(ca.NotAfter) || len(names)+len(ips) == 0 {
+		return nil, nil, errors.New("current CA validity and at least one server name are required")
+	}
+	if ca.NotAfter.Before(until) {
+		until = ca.NotAfter
+	}
+	from := now.Add(-5 * time.Minute)
+	if from.Before(ca.NotBefore) {
+		from = ca.NotBefore
+	}
+	serial, err := certificateSerial()
+	if err != nil {
+		return nil, nil, err
+	}
+	pub, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return nil, nil, err
+	}
+	leaf := &x509.Certificate{
+		SerialNumber: serial, Subject: pkix.Name{CommonName: "Topophany collector"},
+		NotBefore: from, NotAfter: until, DNSNames: names, IPAddresses: ips,
+		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	raw, err := x509.CreateCertificate(rand.Reader, leaf, ca, pub, signer)
+	if err != nil {
+		return nil, nil, err
+	}
+	private, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		return nil, nil, err
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: raw}),
+		pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: private}), nil
 }
 
 // expires is when the first certificate in a PEM stops being valid; zero

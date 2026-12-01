@@ -26,6 +26,13 @@ than 16 pending connections. The flag accepts up to 16 exact socket IPs.
 64. The overall and authenticated connection limits still apply. Forwarded
 headers do not affect admission.
 
+For a server bundle signed by a private CA, run
+`topo renew --bundle ORIGINAL_BUNDLE --output NEW_PRIVATE_DIR` on the
+administrator's machine. The new leaf keeps the original certificate names
+and CA. Install the new `server.pem` and `server-key.pem` at the collector's
+configured paths and send SIGHUP after replacing both files. The workers and
+viewers keep their existing trust and enrollment. Keep the CA key offline.
+
 ## Dual Collector Deployment
 
 Deploy each collector instance with its own data directory and unique instance identifier, sharing the same project ID and reviewed topology. Worker credential profiles list both collector endpoints; each collector recognizes that observer's token. Tokens may differ per instance and are configured on a per-server basis. Client viewer credentials can also list both collector endpoints for read-only failover.

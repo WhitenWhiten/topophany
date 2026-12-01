@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-const completionCommands = "address alerts auth capacity compare completion diagnose doctor edit export help history import init install local login management monitor once preferences preview problems profiles recovery rollout runtime serve sessions setup show sources status templates token validate version views worker --help --json --json-errors --source --profile --credentials"
+const completionCommands = "address alerts auth capacity compare completion diagnose doctor edit export help history import init install local login management monitor once preferences preview problems profiles recovery renew rollout runtime serve sessions setup show sources status templates token validate version views worker --help --json --json-errors --source --profile --credentials"
 
 var completionSubcommands = map[string]string{
 	"local": "add list inspect save remove status", "sources": "list inspect save remove export", "alerts": "status test quiet resume", "auth": "add list revoke",

@@ -277,9 +277,7 @@ func Generate(dir string, o Options) (Manifest, error) {
 	}
 	instructions := fmt.Sprintf("Topophany %s %s bundle (%s)\n\nReview manifest.json, payload/topology.json (when present), and service.\nReview on the target platform: topo install --bundle %q --dry-run\nKeep the bundle_sha256 from the reviewed output outside the bundle.\nInstall with that receipt: topo install --bundle %q --bundle-sha256 REVIEWED_SHA256\nService installation on Linux/macOS needs an administrator; the service runs unprivileged.\nClient installation does not start a background process.\nThe installer prints a private backup directory; rollback with topo install --rollback DIR.\nWorker endpoint changes require draining/archiving pending outboxes first.\nWindows services are current-user logon tasks.\nKeep authority/ca-key.pem with the administrator; it is never installed.\nKeep enrollment bundles private; each has one observer-scoped worker token.\n", model.Version, o.Role, o.Platform, dir, dir)
 	if !certExpiry.IsZero() {
-		// Nothing renews the collector's certificate: once it lapses, every
-		// worker and viewer refuses the collector.
-		instructions += fmt.Sprintf("The collector's TLS certificate expires on %s. Before then, generate a new server bundle and give every worker and viewer the enrollment and ca.pem from it.\n", certExpiry.UTC().Format("2006-01-02"))
+		instructions += fmt.Sprintf("The collector's TLS certificate expires on %s. Renew it with the original private CA:\n  topo renew --bundle %q --output NEW_PRIVATE_DIRECTORY\nInstall the new certificate and key at the collector's configured paths, then reload the collector. Workers and viewers can keep their current CA and credentials.\n", certExpiry.UTC().Format("2006-01-02"), dir)
 	}
 	if e = write("README.txt", []byte(instructions), 0600); e != nil {
 		return m, e

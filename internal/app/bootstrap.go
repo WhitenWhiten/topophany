@@ -212,6 +212,21 @@ func (a *App) setup(args []string) error {
 	enc.SetIndent("", "  ")
 	return enc.Encode(m)
 }
+
+func (a *App) renew(ctx context.Context, args []string) error {
+	f := a.flags("renew")
+	bundle := f.String("bundle", "", "original administrator server bundle containing the private CA")
+	output := f.String("output", "", "new private directory for the renewed server certificate and key")
+	days := f.Int("valid-days", 365, "certificate lifetime in days (1..366, bounded by CA expiry)")
+	if err := parsed(f, args); err != nil {
+		return err
+	}
+	renewal, err := bootstrap.Renew(ctx, *bundle, *output, *days, a.now())
+	if err != nil {
+		return err
+	}
+	return printJSON(a.Out, renewal)
+}
 func (a *App) install(ctx context.Context, args []string) error {
 	f := a.flags("install")
 	dir := f.String("bundle", "", "reviewed local installation bundle")
