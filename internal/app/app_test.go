@@ -217,6 +217,43 @@ func TestLoginRemoteJSONAndSavedDefault(t *testing.T) {
 		t.Fatal("nonterminal UI accepted")
 	}
 }
+
+func TestLoginPreservesReplicasAndCredentialReferences(t *testing.T) {
+	dir, c, auth, cr := initialized(t)
+	st, err := store.Open(filepath.Join(dir, "collector-test"), store.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	server := httptest.NewServer(api.New(c, "remote", st, auth).Handler())
+	defer server.Close()
+	path := filepath.Join(dir, "new-client.json")
+	p := cr.Profiles["demo"]
+	token := p.Servers[0].Token
+	p.Servers[0].URL = server.URL
+	p.Servers[0].AlternateURLs = []string{"https://alias.example"}
+	p.Servers = append(p.Servers, client.Endpoint{URL: "https://replica.example", Token: token})
+	cr.Profiles["demo"] = p
+	if err = client.Save(path, cr); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TOPO_TEST_VIEWER", token)
+	args := []string{"login", "--server", server.URL, "--project", c.Project, "--credentials", path, "--profile", "demo"}
+	if _, _, err = invoke("", append(args, "--token-env", "TOPO_TEST_VIEWER")...); err != nil {
+		t.Fatal(err)
+	}
+	got, err := client.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	servers := got.Profiles["demo"].Servers
+	if len(servers) != 2 || !slices.Equal(servers[0].AlternateURLs, p.Servers[0].AlternateURLs) || servers[0].TokenEnv != "TOPO_TEST_VIEWER" || servers[0].Token != "" {
+		t.Fatal("saved destinations or environment reference were replaced")
+	}
+	if _, _, err = invoke("", append(args, "--credential-file", credentialFile(t, token))...); err != nil {
+		t.Fatal(err)
+	}
+}
 func TestOnceRealLocalHTTP(t *testing.T) {
 	dir, c, _, _ := initialized(t)
 	httpServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, `{"status":"ok"}`) }))

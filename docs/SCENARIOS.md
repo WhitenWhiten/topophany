@@ -14,6 +14,7 @@
 | Reload preserves observer boot, sequence and unchanged check cadence. Same-target probes share an execution slot only on the same route. | `TestOnceScopeIdentityAndExclusions`, `TestSchedulerConcurrencyTargetExclusionAndCancellation` |
 | A configured standby buffers changes in memory and takes over after sustained primary health failure. It yields when primary health returns. | `TestStandbyTakesOverAfterContinuousPrimaryFailure` |
 | An application can be edited and deleted from the editor. Changing a probe kind discards fields owned by the old kind and validates the new options. | `TestEditorApplicationLifecycleAndProbeKindChanges` |
+| Login verifies private-file and environment credentials and preserves the profile's other replicas and aliases. | `TestLoginPreservesReplicasAndCredentialReferences` |
 
 ## Opt-in management regressions (1.7.0)
 

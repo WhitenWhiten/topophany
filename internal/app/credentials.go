@@ -107,19 +107,21 @@ func readToken(in io.Reader) (string, error) {
 
 func (a *App) login(ctx context.Context, args []string) error {
 	f := a.flags("login")
-	defaultPath, e := client.DefaultPath()
-	if e != nil {
-		return e
-	}
+	defaultPath, pathErr := client.DefaultPath()
 	path := f.String("credentials", defaultPath, "destination credential file")
 	name := f.String("profile", "default", "profile name to create/update")
 	server := f.String("server", "", "HTTPS collector URL")
 	project := f.String("project", "", "expected project identity (required)")
 	tokenStdin := f.Bool("token-stdin", false, "read bearer token from stdin (no terminal required)")
+	tokenFile := f.String("credential-file", "", "private file containing a bearer token")
+	tokenEnv := f.String("token-env", "", "save a reference to an environment variable containing the token")
 	ca := f.String("ca-file", "", "custom trusted server CA")
 	insecure := f.Bool("allow-insecure", false, "explicitly allow plaintext non-loopback HTTP")
 	if e := parsed(f, args); e != nil {
 		return e
+	}
+	if *path == "" && pathErr != nil {
+		return pathErr
 	}
 	if !config.ID(*name) || !config.ID(*project) {
 		return errors.New("valid profile and --project required")
@@ -128,22 +130,33 @@ func (a *App) login(ctx context.Context, args []string) error {
 		return e
 	}
 	var token string
-	if *tokenStdin {
-		token, e = readToken(a.In)
-		if e != nil {
-			return e
+	var e error
+	if *tokenFile != "" && (*tokenStdin || *tokenEnv != "") || *tokenStdin && *tokenEnv != "" {
+		return errors.New("choose one of --credential-file, --token-stdin or --token-env")
+	}
+	switch {
+	case *tokenFile != "":
+		var b []byte
+		b, e = secure.PrivateRead(*tokenFile)
+		token = strings.TrimSpace(string(b))
+	case *tokenEnv != "":
+		if !config.SecretEnvName(*tokenEnv) {
+			return errors.New("invalid token environment variable name")
 		}
-	} else {
+	case *tokenStdin:
+		token, e = readToken(a.In)
+	default:
 		if a.TerminalIn == nil || a.TerminalOut == nil {
 			return errors.New("use --token-stdin outside a terminal")
 		}
 		fmt.Fprint(a.Out, "Bearer token (not echoed): ")
 		token, e = tui.ReadSecret(ctx, a.TerminalIn, a.TerminalOut)
-		if e != nil {
-			return e
-		}
 	}
-	p := client.Profile{Project: *project, Servers: []client.Endpoint{{URL: *server, Token: token, CAFile: *ca, AllowInsecure: *insecure}}}
+	if e != nil {
+		return e
+	}
+	ep := client.Endpoint{URL: *server, Token: token, TokenEnv: *tokenEnv, CAFile: *ca, AllowInsecure: *insecure}
+	p := client.Profile{Project: *project, Servers: []client.Endpoint{ep}}
 	c, e := client.New(p)
 	if e != nil {
 		return e
@@ -152,16 +165,22 @@ func (a *App) login(ctx context.Context, args []string) error {
 	if _, _, e = c.Snapshot(ctx, ""); e != nil {
 		return e
 	}
-	creds, e := client.Load(*path)
-	if e != nil {
-		if !errors.Is(e, os.ErrNotExist) {
-			return fmt.Errorf("refusing to replace unreadable/unsafe credentials: %w", e)
+	e = client.EditCredentials(*path, func(creds *client.Credentials) error {
+		saved, exists := creds.Profiles[*name]
+		if exists {
+			if saved.Project != p.Project {
+				return errors.New("profile belongs to a different project; choose another profile name")
+			}
+			merged, err := saved.WithServer(ep)
+			if err != nil {
+				return err
+			}
+			p = merged
 		}
-		creds = client.Credentials{Schema: 1, Profiles: map[string]client.Profile{}}
-	}
-	creds.Active = *name
-	creds.Profiles[*name] = p
-	if e = client.Save(*path, creds); e != nil {
+		creds.Active, creds.Profiles[*name] = *name, p
+		return nil
+	})
+	if e != nil {
 		return e
 	}
 	fmt.Fprintf(a.Out, "Saved verified project %s as profile %s. Connect with topo.\n", *project, *name)

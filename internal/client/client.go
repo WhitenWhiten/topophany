@@ -53,21 +53,25 @@ func Load(path string) (Credentials, error) {
 	if e != nil {
 		return c, e
 	}
+	return c, c.Validate()
+}
+
+func (c Credentials) Validate() error {
 	if c.Schema != 1 || len(c.Profiles) == 0 || !config.ID(c.Active) {
-		return c, errors.New("invalid credential schema or active profile")
+		return errors.New("invalid credential schema or active profile")
 	}
 	if _, ok := c.Profiles[c.Active]; !ok {
-		return c, errors.New("active profile missing")
+		return errors.New("active profile missing")
 	}
 	for k, p := range c.Profiles {
 		if !config.ID(k) {
-			return c, errors.New("invalid profile name")
+			return errors.New("invalid profile name")
 		}
-		if e = p.Validate(); e != nil {
-			return c, e
+		if e := p.Validate(); e != nil {
+			return e
 		}
 	}
-	return c, nil
+	return nil
 }
 
 func readCredentials(path string) (Credentials, error) {
