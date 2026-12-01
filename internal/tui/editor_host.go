@@ -17,8 +17,12 @@ func addHostFields(f *Form, options *model.HostOptions, when func(*Form) bool) {
 	for _, v := range []struct {
 		label string
 		n     float64
-	}{{"Host max CPU %", h.MaxCPUPercent}, {"Host max memory %", h.MaxMemoryPercent}, {"Host max disk %", h.MaxDiskPercent}} {
-		f.add(v.label, strconv.FormatFloat(v.n, 'f', -1, 64), fText, "host: 0 disables assertion; otherwise 0..100").when = when
+	}{
+		{"Host max CPU %", h.MaxCPUPercent}, {"Host max memory %", h.MaxMemoryPercent}, {"Host max disk %", h.MaxDiskPercent},
+		{"Host max inode %", h.MaxInodePercent}, {"Host max swap %", h.MaxSwapPercent},
+		{"Host max 1m load", h.MaxLoad1m}, {"Host max 5m load", h.MaxLoad5m}, {"Host max 15m load", h.MaxLoad15m},
+	} {
+		f.add(v.label, strconv.FormatFloat(v.n, 'f', -1, 64), fText, "host: 0 disables assertion").when = when
 	}
 	f.add("Host process name", h.ProcessName, fText, "host: exact name, up to 15 bytes; no command arguments").when = when
 	f.add("Host min processes", strconv.Itoa(h.MinProcesses), fInt, "host: minimum non-zombie matches; 0 disables assertion").when = when
@@ -33,14 +37,18 @@ func hostFields(f *Form, kind string) (*model.HostOptions, error) {
 	for _, v := range []struct {
 		label string
 		n     *float64
-	}{{"Host max CPU %", &h.MaxCPUPercent}, {"Host max memory %", &h.MaxMemoryPercent}, {"Host max disk %", &h.MaxDiskPercent}} {
+	}{
+		{"Host max CPU %", &h.MaxCPUPercent}, {"Host max memory %", &h.MaxMemoryPercent}, {"Host max disk %", &h.MaxDiskPercent},
+		{"Host max inode %", &h.MaxInodePercent}, {"Host max swap %", &h.MaxSwapPercent},
+		{"Host max 1m load", &h.MaxLoad1m}, {"Host max 5m load", &h.MaxLoad5m}, {"Host max 15m load", &h.MaxLoad15m},
+	} {
 		raw := f.val(v.label)
 		if raw == "" {
 			raw = "0"
 		}
 		n, err := strconv.ParseFloat(raw, 64)
 		if err != nil {
-			return nil, fmt.Errorf("%s must be a percentage", v.label)
+			return nil, fmt.Errorf("%s must be a number", v.label)
 		}
 		*v.n = n
 	}

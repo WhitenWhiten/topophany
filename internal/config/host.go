@@ -44,9 +44,14 @@ func validateHost(x model.Check, c model.Config) error {
 	if h.DiskPath != "" && (!cleanHostPath(h.DiskPath) || len(h.DiskPath) > 1024 || secure.Text(h.DiskPath) != h.DiskPath) {
 		return errors.New("host.disk_path must be a clean absolute local filesystem path (up to 1024 bytes)")
 	}
-	for _, n := range []float64{h.MaxCPUPercent, h.MaxMemoryPercent, h.MaxDiskPercent} {
+	for _, n := range []float64{h.MaxCPUPercent, h.MaxMemoryPercent, h.MaxDiskPercent, h.MaxInodePercent, h.MaxSwapPercent} {
 		if math.IsNaN(n) || math.IsInf(n, 0) || n < 0 || n > 100 {
 			return errors.New("host percentage thresholds must be 0..100 (0 disables the assertion)")
+		}
+	}
+	for _, n := range []float64{h.MaxLoad1m, h.MaxLoad5m, h.MaxLoad15m} {
+		if math.IsNaN(n) || math.IsInf(n, 0) || n < 0 || n > 65536 {
+			return errors.New("host load thresholds must be 0..65536 (0 disables the assertion)")
 		}
 	}
 	if len(h.ProcessName) > 15 || secure.Text(h.ProcessName) != h.ProcessName || strings.ContainsAny(h.ProcessName, "/\\") || strings.TrimSpace(h.ProcessName) != h.ProcessName {

@@ -258,6 +258,11 @@ type Check struct {
 // HostOptions selects a local filesystem and optional resource assertions.
 // Zero thresholds collect without asserting; process names never include args.
 type HostOptions struct {
+	MaxInodePercent  float64 `json:"max_inode_percent,omitempty"`
+	MaxSwapPercent   float64 `json:"max_swap_percent,omitempty"`
+	MaxLoad1m        float64 `json:"max_load_1m,omitempty"`
+	MaxLoad5m        float64 `json:"max_load_5m,omitempty"`
+	MaxLoad15m       float64 `json:"max_load_15m,omitempty"`
 	DiskPath         string  `json:"disk_path,omitempty"`
 	MaxCPUPercent    float64 `json:"max_cpu_percent,omitempty"`
 	MaxMemoryPercent float64 `json:"max_memory_percent,omitempty"`

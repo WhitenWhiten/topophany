@@ -23,6 +23,7 @@
 | Stream DNS takes its configured proxy path. UDP with a stream proxy is refused without fallback. | `TestDNSStreamUsesConfiguredProxy` |
 | CNAME, TXT, MX, NS and SRV queries validate their matching records and report counts without storing record text. | `TestDNSRecordTypesAndAssertions` |
 | Collector readiness reflects durable storage, the incident ledger and the alert queue. Metrics report aggregate capacity and authorization denials. | `TestReadinessAndCollectorMetrics` |
+| Host inode, swap and load assertions can be violated independently. An unavailable reading never passes its assertion. | `TestHostInodeSwapAndLoadThresholds` |
 
 ## Opt-in management regressions (1.7.0)
 

@@ -106,6 +106,15 @@ func ApplyHostSample(o *model.Observation, h model.HostOptions, s HostSample) er
 	pct("disk_used_percent", diskPercent)
 	put("disk_inodes_total", s.Disk.Inodes)
 	put("disk_inodes_free", s.Disk.InodesFree)
+	var inodePercent, swapPercent *float64
+	if s.Disk.Inodes > 0 {
+		p := percentage(s.Disk.Inodes-s.Disk.InodesFree, s.Disk.Inodes)
+		inodePercent = &p
+	}
+	if s.Swap.TotalBytes != nil && s.Swap.UsedBytes != nil && *s.Swap.UsedBytes <= *s.Swap.TotalBytes {
+		p := percentage(*s.Swap.UsedBytes, *s.Swap.TotalBytes)
+		swapPercent = &p
+	}
 	o.Facts["process_scope"] = "visible_processes; non_atomic_snapshot"
 	o.Facts["process_count"] = strconv.Itoa(s.Processes)
 	o.Facts["process_zombie_count"] = strconv.Itoa(s.Zombies)
@@ -131,9 +140,32 @@ func ApplyHostSample(o *model.Observation, h model.HostOptions, s HostSample) er
 	if s.Matching < h.MinProcesses || h.MaxProcesses > 0 && s.Matching > h.MaxProcesses {
 		violations = append(violations, "process_count")
 	}
+	missing := []string{}
+	for _, v := range []struct {
+		name  string
+		value *float64
+		limit float64
+	}{
+		{"inode", inodePercent, h.MaxInodePercent}, {"swap", swapPercent, h.MaxSwapPercent},
+		{"load_1m", s.Load.Avg1m, h.MaxLoad1m}, {"load_5m", s.Load.Avg5m, h.MaxLoad5m}, {"load_15m", s.Load.Avg15m, h.MaxLoad15m},
+	} {
+		if v.limit == 0 {
+			continue
+		}
+		if v.value == nil || math.IsNaN(*v.value) || math.IsInf(*v.value, 0) || *v.value < 0 {
+			missing = append(missing, v.name)
+		} else if *v.value > v.limit {
+			violations = append(violations, v.name)
+		}
+	}
 	o.Stage = "host"
 	o.Outcome = "ok"
 	o.Detail = "local host resource counters collected; configured assertions passed"
+	if len(missing) > 0 {
+		o.Facts["unavailable_assertions"] = strings.Join(missing, ",")
+		o.Outcome, o.Code = "unknown", "host_assertion_unavailable"
+		o.Detail = "local host assertions could not be evaluated: " + strings.Join(missing, ", ")
+	}
 	if len(violations) > 0 {
 		o.Outcome = "policy"
 		o.Code = "host_resource_threshold"

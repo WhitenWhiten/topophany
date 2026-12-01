@@ -80,6 +80,23 @@ func TestHostAssertionsAndDeliverableEvidence(t *testing.T) {
 	}
 }
 
+func TestHostInodeSwapAndLoadThresholds(t *testing.T) {
+	s := hostFixture()
+	s.Disk.Inodes, s.Disk.InodesFree = 100, 0
+	s.Swap = model.SwapReport{TotalBytes: new(uint64(100)), UsedBytes: new(uint64(90))}
+	s.Load = model.LoadReport{Avg1m: new(12.0)}
+	h := model.HostOptions{MaxInodePercent: 90, MaxSwapPercent: 80, MaxLoad1m: 10, MaxLoad5m: 10}
+	var o model.Observation
+	if err := ApplyHostSample(&o, h, s); err != nil || o.Outcome != "policy" || o.Facts["violations"] != "inode,swap,load_1m" || o.Facts["unavailable_assertions"] != "load_5m" {
+		t.Fatalf("available and missing assertions = %+v, %v", o, err)
+	}
+	h = model.HostOptions{MaxLoad5m: 10}
+	o = model.Observation{}
+	if err := ApplyHostSample(&o, h, s); err != nil || o.Outcome != "unknown" || o.Facts["disk_total_bytes"] == "" {
+		t.Fatalf("missing assertion did not preserve independent evidence: %+v, %v", o, err)
+	}
+}
+
 func TestHostReadErrorsNeverBecomeTargetFailures(t *testing.T) {
 	x := model.Check{ID: "host", Observer: "home", Kind: "host", TimeoutSeconds: 8}
 	r := Runner{HostSample: func(context.Context, model.HostOptions) (HostSample, error) {
