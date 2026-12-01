@@ -130,10 +130,13 @@ These fields live under `cgroup_v2` in the `host_details` fact.
 
 | `host` option | Meaning |
 |---|---|
-| `disk_path` | Clean absolute path on a **local** filesystem; defaults to `/`. One filesystem per check; add checks for other mounts. It is resolved in the worker's mount namespace, including systemd sandbox mounts. |
+| `disk_path` | Clean absolute path on a local filesystem. Defaults to `/` when `disk_paths` is empty. Paths resolve in the worker's mount namespace. |
+| `disk_paths` | Up to eight clean absolute paths on local filesystems. Use this in place of `disk_path` to check multiple mounts. |
 | `max_cpu_percent` | Maximum aggregate CPU use, 0..100; 0 disables the assertion. Linux samples a 200 ms interval, excluding idle and I/O wait and avoiding double-counted guest time; macOS samples `HOST_CPU_LOAD_INFO` tick deltas over 200 ms. Both report `cpu_sample_ms: 200`. |
 | `max_memory_percent` | Maximum physical memory use, 0..100; 0 disables the assertion. Linux uses `MemTotal - MemAvailable`. macOS estimates available memory as free + inactive + speculative pages; this is not Activity Monitor memory pressure. |
 | `max_disk_percent` | Maximum filesystem capacity use, 0..100; 0 disables the assertion. Used bytes = total − free; percent = used / (used + available to unprivileged callers), as in `df`, accounting for reserved blocks. This measures capacity, not disk I/O throughput. |
+| `max_inode_percent`, `max_swap_percent` | Maximum inode or swap utilization as a percentage. Zero disables the corresponding assertion. A configured limit on unavailable counters produces an inconclusive result. |
+| `max_load_1m`, `max_load_5m`, `max_load_15m` | Maximum load averages for the specified intervals. Zero disables the corresponding assertion. |
 | `process_name` | Optional exact process name, at most 15 bytes. Linux matches `/proc/PID/stat`'s `comm`; macOS matches the kernel process name (`p_comm`) from `kern.proc.all`. No substring, argument or shell matching. Processes can change their names. |
 | `min_processes`, `max_processes` | Bounds on matching non-zombie processes; each defaults to 0 (disabled). Require `process_name`; set `min_processes: 1` to detect a missing process. |
 
@@ -147,9 +150,10 @@ The observation's `facts` contain `cpu_used_percent`, `cpu_logical_count` (CPUs 
 
 Optional facts include `network_rx_bytes_per_second`, `network_tx_bytes_per_second`,
 `swap_total_bytes`, `swap_used_bytes` and `load_avg_1m`, `load_avg_5m`,
-`load_avg_15m`. Rates use two consecutive counter samples from the visible
-non-loopback interfaces, which can include virtual interfaces. Rates are
-unavailable until a baseline exists, and an interface change or counter reset
+`load_avg_15m`. Rates use two consecutive counter samples. Linux counts
+physical interfaces and excludes virtual devices. macOS and Windows count
+visible non-loopback interfaces. Rates are unavailable until a baseline
+exists, and an interface change or counter reset
 starts a new baseline. Linux and macOS report swap and load averages. Windows
 reports paging-file capacity and usage, and leaves load averages unavailable.
 The Servers page shows these groups when the current reading contains them.
@@ -550,7 +554,12 @@ Use a clean local drive path such as `C:/` or `D:\Data`; drive-relative paths, U
 
 `memory_basis` is `windows_AvailPhys`. Windows capacity is caller-relative under quotas: `disk_basis=windows_caller_quota`, total and available are the caller's counters, and used is their difference; the separately reported `disk_volume_free_bytes` is volume-wide. Inode counters are unavailable (`disk_inodes_basis=unavailable_on_windows`), and POSIX zombie semantics do not apply. See [GetDiskFreeSpaceExW](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getdiskfreespaceexw).
 
-Process matching is case-insensitive against the executable basename or its stem without `.exe`; the existing 15-byte configured-name bound still applies. Only selected names' counts/RSS are retained, never the inventory, arguments, environment or user names. RSS uses query-limited process handles; protected/unreadable selected processes produce a monitor error, and processes that exit during enumeration are skipped. Shared pages can be counted in more than one working set. Native acceptance must run on Windows; successful cross-compilation alone does not test these APIs.
+Process matching ignores case and accepts the executable basename or its
+stem without `.exe`. The configured name has a 15-byte limit. Reports hold
+counts and working-set totals for the selected names. If a matching process
+is protected, its count remains available and the incomplete working-set
+total is withheld. Processes that exit during enumeration are skipped.
+Shared pages can be counted in more than one working set.
 
 ## Persistent monitor panels
 

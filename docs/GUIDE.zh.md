@@ -138,11 +138,13 @@ topo alerts test --config topology.json --alerts alerts.json --webhook ops
 topo alerts quiet --config topology.json --alerts alerts.json --webhook ops --for 30m
 ```
 
-通知测试会明确发送一条测试消息。静默配置需要重载采集器才生效；它暂缓
-通知投递，不停止测量、不修改健康状态。排队、过期和丢弃仍受原有上限约束。
-双采集器可用 `primary_instance` 指定通知端，这不是自动选主。
+通知测试会发送一条测试消息。静默配置需要重载采集器才生效。
+`quiet --mode suppress` 可抑制维护期内的新通知，探测和事件记录继续进行。
+双采集器可以配置 `primary_instance` 和 `failover`，由备机在主采集器持续
+不可用时投递。网络分区期间可能发生重复投递。
 
-用新版本二进制验证停止写入后的备份：
+已在采集器配置定期备份时，可用 `topo backup --data COLLECTOR_DATA` 在线
+请求额外的快照。用新版本二进制在隔离副本中验证恢复：
 
 ```sh
 topo recovery --data BACKUP_DATA --config topology.json --auth auth.json
@@ -150,6 +152,10 @@ topo recovery --data BACKUP_DATA --config topology.json --auth auth.json
 
 验证在临时私密副本中执行，不改写原始数据，也不启动探针、投递或告警。
 根据实际部署传入存储预算。备份仍需保留匹配的配置、凭据与证书材料。
+
+停止副采集器后，可以用 `topo sync --from BACKUP_DATA --to REPLICA_DATA`
+回填仍在保留期内、与当前拓扑契约匹配的原始样本。
+[采集器备份与恢复](OPERATIONS.md#storage-and-disaster-recovery)
 
 ## 直连与菜单栏
 
