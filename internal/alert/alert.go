@@ -53,6 +53,7 @@ type Webhook struct {
 	SkipUnconfirmed     bool              `json:"skip_unconfirmed,omitempty"`
 	GroupByTarget       bool              `json:"group_by_target,omitempty"`
 	InhibitDependencies bool              `json:"inhibit_dependencies,omitempty"`
+	EscalationSeconds   int               `json:"escalation_seconds,omitempty"`
 	RepeatSeconds       int               `json:"repeat_seconds,omitempty"`
 	FlapSeconds         int               `json:"flap_seconds,omitempty"`
 	ID                  string            `json:"id"`

@@ -210,7 +210,7 @@ func (n *Notifier) Configure(a Config) {
 		if !w.InhibitDependencies {
 			n.queues[w.ID].Inhibited = nil
 		}
-		if w.RepeatSeconds == 0 && w.FlapSeconds == 0 {
+		if !w.usesIncidentTimers() {
 			n.queues[w.ID].Notices = nil
 		}
 		if n.hooks[w.ID] == nil {
@@ -305,7 +305,7 @@ func (n *Notifier) Observe(snap model.Snapshot, changes []ledger.Change, settled
 			q = &h.shadow
 		}
 		selected := events
-		if h.InhibitDependencies && (len(events) > 0 || len(q.Inhibited) > 0) {
+		if h.InhibitDependencies && (len(events) > 0 || len(q.Inhibited) > 0 || h.EscalationSeconds > 0) {
 			if dependencies == nil {
 				dependencies = snapshotDependencies(snap)
 			}
@@ -313,7 +313,7 @@ func (n *Notifier) Observe(snap model.Snapshot, changes []ledger.Change, settled
 			selected, changed = h.inhibitedEvents(v, selected, q, dependencies)
 			queuedAny = queuedAny || sender && changed
 		}
-		if h.GroupByTarget && (len(selected) > 0 || h.RepeatSeconds > 0 || h.FlapSeconds > 0) {
+		if h.GroupByTarget && (len(selected) > 0 || h.usesIncidentTimers()) {
 			if targets == nil {
 				targets = declaredTargets(snap.Topology)
 			}
@@ -321,9 +321,9 @@ func (n *Notifier) Observe(snap model.Snapshot, changes []ledger.Change, settled
 				selected = h.groupedEvents(v, selected, targets, q.Inhibited)
 			}
 		}
-		if h.RepeatSeconds > 0 || h.FlapSeconds > 0 {
+		if h.usesIncidentTimers() {
 			var changed bool
-			selected, changed = h.timedEvents(v, selected, q, targets)
+			selected, changed = h.timedEvents(v, selected, q, targets, dependencies)
 			queuedAny = queuedAny || sender && changed
 		}
 		for _, e := range selected {

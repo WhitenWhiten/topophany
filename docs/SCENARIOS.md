@@ -885,6 +885,10 @@ require both the target and candidate revisions from review. Named regressions:
 
 ### Recent usability regression boundaries
 
+- `TestEscalationRequiresFreshFailureAndPairsClosures` escalates an open
+  incident only after its threshold and with fresh evidence. It sends one
+  open and one closure for that route while silent, short outages stay out.
+
 - `TestEditorRenamesReferencesAndTogglesCheck` verifies that node references
   follow a renamed ID, rejects duplicate IDs without a partial draft change
   and undoes a check's enable action.

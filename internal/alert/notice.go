@@ -51,7 +51,11 @@ type activeNotice struct {
 	fresh     bool
 }
 
-func (w Webhook) activeNotices(v view.View, q *queue, targets map[string]string) map[string]activeNotice {
+func (w Webhook) usesIncidentTimers() bool {
+	return w.EscalationSeconds > 0 || w.RepeatSeconds > 0 || w.FlapSeconds > 0
+}
+
+func (w Webhook) activeNotices(v view.View, q *queue, targets map[string]string, deps *dependencyHealth) map[string]activeNotice {
 	fresh := make(map[string]bool, len(v.Snapshot.Incidents))
 	for _, r := range v.Snapshot.Incidents {
 		fresh[r.ID] = true
@@ -73,10 +77,11 @@ func (w Webhook) activeNotices(v view.View, q *queue, targets map[string]string)
 		key := incidentNoticeKey(e)
 		a := active[key]
 		a.group = e.TargetGroup
-		if a.record == nil || fresh[r.ID] && !a.fresh {
+		current := fresh[r.ID] && (w.EscalationSeconds == 0 || !w.InhibitDependencies || deps == nil || !deps.inhibits(e))
+		if a.record == nil || current && (!a.fresh || r.Opened.Before(a.record.Opened)) {
 			a.record = r
 		}
-		a.fresh = a.fresh || fresh[r.ID]
+		a.fresh = a.fresh || current
 		if len(a.observers) < 32 && !slices.Contains(a.observers, observer) {
 			a.observers = append(a.observers, observer)
 		}
@@ -85,11 +90,12 @@ func (w Webhook) activeNotices(v view.View, q *queue, targets map[string]string)
 	return active
 }
 
-func (w Webhook) timedEvents(v view.View, events []Event, q *queue, targets map[string]string) ([]Event, bool) {
+func (w Webhook) timedEvents(v view.View, events []Event, q *queue, targets map[string]string, deps *dependencyHealth) ([]Event, bool) {
 	now := v.Snapshot.GeneratedAt
 	isQuiet := w.MaintenanceMode == "suppress" && !w.quietDeadline(now).IsZero()
 	flap := time.Duration(w.FlapSeconds) * time.Second
 	repeat := time.Duration(w.RepeatSeconds) * time.Second
+	escalation := time.Duration(w.EscalationSeconds) * time.Second
 	out := make([]Event, 0, len(events))
 	dirty := false
 
@@ -99,9 +105,12 @@ func (w Webhook) timedEvents(v view.View, events []Event, q *queue, targets map[
 			out = append(out, e)
 			continue
 		}
-		notice := q.Notices[key]
+		notice, tracked := q.Notices[key]
 		switch e.Kind {
 		case "incident.opened":
+			if escalation > 0 {
+				continue
+			}
 			if flap > 0 && notice.Closed && now.Sub(notice.At) < flap {
 				notice.Deferred = true
 				dirty = q.setNotice(key, notice) || dirty
@@ -109,6 +118,9 @@ func (w Webhook) timedEvents(v view.View, events []Event, q *queue, targets map[
 			}
 			dirty = q.setNotice(key, incidentNotice{At: now}) || dirty
 		case "incident.closed":
+			if escalation > 0 && (!tracked || notice.Closed) {
+				continue
+			}
 			if notice.Deferred {
 				notice.Deferred = false
 				dirty = q.setNotice(key, notice) || dirty
@@ -119,10 +131,10 @@ func (w Webhook) timedEvents(v view.View, events []Event, q *queue, targets map[
 		out = append(out, e)
 	}
 
-	if len(q.Notices) == 0 && repeat == 0 {
+	if len(q.Notices) == 0 && repeat == 0 && escalation == 0 {
 		return out, dirty
 	}
-	active := w.activeNotices(v, q, targets)
+	active := w.activeNotices(v, q, targets, deps)
 	for key, status := range q.Notices {
 		if active[key].record == nil && now.Sub(status.At) >= flap {
 			delete(q.Notices, key)
@@ -138,14 +150,20 @@ func (w Webhook) timedEvents(v view.View, events []Event, q *queue, targets map[
 			continue
 		}
 		status, tracked := q.Notices[key]
-		if !tracked || status.Closed && !status.Deferred {
-			if repeat > 0 {
-				dirty = q.setNotice(key, incidentNotice{At: now}) || dirty
-			}
-			continue
-		}
 		kind := "incident.repeated"
-		if status.Deferred {
+		if !tracked || status.Closed && !status.Deferred {
+			if escalation == 0 {
+				if repeat > 0 {
+					dirty = q.setNotice(key, incidentNotice{At: now}) || dirty
+				}
+				continue
+			}
+			if a.record.Opened.IsZero() || now.Sub(a.record.Opened) < escalation ||
+				status.Closed && now.Sub(status.At) < flap {
+				continue
+			}
+			kind = "incident.opened"
+		} else if status.Deferred {
 			if now.Sub(status.At) < flap {
 				continue
 			}
@@ -156,13 +174,16 @@ func (w Webhook) timedEvents(v view.View, events []Event, q *queue, targets map[
 		if slices.ContainsFunc(q.Waiting, func(item queued) bool { return incidentNoticeKey(item.Event) == key }) {
 			continue
 		}
+		if !q.setNotice(key, incidentNotice{At: now}) {
+			continue
+		}
 		e := incidentEvent(v, kind, *a.record, now)
 		if a.group != "" {
 			slices.Sort(a.observers)
 			e = groupedEvent(e, a.group, a.observers)
 		}
 		out = append(out, e)
-		dirty = q.setNotice(key, incidentNotice{At: now}) || dirty
+		dirty = true
 	}
 	return out, dirty
 }

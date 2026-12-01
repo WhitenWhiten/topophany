@@ -1654,6 +1654,12 @@ from 2 to 3600 seconds after a notified close. A brief reopen that closes
 within the delay stays silent. A fresh failure that persists can notify
 when the delay ends. Each route keeps up to 64 incident timers.
 
+Add a destination with `escalation_seconds` to notify another team or
+channel when an incident stays open for 30 seconds to 24 hours. The route
+requires fresh evidence at delivery eligibility and respects its filters,
+dependency settings and quiet periods. It sends a closure only after it
+queued an opening. Use multiple destinations to set different delays.
+
 `quiet_until` defers delivery for at most 24 hours from configuration validation.
 `maintenance_windows` accepts non-overlapping RFC3339 intervals, each at most
 24 hours. `recurring_maintenance_windows` accepts HH:MM in an IANA timezone

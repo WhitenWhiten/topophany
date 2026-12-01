@@ -93,6 +93,9 @@ func validatePolicy(w Webhook, c model.Config) error {
 	if w.RepeatSeconds != 0 && (w.RepeatSeconds < 30 || w.RepeatSeconds > 86400) {
 		return errors.New("repeat_seconds must be 30..86400 or omitted")
 	}
+	if w.EscalationSeconds != 0 && (w.EscalationSeconds < 30 || w.EscalationSeconds > 86400) {
+		return errors.New("escalation_seconds must be 30..86400 or omitted")
+	}
 	if w.FlapSeconds != 0 && (w.FlapSeconds < 2 || w.FlapSeconds > 3600) {
 		return errors.New("flap_seconds must be 2..3600 or omitted")
 	}
