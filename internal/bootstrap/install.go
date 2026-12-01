@@ -97,10 +97,13 @@ func checkBundle(dir string, v *verified) (Manifest, error) {
 	if m.Role != "client" && (!cleanTarget(m.DataDir, m.Platform) || m.Platform != "windows" && (!config.ID(m.User) || m.User == "root")) {
 		return m, errors.New("invalid data directory or service user")
 	}
+	if m.NamedWorker && m.Role != "worker" {
+		return m, errors.New("named-worker requires the worker role")
+	}
 	if len(m.Files) < 2 || len(m.Files) > 8 {
 		return m, errors.New("invalid installation file count")
 	}
-	allowed := map[string]bool{"bin/topo": runtime.GOOS != "windows", "bin/topo.exe": runtime.GOOS == "windows", "ca.pem": true, "credentials.json": true, "worker-credentials.json": m.Role == "worker", "auth.json": m.Role == "server", "server.pem": m.Role == "server", "server-key.pem": m.Role == "server", "topology.json": m.Role != "client"}
+	allowed := map[string]bool{"bin/topo": runtime.GOOS != "windows", "bin/topo.exe": runtime.GOOS == "windows", "ca.pem": true, "credentials.json": true, workerInstanceFile: m.NamedWorker, "worker-credentials.json": m.Role == "worker", "auth.json": m.Role == "server", "server.pem": m.Role == "server", "server-key.pem": m.Role == "server", "topology.json": m.Role != "client"}
 	seen := map[string]bool{}
 	for _, f := range m.Files {
 		allowedCA := m.Role == "client" && clientCAFile(f.Name) && f.Name == "ca-"+f.SHA256+".pem"
@@ -129,6 +132,12 @@ func checkBundle(dir string, v *verified) (Manifest, error) {
 	} else {
 		required = append(required, "credentials.json")
 	}
+	if m.NamedWorker {
+		required = append(required, workerInstanceFile)
+		if !bytes.Equal(v.files[workerInstanceFile], workerInstanceMarker(m)) {
+			return m, errors.New("unexpected worker instance marker")
+		}
+	}
 	if m.Role == "server" {
 		required = append(required, "ca.pem", "auth.json", "server.pem", "server-key.pem", "topology.json")
 	}
@@ -153,7 +162,7 @@ func checkBundle(dir string, v *verified) (Manifest, error) {
 		if err := validateObserver(m.Role, m.Observer, c); err != nil {
 			return m, err
 		}
-		name, file, expected, e := service(Options{Server: m.Server, Role: m.Role, Platform: m.Platform, User: m.User, InstallDir: m.InstallDir, DataDir: m.DataDir, Observer: m.Observer, Config: c})
+		name, file, expected, e := service(Options{Server: m.Server, Role: m.Role, Platform: m.Platform, User: m.User, InstallDir: m.InstallDir, DataDir: m.DataDir, Observer: m.Observer, Config: c, NamedWorker: m.NamedWorker})
 		if e != nil || file != m.ServiceFile || name != m.Service {
 			return m, errors.New("unexpected service destination")
 		}
@@ -254,6 +263,9 @@ func Install(ctx context.Context, dir string, dry bool, expected string) (Manife
 		return m, "", err
 	}
 	defer unlockInstall()
+	if err := checkWorkerDirectory(m); err != nil {
+		return m, "", err
+	}
 	if m.Role == "client" {
 		credentialsPath := filepath.Join(m.InstallDir, "credentials.json")
 		unlockCredentials, e := client.LockCredentials(credentialsPath)

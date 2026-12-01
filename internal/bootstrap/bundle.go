@@ -28,6 +28,7 @@ type Options struct {
 	Config                                                              model.Config
 	Profile                                                             client.Profile
 	CA                                                                  []byte
+	NamedWorker                                                         bool
 }
 type File struct {
 	Source  string `json:"source"`
@@ -37,7 +38,8 @@ type File struct {
 	Private bool   `json:"private"`
 }
 type Manifest struct {
-	Server string `json:"server,omitempty"`
+	Server      string `json:"server,omitempty"`
+	NamedWorker bool   `json:"named_worker,omitempty"`
 
 	Schema      int    `json:"schema"`
 	Version     string `json:"version"`
@@ -63,7 +65,7 @@ func cleanTarget(p string, platform string) bool {
 	return absolute && path.Clean(p) == p && secure.Text(p) == p && !strings.ContainsAny(p, "\n\r\x00")
 }
 func Generate(dir string, o Options) (Manifest, error) {
-	m := Manifest{Schema: 1, Version: model.Version, Role: o.Role, Server: o.Server, Platform: o.Platform, User: o.User, Project: o.Config.Project, Observer: o.Observer, InstallDir: o.InstallDir, DataDir: o.DataDir}
+	m := Manifest{Schema: 1, Version: model.Version, Role: o.Role, Server: o.Server, Platform: o.Platform, User: o.User, Project: o.Config.Project, Observer: o.Observer, InstallDir: o.InstallDir, DataDir: o.DataDir, NamedWorker: o.NamedWorker}
 	if o.Platform == "" {
 		m.Platform = runtime.GOOS
 		o.Platform = m.Platform
@@ -76,6 +78,9 @@ func Generate(dir string, o Options) (Manifest, error) {
 	}
 	if o.Role != "server" && o.Role != "worker" && o.Role != "client" {
 		return m, errors.New("role must be server, worker or client")
+	}
+	if o.NamedWorker && o.Role != "worker" {
+		return m, errors.New("named-worker requires the worker role")
 	}
 	if !cleanTarget(o.InstallDir, o.Platform) || o.Role != "client" && !cleanTarget(o.DataDir, o.Platform) {
 		return m, errors.New("installation and data paths must be clean absolute target-platform paths")
@@ -264,6 +269,11 @@ func Generate(dir string, o Options) (Manifest, error) {
 		}
 		m.Service = serviceName
 		m.ServiceFile = serviceFile
+		if m.NamedWorker {
+			if e = add(workerInstanceFile, workerInstanceMarker(m), 0644, false); e != nil {
+				return m, e
+			}
+		}
 		if e = write("service", raw, 0600); e != nil {
 			return m, e
 		}

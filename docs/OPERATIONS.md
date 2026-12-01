@@ -151,6 +151,12 @@ Review `manifest.json`, `payload/topology.json` and `service`. `topo install --b
 
 Use `--platform`, `--binary`, `--install-dir`, `--data-dir` and `--user` to generate for another host. A cross-platform bundle requires a matching binary and explicit target paths. Installation checks the native platform, payload permissions and regenerated service definition. Unix service users cannot be root. Windows directories are restricted to the current user, SYSTEM and administrators.
 
+For multiple workers on one host, generate each bundle with
+`topo init --role worker --observer ID --named-worker` and its own enrollment.
+This derives a service name and default directories from the project and
+observer. Custom installation and outbox directories must be separate for
+each worker. Updates to a named worker use its existing directory and outbox.
+
 Installations save replaced files privately under `INSTALL_DIR/.backups`, restore them when installation/startup fails, and print the backup path. `topo install --rollback BACKUP` restores files and the prior service state, including a prior current-user interactive Windows task. It never copies or rewrites collector journals. Workers with pending outbox files are refused until their queue is drained or archived. Existing installations from another project and data directories with an active writer are refused. A fresh bundle alone does not migrate history: follow the stopped-writer backup procedure above. Review and retain signing material, backups and enrollment directories privately.
 
 Use the original printed `.backups/install-*` path and keep the private

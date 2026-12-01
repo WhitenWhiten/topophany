@@ -32,6 +32,7 @@ func (a *App) setup(args []string) error {
 	ca := f.String("ca-file", "", "optional private CA PEM (worker/client; otherwise system trust or saved CA)")
 	target := f.String("install-dir", "", "absolute runtime directory; client defaults to OS config/topophany")
 	data := f.String("data-dir", "", "absolute collector/outbox directory")
+	namedWorker := f.Bool("named-worker", false, "use a separate service and default directories for this project and observer")
 	identity := f.String("user", "", "unprivileged service user (Unix)")
 	binary := f.String("binary", "", "matching target binary; defaults to this executable on native platform")
 	hosts := f.String("tls-hosts", "", "additional comma-separated server certificate names/IPs")
@@ -107,22 +108,39 @@ func (a *App) setup(args []string) error {
 	} else {
 		c.Project = *project
 	}
+	workerDir := ""
+	if *namedWorker {
+		if *role != "worker" || !config.ID(c.Project) || !config.ID(*observer) {
+			return errors.New("--named-worker requires a valid worker project and observer")
+		}
+		workerDir = bootstrap.NamedWorkerDir(c.Project, *observer)
+	}
 	if *target == "" {
 		if *platform != runtime.GOOS {
 			return errors.New("cross-platform bundles require --install-dir")
 		}
 		if *role != "client" && runtime.GOOS == "linux" {
-			*target = "/etc/topophany"
+			if workerDir != "" {
+				*target = filepath.Join("/etc", workerDir)
+			} else {
+				*target = "/etc/topophany"
+			}
 		} else {
 			base, e := os.UserConfigDir()
 			if e != nil {
 				return e
 			}
-			*target = filepath.Join(base, "topophany")
+			if workerDir != "" {
+				*target = filepath.Join(base, workerDir)
+			} else {
+				*target = filepath.Join(base, "topophany")
+			}
 		}
 	}
 	if *data == "" {
-		if *role != "client" && *platform == "linux" {
+		if workerDir != "" && *platform == "linux" {
+			*data = filepath.Join("/var/lib", workerDir)
+		} else if *role != "client" && *platform == "linux" {
 			*data = "/var/lib/topophany-" + *role
 		} else {
 			*data = strings.TrimRight(*target, "/\\") + "/" + *role + "-data"
@@ -149,7 +167,7 @@ func (a *App) setup(args []string) error {
 			return e
 		}
 	}
-	o := bootstrap.Options{Role: *role, Platform: *platform, User: *identity, InstallDir: *target, DataDir: *data, Server: *server, Observer: *observer, Binary: *binary, Config: c}
+	o := bootstrap.Options{Role: *role, Platform: *platform, User: *identity, InstallDir: *target, DataDir: *data, Server: *server, Observer: *observer, Binary: *binary, Config: c, NamedWorker: *namedWorker}
 	if *hosts != "" {
 		o.TLSHosts = strings.Split(*hosts, ",")
 	}

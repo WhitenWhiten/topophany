@@ -11,6 +11,49 @@ import (
 	"github.com/WhitenWhiten/topophany/internal/client"
 )
 
+func TestNamedWorkerBundlesBindDistinctServicesAndDirectories(t *testing.T) {
+	o := options(t, "worker")
+	o.NamedWorker = true
+	o.Profile = client.Profile{Project: o.Config.Project, Servers: []client.Endpoint{{URL: o.Server, Token: strings.Repeat("a", 64)}}}
+	var first Manifest
+	for _, observer := range []string{"home", "cloud"} {
+		o.Observer = observer
+		// Exercise the same explicit directory to check that one can never
+		// overwrite the other's installed topology and outbox settings.
+		bundle := filepath.Join(t.TempDir(), "bundle")
+		m, err := Generate(bundle, o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reviewed, receipt, err := Review(bundle)
+		if err != nil || receipt == "" || reviewed.Service != m.Service ||
+			!strings.Contains(m.Service, "-"+observer+"-") {
+			t.Fatalf("wrong reviewed service: %+v, %v", reviewed, err)
+		}
+		if first.Service == "" {
+			first = m
+		} else if m.Service == first.Service || m.ServiceFile != "" && m.ServiceFile == first.ServiceFile {
+			t.Fatal("the named workers would share a service")
+		}
+	}
+	if err := os.Mkdir(o.InstallDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkWorkerDirectory(first); err != nil {
+		t.Fatal("fresh directory refused", err)
+	}
+	if err := os.WriteFile(filepath.Join(o.InstallDir, workerInstanceFile), workerInstanceMarker(first), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkWorkerDirectory(first); err != nil {
+		t.Fatal("same instance refused", err)
+	}
+	first.DataDir = filepath.Join(t.TempDir(), "other-data")
+	if err := checkWorkerDirectory(first); err == nil {
+		t.Fatal("changed outbox allowed to overwrite the named worker")
+	}
+}
+
 func TestBundleReviewRejectsInvalidObserver(t *testing.T) {
 	for _, role := range []string{"server", "worker"} {
 		t.Run(role, func(t *testing.T) {

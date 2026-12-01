@@ -731,6 +731,10 @@ fixtures do not establish that PocketBase issues or accepts such tokens.
 
 ## CI shutdown and installation regressions (2026-10-22)
 
+- `TestNamedWorkerBundlesBindDistinctServicesAndDirectories` reviews two
+  observers' generated bundles, verifies separate service identities and
+  refuses to replace a named worker's outbox during an update.
+
 | Scenario and invariant | Regression coverage |
 | --- | --- |
 | Cancellation racing a frame acknowledgment still joins the source and attempts one empty, expired `stopped` frame with the same stream identity; final write errors are not retried and unrelated output failures remain failures | `stream.TestCancellationDuringEmitStillStopsAndJoinsSource`, `stream.TestCanceledStreamDoesNotRetryFailedFinalFrame`, `stream.TestCancellationDoesNotHideUnrelatedOutputFailure`, `app.TestMonitorStreamProtocol/SIGTERM` |
