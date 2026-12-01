@@ -54,7 +54,7 @@ func TestReloadCannotExposeNewMetadataToOldViewer(t *testing.T) {
 		t.Fatal(e)
 	}
 	newViewer := strings.Repeat("d", 64)
-	srv.Reload(next, Auth{Schema: 1, Tokens: []Principal{{secure.Hash(newViewer), "viewer", ""}}})
+	srv.Reload(next, Auth{Schema: 1, Tokens: []Principal{{TokenSHA256: secure.Hash(newViewer), Role: "viewer", Observer: ""}}})
 	_, e := srv.Ledger.Observe(model.Snapshot{Incidents: []model.Incident{{ID: "new-private-incident", Scope: "new-private-observer/node/home", Summary: "new-generation metadata", Since: now}}}, now, true)
 	if e != nil {
 		t.Fatal(e)

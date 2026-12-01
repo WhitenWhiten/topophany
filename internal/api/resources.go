@@ -19,7 +19,7 @@ func (s *Server) acquire(scope, role string) bool {
 		return false
 	}
 	slots := s.slots
-	if role == "viewer" {
+	if role != "worker" {
 		slots = s.viewerSlots
 	}
 	select {
@@ -35,7 +35,7 @@ func (s *Server) release(scope, role string) {
 	defer s.mu.Unlock()
 	s.inflight[scope]--
 	slots := s.slots
-	if role == "viewer" {
+	if role != "worker" {
 		slots = s.viewerSlots
 	}
 	<-slots

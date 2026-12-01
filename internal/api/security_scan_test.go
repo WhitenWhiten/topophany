@@ -25,7 +25,7 @@ func TestSlowBodiesAreIsolatedByObserverAndExpire(t *testing.T) {
 	srv, h, _ := fixture(t)
 	alias := strings.Repeat("c", 64)
 	other := strings.Repeat("d", 64)
-	srv.Auth.Tokens = append(srv.Auth.Tokens, Principal{secure.Hash(alias), "worker", "home"}, Principal{secure.Hash(other), "worker", "cloud"})
+	srv.Auth.Tokens = append(srv.Auth.Tokens, Principal{TokenSHA256: secure.Hash(alias), Role: "worker", Observer: "home"}, Principal{TokenSHA256: secure.Hash(other), Role: "worker", Observer: "cloud"})
 	server := httptest.NewServer(h)
 	defer server.Close()
 	var conns []net.Conn
@@ -80,7 +80,7 @@ func TestSlowBodiesAreIsolatedByObserverAndExpire(t *testing.T) {
 func TestHeartbeatDurabilityRateIsSharedByObserverTokens(t *testing.T) {
 	srv, h, _ := fixture(t)
 	alias, other := strings.Repeat("c", 64), strings.Repeat("d", 64)
-	srv.Auth.Tokens = append(srv.Auth.Tokens, Principal{secure.Hash(alias), "worker", "home"}, Principal{secure.Hash(other), "worker", "cloud"})
+	srv.Auth.Tokens = append(srv.Auth.Tokens, Principal{TokenSHA256: secure.Hash(alias), Role: "worker", Observer: "home"}, Principal{TokenSHA256: secure.Hash(other), Role: "worker", Observer: "cloud"})
 	b := model.Batch{Schema: model.BatchSchema, Project: srv.Config.Project, Revision: config.Revision(srv.Config), Heartbeat: &model.Heartbeat{Observer: "home", Boot: "boot", SampledAt: srv.Now()}}
 	post := func(token string) *httptest.ResponseRecorder {
 		return request(h, "POST", "/v1/observations", token, "application/json", payload(t, b))

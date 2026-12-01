@@ -13,6 +13,7 @@ import (
 	"mime"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -30,9 +31,13 @@ import (
 )
 
 type Principal struct {
-	TokenSHA256 string `json:"token_sha256"`
-	Role        string `json:"role"`
-	Observer    string `json:"observer,omitempty"`
+	TokenSHA256 string    `json:"token_sha256"`
+	Role        string    `json:"role"`
+	Observer    string    `json:"observer,omitempty"`
+	Name        string    `json:"name,omitempty"`
+	Note        string    `json:"note,omitempty"`
+	ExpiresAt   time.Time `json:"expires_at,omitzero"`
+	Products    []string  `json:"products,omitempty"`
 }
 type Auth struct {
 	Schema int         `json:"schema"`
@@ -55,6 +60,11 @@ func ValidateAuth(a Auth, c model.Config) error {
 		return errors.New("auth requires schema 1 and 1..256 tokens")
 	}
 	seen := map[string]bool{}
+	names := map[string]bool{}
+	applications := map[string]bool{}
+	for _, app := range c.Applications {
+		applications[app.ID] = true
+	}
 	obs := map[string]bool{}
 	for _, v := range c.Observers {
 		obs[v.ID] = true
@@ -65,6 +75,18 @@ func ValidateAuth(a Auth, c model.Config) error {
 			return errors.New("invalid or duplicate token hash")
 		}
 		seen[strings.ToLower(p.TokenSHA256)] = true
+		if p.Name != "" {
+			if !config.ID(p.Name) || names[p.Name] {
+				return errors.New("token names must be valid and unique")
+			}
+			names[p.Name] = true
+		}
+		if len(p.Note) > 256 || p.Note != secure.Text(p.Note) {
+			return errors.New("token note must be at most 256 printable bytes")
+		}
+		if p.Role != "status" && len(p.Products) > 0 {
+			return errors.New("product scopes require the status role")
+		}
 		switch p.Role {
 		case "viewer":
 			if p.Observer != "" {
@@ -73,6 +95,15 @@ func ValidateAuth(a Auth, c model.Config) error {
 		case "worker":
 			if !obs[p.Observer] {
 				return errors.New("worker requires a known observer scope")
+			}
+		case "status":
+			if p.Observer != "" || len(p.Products) == 0 || len(p.Products) > 64 {
+				return errors.New("status requires 1..64 products without observer scope")
+			}
+			for i, id := range p.Products {
+				if !applications[id] || slices.Contains(p.Products[:i], id) {
+					return errors.New("status products must be known and unique")
+				}
 			}
 		default:
 			return errors.New("unknown role; collectors deliberately have no remote management role")
@@ -366,6 +397,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/worker", s.authorize("worker", s.workerInfo))
 	mux.HandleFunc("GET /v1/snapshot", s.authorize("viewer", s.snapshot))
 	mux.HandleFunc("GET /v1/config", s.authorize("viewer", s.topology))
+	mux.HandleFunc("GET /v1/status", s.authorize("status", s.productStatus))
 	mux.HandleFunc("GET /v1/history", s.authorize("viewer", s.history))
 	mux.HandleFunc("GET /v1/rollups", s.authorize("viewer", s.rollups))
 	mux.HandleFunc("POST /v1/observations", s.authorize("worker", s.ingest))
@@ -429,8 +461,9 @@ func (s *Server) admit(r *http.Request) (authority, bool) {
 	hash := secure.Hash(token)
 	found := authority{gen: s.generation()}
 	ok = false
+	now := s.Now()
 	for i, p := range found.gen.auth.Tokens {
-		if subtle.ConstantTimeCompare(found.gen.tokenHashes[i], []byte(hash)) == 1 {
+		if subtle.ConstantTimeCompare(found.gen.tokenHashes[i], []byte(hash)) == 1 && (p.ExpiresAt.IsZero() || now.Before(p.ExpiresAt)) {
 			found.Principal = p
 			ok = true
 		}

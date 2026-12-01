@@ -35,7 +35,7 @@ func fixture(t testing.TB) (*Server, http.Handler, model.Batch) {
 		t.Fatal(e)
 	}
 	t.Cleanup(func() { s.Close() })
-	a := Auth{Schema: 1, Tokens: []Principal{{secure.Hash(viewerToken), "viewer", ""}, {secure.Hash(workerToken), "worker", "home"}}}
+	a := Auth{Schema: 1, Tokens: []Principal{{TokenSHA256: secure.Hash(viewerToken), Role: "viewer", Observer: ""}, {TokenSHA256: secure.Hash(workerToken), Role: "worker", Observer: "home"}}}
 	srv := New(c, "test", s, a)
 	srv.Now = func() time.Time { return now }
 	v := testkit.Observation(c, "home-http", 1, now.Add(-time.Minute), "ok")
@@ -314,7 +314,7 @@ func TestStorageFailureIsNotAcknowledged(t *testing.T) {
 }
 func TestAuthFilesAndValidation(t *testing.T) {
 	c := testkit.Config()
-	good := Auth{1, []Principal{{secure.Hash(viewerToken), "viewer", ""}, {secure.Hash(workerToken), "worker", "home"}}}
+	good := Auth{1, []Principal{{TokenSHA256: secure.Hash(viewerToken), Role: "viewer", Observer: ""}, {TokenSHA256: secure.Hash(workerToken), Role: "worker", Observer: "home"}}}
 	p := filepath.Join(t.TempDir(), "auth.json")
 	if e := SaveAuth(p, good); e != nil {
 		t.Fatal(e)
@@ -322,7 +322,7 @@ func TestAuthFilesAndValidation(t *testing.T) {
 	if _, e := LoadAuth(p, c); e != nil {
 		t.Fatal(e)
 	}
-	for _, a := range []Auth{{}, {Schema: 2, Tokens: good.Tokens}, {1, []Principal{{"bad", "viewer", ""}}}, {1, append(good.Tokens, good.Tokens[0])}, {1, []Principal{{secure.Hash(viewerToken), "admin", ""}}}, {1, []Principal{{secure.Hash(viewerToken), "viewer", "home"}}}, {1, []Principal{{secure.Hash(workerToken), "worker", "missing"}}}} {
+	for _, a := range []Auth{{}, {Schema: 2, Tokens: good.Tokens}, {1, []Principal{{TokenSHA256: "bad", Role: "viewer", Observer: ""}}}, {1, append(good.Tokens, good.Tokens[0])}, {1, []Principal{{TokenSHA256: secure.Hash(viewerToken), Role: "admin", Observer: ""}}}, {1, []Principal{{TokenSHA256: secure.Hash(viewerToken), Role: "viewer", Observer: "home"}}}, {1, []Principal{{TokenSHA256: secure.Hash(workerToken), Role: "worker", Observer: "missing"}}}} {
 		if e := ValidateAuth(a, c); e == nil {
 			t.Fatal("invalid auth accepted", a)
 		}
@@ -407,7 +407,7 @@ func TestReloadSwapsTopologyAndTokens(t *testing.T) {
 	next.Checks[0].HTTP.Status = []int{204}
 	next.Nodes[0].Name = "Renamed"
 	newViewer := strings.Repeat("e", 64)
-	srv.Reload(next, Auth{Schema: 1, Tokens: []Principal{{secure.Hash(newViewer), "viewer", ""}, {secure.Hash(workerToken), "worker", "home"}}})
+	srv.Reload(next, Auth{Schema: 1, Tokens: []Principal{{TokenSHA256: secure.Hash(newViewer), Role: "viewer", Observer: ""}, {TokenSHA256: secure.Hash(workerToken), Role: "worker", Observer: "home"}}})
 	if w := request(h, "POST", "/v1/observations", workerToken, "application/json", payload(t, b)); w.Code != 409 || !strings.Contains(w.Body.String(), "contract_mismatch") {
 		t.Fatal("a sample of the old contract was accepted", w.Code, w.Body.String())
 	}
@@ -437,7 +437,7 @@ func TestARequestIsServedUnderTheTokensThatAdmittedIt(t *testing.T) {
 	next.Checks[0].HTTP.Status = []int{204}
 	next.Nodes[0].Name = "Renamed"
 	newWorker, newViewer := strings.Repeat("c", 64), strings.Repeat("d", 64)
-	auth := Auth{Schema: 1, Tokens: []Principal{{secure.Hash(newViewer), "viewer", ""}, {secure.Hash(newWorker), "worker", "home"}}}
+	auth := Auth{Schema: 1, Tokens: []Principal{{TokenSHA256: secure.Hash(newViewer), Role: "viewer", Observer: ""}, {TokenSHA256: secure.Hash(newWorker), Role: "worker", Observer: "home"}}}
 	b := model.Batch{Schema: model.BatchSchema, Project: next.Project, Revision: config.Revision(next), Observations: []model.Observation{testkit.Observation(next, "home-http", 1, srv.Now().Add(-time.Second), "ok")}}
 	body := payload(t, b)
 
@@ -479,7 +479,7 @@ func TestARequestIsServedUnderTheTokensThatAdmittedIt(t *testing.T) {
 	// old authority, while mutable snapshots require a current authority.
 	before := httptest.NewRequest("GET", "/v1/config", nil)
 	before.Header.Set("Authorization", "Bearer "+viewerToken)
-	srv.Reload(old, Auth{Schema: 1, Tokens: []Principal{{secure.Hash(viewerToken), "viewer", ""}, {secure.Hash(workerToken), "worker", "home"}}})
+	srv.Reload(old, Auth{Schema: 1, Tokens: []Principal{{TokenSHA256: secure.Hash(viewerToken), Role: "viewer", Observer: ""}, {TokenSHA256: secure.Hash(workerToken), Role: "worker", Observer: "home"}}})
 	a, ok := srv.admit(before)
 	if !ok {
 		t.Fatal("the old viewer was not admitted")
@@ -565,7 +565,7 @@ func TestLedgerKeepsAnIncidentWhoseSamplesAreGone(t *testing.T) {
 		t.Fatal(e)
 	}
 	t.Cleanup(func() { s.Close() })
-	srv := New(c, "test", s, Auth{Schema: 1, Tokens: []Principal{{secure.Hash(workerToken), "worker", "home"}}})
+	srv := New(c, "test", s, Auth{Schema: 1, Tokens: []Principal{{TokenSHA256: secure.Hash(workerToken), Role: "worker", Observer: "home"}}})
 	srv.Now = func() time.Time { return clock }
 	srv.Ledger = ledger.New()
 	h := srv.Handler()

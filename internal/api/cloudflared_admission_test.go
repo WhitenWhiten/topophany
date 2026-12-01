@@ -27,7 +27,7 @@ func TestCloudflaredIsAdmittedAsReportedEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	a := Auth{Schema: 1, Tokens: []Principal{{secure.Hash(viewerToken), "viewer", ""}, {secure.Hash(workerToken), "worker", "home"}}}
+	a := Auth{Schema: 1, Tokens: []Principal{{TokenSHA256: secure.Hash(viewerToken), Role: "viewer", Observer: ""}, {TokenSHA256: secure.Hash(workerToken), Role: "worker", Observer: "home"}}}
 	srv := New(c, "test", s, a)
 	srv.Now = func() time.Time { return now }
 

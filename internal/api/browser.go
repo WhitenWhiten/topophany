@@ -24,7 +24,7 @@ func ValidateWebOrigin(origin string) error {
 
 func browserRead(path string) bool {
 	switch path {
-	case "/v1/snapshot", "/v1/config", "/v1/history", "/v1/rollups":
+	case "/v1/snapshot", "/v1/config", "/v1/history", "/v1/rollups", "/v1/status":
 		return true
 	}
 	return false
