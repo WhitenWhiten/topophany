@@ -22,15 +22,7 @@ func (s *Store) startCheckpoint() {
 	}
 	s.settled = s.options.Now()
 	s.rollups.Settle(s.settled)
-	snapshot := &Store{
-		rows: slices.Clone(s.rows), tails: make(map[string][]model.Observation, len(s.tails)),
-		carries: maps.Clone(s.carries), seen: maps.Clone(s.seen), beats: maps.Clone(s.beats),
-		floors: maps.Clone(s.floors), floorAt: maps.Clone(s.floorAt), rollups: s.rollups.Clone(),
-		format: s.format, external: model.CloneExternalState(s.external),
-	}
-	for k, tail := range s.tails {
-		snapshot.tails[k] = slices.Clone(tail)
-	}
+	snapshot := s.freezeCheckpoint()
 	boundary := s.bytes
 	done := make(chan struct{})
 	s.checkpointDone = done
@@ -50,6 +42,41 @@ func (s *Store) startCheckpoint() {
 		s.mu.Unlock()
 		s.commitMu.Unlock()
 	}()
+}
+
+// The store mutex protects the containers until they have been detached.
+func (s *Store) freezeCheckpoint() *Store {
+	snapshot := &Store{
+		rows: slices.Clone(s.rows), tails: make(map[string][]model.Observation, len(s.tails)),
+		carries: maps.Clone(s.carries), seen: maps.Clone(s.seen), beats: maps.Clone(s.beats),
+		floors: maps.Clone(s.floors), floorAt: maps.Clone(s.floorAt), rollups: s.rollups.Clone(),
+		format: s.format, external: model.CloneExternalState(s.external), collectorID: s.collectorID,
+	}
+	for k, tail := range s.tails {
+		snapshot.tails[k] = slices.Clone(tail)
+	}
+	return snapshot
+}
+
+// CaptureBackup detaches a durable point in the store's history. The returned
+// writer publishes a standalone checkpoint and identity in a new staging
+// directory without keeping any lock on the live store.
+func (s *Store) CaptureBackup() (func(string) error, error) {
+	s.mu.Lock()
+	if s.closed || s.poisoned != nil {
+		s.mu.Unlock()
+		return nil, errors.New("live collector storage is unavailable")
+	}
+	at := s.options.Now()
+	copy := s.freezeCheckpoint()
+	s.mu.Unlock()
+	return func(dir string) error {
+		copy.rollups.Settle(at)
+		if err := secure.AtomicWrite(filepath.Join(dir, "collector-id"), []byte(copy.collectorID+"\n"), 0600); err != nil {
+			return err
+		}
+		return copy.writeCheckpoint(filepath.Join(dir, "checkpoint.json"))
+	}, nil
 }
 
 // copyJournalTail is the suffix copy. Tests pause it to prove readers are

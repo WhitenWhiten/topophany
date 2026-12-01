@@ -70,6 +70,14 @@ func (l *Ledger) Durable() bool {
 	return !l.unwritten
 }
 
+func (l *Ledger) BackupData() ([]byte, error) {
+	data, err := json.Marshal(disk{Schema: 1, Records: l.Records()})
+	if err == nil && len(data) > maxBytes {
+		return nil, errors.New("incident ledger exceeds its backup budget")
+	}
+	return data, err
+}
+
 // With is a ledger kept in memory that starts with records, in the order
 // they opened.
 func With(records []model.IncidentRecord) *Ledger {

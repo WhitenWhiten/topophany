@@ -37,6 +37,8 @@ func (a *App) serve(parent context.Context, args []string) (retErr error) {
 	authPath := f.String("auth", "auth.json", "0600 collector token-hash configuration")
 	alertsPath := f.String("alerts", "", "0600 webhook configuration; no alerts when empty")
 	dir := f.String("data", "./collector-data", "exclusive local journal directory")
+	backupDir := f.String("backup-dir", "", "write live collector backups to this directory")
+	backupEvery := f.Duration("backup-every", 24*time.Hour, "live backup interval (at least 1m)")
 	listen := f.String("listen", "127.0.0.1:7447", "collector listen address")
 	webOrigin := f.String("web-origin", "", "exact origin allowed to read viewer APIs in a browser (disabled by default)")
 	metrics := f.Bool("metrics", false, "expose aggregate collector metrics at /metrics")
@@ -57,6 +59,9 @@ func (a *App) serve(parent context.Context, args []string) (retErr error) {
 	rollupBytes := f.Int64("rollup-bytes", 32<<20, "hard cap on long-term rollups, in encoded bytes (64 KiB..64 MiB)")
 	if e := parsed(f, args); e != nil {
 		return e
+	}
+	if *backupDir != "" && *backupEvery < time.Minute {
+		return errors.New("backup-every must be at least one minute")
 	}
 	stopMemory, e := memory.apply()
 	if e != nil {
@@ -190,6 +195,13 @@ func (a *App) serve(parent context.Context, args []string) (retErr error) {
 		a.watch(ctx, backend, settle, notifier, runtimeState)
 	}(ledger.Settle(c))
 	wg.Go(func() { a.watchStorage(ctx, st, time.Minute) })
+	if *backupDir != "" {
+		var capture func() ([]byte, error)
+		if notifier != nil {
+			capture = notifier.BackupData
+		}
+		wg.Go(func() { a.runCollectorBackups(ctx, backend, capture, *backupDir, *backupEvery) })
+	}
 	// A handshake error is diagnostic. Do not make the connection goroutine
 	// wait for a slow stderr, journald or rotating log file: forward through
 	// a bounded queue and drop lines when the sink cannot keep up. The

@@ -529,6 +529,16 @@ func (n *Notifier) save() {
 	n.unwritten = e != nil
 }
 
+func (n *Notifier) BackupData() ([]byte, error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	data, err := json.Marshal(saved{Schema: 1, Webhooks: n.queues})
+	if err == nil && len(data) > maxBytes {
+		return nil, errors.New("alert queue exceeds its backup budget")
+	}
+	return data, err
+}
+
 // post sends e to w once: the status it answered, or why it did not.
 func (n *Notifier) post(ctx context.Context, w Webhook, e Event) (int, string) {
 	w, err := w.resolvedDelivery()
