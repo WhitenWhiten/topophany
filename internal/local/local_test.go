@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 )
 
@@ -78,12 +80,31 @@ func syntheticCheck(url string) Check {
 	return Check{ID: "lc-test", Name: "Proxy engine", Adapter: "mihomo", URL: url, Interval: 30, Timeout: 5, Stale: 90, RootProxy: "Proxy", ExpectedMode: "rule", ExpectedTUN: &no}
 }
 
-// closedURL is a loopback address nothing listens on any longer.
+// Reserve a TCP source port with an established connection. It has no
+// listener, and a port allocated by a concurrent IPv4 server cannot take it.
+func unavailableIPv4Port(t *testing.T) string {
+	t.Helper()
+	sink, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sink.Close()
+	local, err := net.Dial("tcp4", sink.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { local.Close() })
+	peer, err := sink.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { peer.Close() })
+	_, port, _ := net.SplitHostPort(local.LocalAddr().String())
+	return port
+}
+
 func closedURL(t *testing.T) string {
-	s := httptest.NewServer(http.NotFoundHandler())
-	u := s.URL
-	s.Close()
-	return u
+	return "http://127.0.0.1:" + unavailableIPv4Port(t)
 }
 
 func TestNormalizeURLAcceptsOnlyLoopbackControllers(t *testing.T) {
@@ -129,9 +150,19 @@ func TestLocalTargetPinsLoopbackAndPreservesTLSName(t *testing.T) {
 }
 
 func TestLocalControllerOnIPv6LoopbackCanUseLocalhost(t *testing.T) {
-	listener, err := net.Listen("tcp6", "[::1]:0")
-	if err != nil {
-		t.Skip("IPv6 loopback unavailable")
+	var listener net.Listener
+	for range 8 {
+		var err error
+		listener, err = net.Listen("tcp6", net.JoinHostPort("::1", unavailableIPv4Port(t)))
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, syscall.EADDRINUSE) {
+			t.Skipf("IPv6 loopback unavailable: %v", err)
+		}
+	}
+	if listener == nil {
+		t.Fatal("unable to reserve a port on both loopback families")
 	}
 	engine := newFakeEngine(t, syntheticSecret, listener)
 	_, port, _ := net.SplitHostPort(listener.Addr().String())
