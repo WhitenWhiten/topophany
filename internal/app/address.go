@@ -14,7 +14,7 @@ import (
 func (a *App) address(args []string) error {
 	f := a.flags("address")
 	path := f.String("config", defaultTopologyPath(), "reviewed local topology")
-	set := f.String("set", "", "address definition NAME=IP_OR_HOSTNAME")
+	set := f.String("set", "", "address definition NAME=ADDRESS")
 	remove := f.String("delete", "", "delete an unused address definition")
 	dry := f.Bool("dry-run", false, "validate the change and list affected measurements without writing")
 	if e := parsed(f, args); e != nil {
@@ -35,7 +35,7 @@ func (a *App) address(args []string) error {
 	if *set != "" {
 		name, value, ok := strings.Cut(*set, "=")
 		if !ok || !config.ID(name) {
-			return errors.New("set needs NAME=IP_OR_HOSTNAME")
+			return errors.New("set needs NAME=ADDRESS")
 		}
 		if c.Addresses == nil {
 			c.Addresses = map[string]string{}

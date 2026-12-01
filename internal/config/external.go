@@ -356,7 +356,8 @@ func validateResourceSelections(c model.Config) error {
 func Source(c model.Config, id string) (model.Source, bool) {
 	for _, s := range c.Sources {
 		if s.ID == id {
-			return s, true
+			s, err := ResolveSource(c, s)
+			return s, err == nil
 		}
 	}
 	return model.Source{}, false

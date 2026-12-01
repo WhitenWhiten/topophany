@@ -38,6 +38,10 @@ type sourceIO struct {
 }
 
 func newSourceIO(c model.Config, s model.Source) (source.IO, error) {
+	s, err := config.ResolveSource(c, s)
+	if err != nil {
+		return nil, source.NewError("invalid_address_reference", "source address could not be resolved")
+	}
 	u, err := url.Parse(s.Target)
 	if err != nil || u.Hostname() == "" || u.User != nil || u.Fragment != "" || (u.Scheme != "https" && u.Scheme != "http") {
 		return nil, source.NewError("invalid_source_target", "source target must be an HTTP(S) origin without userinfo or fragment")

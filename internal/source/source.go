@@ -171,6 +171,10 @@ func (r Runtime) Validate(c model.Config) error {
 // invent bindings, report types or entities. One object may legally supply
 // both a resource and a status report, but the same pair twice is refused.
 func (r Runtime) Collect(ctx context.Context, c model.Config, s model.Source, requests []Request) ([]Reading, error) {
+	s, err := config.ResolveSource(c, s)
+	if err != nil {
+		return nil, NewError("invalid_address_reference", "source address could not be resolved")
+	}
 	a, ok := r.Adapters[s.Adapter]
 	if !ok || a == nil {
 		return nil, NewError("adapter_unavailable", "the source adapter is not wired")
