@@ -58,7 +58,7 @@ Older collectors/viewers reject the new `policy_threshold` field. Upgrade collec
 | `tcp` | `host:port` | Observer established a TCP connection; does not prove application protocol health or end-to-end proxy path function |
 | `tls` | `host:port`; `server_name`, `ca_file` | Complete TLS handshake with verified identity and trust chain; does not attest to custom proxy transport authentication |
 | `ssh-banner` | `host:port` | Received a valid `SSH-2.0` protocol banner; does not prove host key authentication |
-| `dns` | Resolver `host:port` for `dns.transport` empty, `udp`, `tcp` or `dot`, or an `https` URL for `doh`; `dns.name`, `type=A/AAAA`, `expected_ips`; `server_name`, `ca_file` for DoT/DoH | Resolver returned matching resource records over the declared transport within constraints; DoT and DoH change the transport, not the answer; no DNSSEC validation guarantee |
+| `dns` | Resolver `host:port` for `dns.transport` empty, `udp`, `tcp` or `dot`, or an `https` URL for `doh`; `dns.name`, `type`, `expected_ips` or `expected_records`; `server_name`, `ca_file` for DoT/DoH | Resolver returned matching resource records over the declared transport within constraints; DoT and DoH change the transport, not the answer; no DNSSEC validation guarantee |
 | `udp-echo` | `host:port` | Target reflected the randomly generated per-probe nonce; requires an active UDP echo service |
 | `icmp` | IPv4 or IPv6 literal | Matching echo reply. Preferred transports are ping sockets on Linux and macOS and IP Helper on Windows. On Linux, the service group must be allowed by `net.ipv4.ping_group_range` to use ping sockets. A raw socket is tried when a ping socket is unavailable. |
 | `mihomo` | Controller API base URL; `adapter` object | Successfully queried runtime metadata; indicates reported state rather than end-to-end traffic success |
@@ -71,6 +71,13 @@ Older collectors/viewers reject the new `policy_threshold` field. Upgrade collec
 ### DNS Probe Transports
 
 `dns.transport` selects how the question travels: empty (the historical UDP probe) or one of `udp`, `tcp`, `dot` and `doh`. The transport is part of the measurement contract, but a DoT or DoH check asks the same question and applies the same parser, transaction-ID check and `expected_ips` assertion as UDP: the transport changes, not the meaning of a pass. A pass says the configured resolver returned addresses satisfying the assertions over that transport; DNSSEC is still not validated.
+
+`dns.type` accepts `A`, `AAAA`, `CNAME`, `TXT`, `MX`, `NS` and `SRV`. Use
+`expected_ips` for address records. Other types accept `expected_records`,
+an allowlist of answer values. Name records compare case-insensitively. Use
+`"10 mail.example"` for MX and `"10 5 443 service.example"` for SRV. TXT
+compares the concatenated string chunks exactly. A non-address observation
+records the record type and count.
 
 | `dns.transport` | Target | Exchange |
 |---|---|---|

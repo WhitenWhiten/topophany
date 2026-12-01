@@ -310,9 +310,10 @@ type TraceExpectations struct {
 	Colos   []string `json:"colos,omitempty"`   // at most 16 distinct three-letter codes
 }
 type DNSOptions struct {
-	Name        string   `json:"name,omitempty"`
-	Type        string   `json:"type,omitempty"`
-	ExpectedIPs []string `json:"expected_ips,omitempty"`
+	ExpectedRecords []string `json:"expected_records,omitempty"`
+	Name            string   `json:"name,omitempty"`
+	Type            string   `json:"type,omitempty"`
+	ExpectedIPs     []string `json:"expected_ips,omitempty"`
 	// Transport selects how the question travels: empty or "udp" over UDP
 	// with a TCP retry for a truncated answer, "tcp" over TCP, "dot" over
 	// verified DNS-over-TLS, and "doh" over DNS-over-HTTPS. It changes the

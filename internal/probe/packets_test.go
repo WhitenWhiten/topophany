@@ -167,6 +167,42 @@ func TestDNSStreamUsesConfiguredProxy(t *testing.T) {
 		t.Fatalf("UDP fallback bypassed the configured proxy: %+v", got)
 	}
 }
+
+func TestDNSRecordTypesAndAssertions(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		typeCode uint16
+		data     []byte
+		expect   string
+	}{
+		{"CNAME", 5, []byte{0xc0, 0x0c}, "Test.Example."},
+		{"TXT", 16, []byte{2, 'o', 'n', 1, 'e'}, "one"},
+		{"MX", 15, []byte{0, 10, 0xc0, 0x0c}, "10 test.example"},
+		{"NS", 2, []byte{0xc0, 0x0c}, "Test.Example."},
+		{"SRV", 33, []byte{0, 1, 0, 2, 1, 187, 0xc0, 0x0c}, "1 2 443 test.example."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			address := dnsFixture(t, false, func(q []byte) []byte {
+				if got := binary.BigEndian.Uint16(q[len(q)-4:]); got != tc.typeCode {
+					t.Errorf("query type = %d, want %d", got, tc.typeCode)
+				}
+				out := append([]byte(nil), q...)
+				binary.BigEndian.PutUint16(out[2:], 0x8180)
+				binary.BigEndian.PutUint16(out[6:], 1)
+				out = append(out, 0xc0, 0x0c)
+				out = binary.BigEndian.AppendUint16(out, tc.typeCode)
+				out = append(out, 0, 1, 0, 0, 0, 30, 0, byte(len(tc.data)))
+				return append(out, tc.data...)
+			})
+			x := httpCheck(address)
+			x.Kind = "dns"
+			x.DNS = model.DNSOptions{Type: tc.name, Name: "test.example", ExpectedRecords: []string{tc.expect}}
+			if got := (Runner{}).Run(context.Background(), model.Config{}, x); got.Outcome != "ok" || got.Facts["record_type"] != tc.name || got.Facts["record_count"] != "1" {
+				t.Fatalf("record check = %+v", got)
+			}
+		})
+	}
+}
 func TestDNSAAAAAllowlistMismatchAndNegativeResponses(t *testing.T) {
 	for _, tt := range []struct {
 		name, typ     string
@@ -206,7 +242,7 @@ func TestDNSParserCNAMEAndCompressionBudgets(t *testing.T) {
 	b = binary.BigEndian.AppendUint16(b, 0xc000|uint16(offset))
 	b = append(b, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 203, 0, 113, 8)
 	ips, e := parseDNS(b, 42, "test.example", 1)
-	if e != nil || len(ips) != 1 || ips[0].String() != "203.0.113.8" {
+	if e != nil || len(ips) != 1 || ips[0] != "203.0.113.8" {
 		t.Fatal("valid compressed CNAME failed", ips, e)
 	}
 	for _, packet := range [][]byte{{0xc0, 0x00}, {0xc0}, {0xff, 0xff}, {64, 0}, {3, 'x'}, {0xc0, 2, 0xc0, 0}} {
@@ -414,7 +450,7 @@ func FuzzDNSPacket(f *testing.F) {
 		ips, e := parseDNS(b, 42, "test.example", 1)
 		if e == nil {
 			for _, ip := range ips {
-				if !ip.IsValid() {
+				if _, err := netip.ParseAddr(ip); err != nil {
 					t.Fatal("invalid IP returned")
 				}
 			}

@@ -18,6 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/WhitenWhiten/topophany/internal/config"
 	"github.com/WhitenWhiten/topophany/internal/model"
 )
 
@@ -40,9 +41,12 @@ func dns(ctx context.Context, d Dialer, x model.Check, target string, o *model.O
 		return local("setup", "entropy_failure")
 	}
 	id := binary.BigEndian.Uint16(idb[:])
-	qt := uint16(1)
-	if x.DNS.Type == "AAAA" {
-		qt = 28
+	if x.DNS.Type == "" {
+		x.DNS.Type = "A"
+	}
+	qt := config.DNSRecordType(x.DNS.Type)
+	if qt == 0 {
+		return local("setup", "invalid_dns_question")
 	}
 	q, e := dnsQuery(id, x.DNS.Name, qt)
 	if e != nil {
@@ -79,39 +83,61 @@ func dns(ctx context.Context, d Dialer, x model.Check, target string, o *model.O
 	if len(b) >= 2 && binary.BigEndian.Uint16(b) != id {
 		return &failure{Stage: "dns_answer", Code: "unexpected_transaction_id", Local: true}
 	}
-	ips, e := parseDNS(b, id, x.DNS.Name, qt)
+	answers, e := parseDNS(b, id, x.DNS.Name, qt)
 	if e != nil {
 		return &failure{Stage: "dns_answer", Code: "invalid_or_negative_answer"}
 	}
-	if len(ips) == 0 {
-		return &failure{Stage: "dns_answer", Code: "no_address_answer"}
+	addresses := qt == 1 || qt == 28
+	if len(answers) == 0 {
+		code := "no_record_answer"
+		if addresses {
+			code = "no_address_answer"
+		}
+		return &failure{Stage: "dns_answer", Code: code}
 	}
-	if len(x.DNS.ExpectedIPs) > 0 {
+	if addresses && len(x.DNS.ExpectedIPs) > 0 {
 		allow := map[netip.Addr]bool{}
 		for _, s := range x.DNS.ExpectedIPs {
 			ip, _ := netip.ParseAddr(s)
 			allow[ip.Unmap()] = true
 		}
-		for _, ip := range ips {
+		for _, answer := range answers {
+			ip, _ := netip.ParseAddr(answer)
 			if !allow[ip.Unmap()] {
 				return &failure{Stage: "dns_answer", Code: "address_outside_allowlist"}
 			}
 		}
 	}
-	vals := make([]string, 0, len(ips))
-	for _, ip := range ips {
-		vals = append(vals, ip.String())
+	if len(x.DNS.ExpectedRecords) > 0 {
+		allow := map[string]bool{}
+		for _, value := range x.DNS.ExpectedRecords {
+			canonical, err := config.DNSRecordValue(x.DNS.Type, value)
+			if err != nil {
+				return local("setup", "invalid_dns_assertion")
+			}
+			allow[canonical] = true
+		}
+		for _, answer := range answers {
+			if !allow[answer] {
+				return &failure{Stage: "dns_answer", Code: "record_outside_allowlist"}
+			}
+		}
 	}
-	addresses := strings.Join(vals, ",")
-	if len(addresses) > 2048 {
-		return local("dns_answer", "address_evidence_budget_exceeded")
+	if addresses {
+		joined := strings.Join(answers, ",")
+		if len(joined) > 2048 {
+			return local("dns_answer", "address_evidence_budget_exceeded")
+		}
+		o.Facts["addresses"] = joined
+	} else {
+		o.Facts["record_type"] = x.DNS.Type
+		o.Facts["record_count"] = strconv.Itoa(len(answers))
 	}
-	o.Facts["addresses"] = addresses
 	o.Facts["response_proof"] = "dns_response_not_dnssec"
 	o.Outcome = "ok"
 	o.Stage = "dns_answer"
 	o.Connectivity = true
-	o.Detail = "configured resolver returned addresses satisfying assertions; DNSSEC not validated"
+	o.Detail = "configured resolver returned records satisfying assertions; DNSSEC not validated"
 	return nil
 }
 
@@ -430,7 +456,7 @@ func dnsName(b []byte, off int) (string, int, error) {
 	}
 	return "", 0, errors.New("DNS pointer budget exceeded")
 }
-func parseDNS(b []byte, id uint16, name string, qt uint16) ([]netip.Addr, error) {
+func parseDNS(b []byte, id uint16, name string, qt uint16) ([]string, error) {
 	if len(b) < 12 || binary.BigEndian.Uint16(b) != id || b[2]&0x80 == 0 || b[2]&0x78 != 0 || b[2]&2 != 0 || b[3]&15 != 0 || binary.BigEndian.Uint16(b[4:]) != 1 {
 		return nil, errors.New("bad DNS header")
 	}
@@ -446,7 +472,7 @@ func parseDNS(b []byte, id uint16, name string, qt uint16) ([]netip.Addr, error)
 	if an > 1024 {
 		return nil, errors.New("too many DNS answers")
 	}
-	byName := map[string][]netip.Addr{}
+	byName := map[string][]string{}
 	cname := map[string]string{}
 	for i := 0; i < an; i++ {
 		owner, n, e := dnsName(b, off)
@@ -464,19 +490,19 @@ func parseDNS(b []byte, id uint16, name string, qt uint16) ([]netip.Addr, error)
 		if off+ln > len(b) {
 			return nil, io.ErrUnexpectedEOF
 		}
-		if class == 1 {
-			if typ == qt && (typ == 1 && ln == 4 || typ == 28 && ln == 16) {
-				ip, ok := netip.AddrFromSlice(b[off : off+ln])
-				if ok {
-					byName[owner] = append(byName[owner], ip)
-				}
+		if class == 1 && (typ == qt || typ == 5) {
+			value, err := dnsRecord(b, off, off+ln, typ)
+			if err != nil {
+				return nil, err
 			}
 			if typ == 5 {
-				v, end, e := dnsName(b, off)
-				if e != nil || end != off+ln {
-					return nil, errors.New("invalid CNAME")
+				if old, exists := cname[owner]; exists && old != value {
+					return nil, errors.New("multiple CNAME targets")
 				}
-				cname[owner] = v
+				cname[owner] = value
+			}
+			if typ == qt {
+				byName[owner] = append(byName[owner], value)
 			}
 		}
 		off += ln
@@ -487,8 +513,8 @@ func parseDNS(b []byte, id uint16, name string, qt uint16) ([]netip.Addr, error)
 			return nil, errors.New("CNAME cycle")
 		}
 		seen[q] = true
-		if ips := byName[q]; len(ips) > 0 {
-			return ips, nil
+		if answers := byName[q]; len(answers) > 0 {
+			return answers, nil
 		}
 		n, ok := cname[q]
 		if !ok {
@@ -497,6 +523,56 @@ func parseDNS(b []byte, id uint16, name string, qt uint16) ([]netip.Addr, error)
 		q = n
 	}
 	return nil, errors.New("CNAME budget exceeded")
+}
+
+func dnsRecord(b []byte, off, end int, typ uint16) (string, error) {
+	data := b[off:end]
+	invalid := errors.New("invalid DNS record data")
+	switch typ {
+	case 1, 28:
+		if typ == 1 && len(data) != 4 || typ == 28 && len(data) != 16 {
+			return "", invalid
+		}
+		ip, _ := netip.AddrFromSlice(data)
+		return ip.String(), nil
+	case 16:
+		if len(data) == 0 {
+			return "", invalid
+		}
+		var out strings.Builder
+		for len(data) > 0 {
+			n := int(data[0])
+			if n >= len(data) || out.Len()+n > 4096 {
+				return "", invalid
+			}
+			out.Write(data[1 : n+1])
+			data = data[n+1:]
+		}
+		return out.String(), nil
+	}
+	var prefix strings.Builder
+	numbers := 0
+	if typ == 15 {
+		numbers = 1
+	} else if typ == 33 {
+		numbers = 3
+	}
+	if end-off <= numbers*2 {
+		return "", invalid
+	}
+	for range numbers {
+		prefix.WriteString(strconv.Itoa(int(binary.BigEndian.Uint16(b[off:]))))
+		prefix.WriteByte(' ')
+		off += 2
+	}
+	name, next, err := dnsName(b, off)
+	if err != nil || next != end {
+		return "", invalid
+	}
+	if name == "" {
+		name = "."
+	}
+	return prefix.String() + name, nil
 }
 func udpEcho(ctx context.Context, x model.Check, target string, o *model.Observation) error {
 	target = pinned(target, x.ResolveIP)

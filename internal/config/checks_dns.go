@@ -5,10 +5,78 @@ import (
 	"fmt"
 	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/WhitenWhiten/topophany/internal/model"
+	"github.com/WhitenWhiten/topophany/internal/secure"
 )
+
+func DNSRecordType(name string) uint16 {
+	switch name {
+	case "A":
+		return 1
+	case "AAAA":
+		return 28
+	case "CNAME":
+		return 5
+	case "TXT":
+		return 16
+	case "MX":
+		return 15
+	case "NS":
+		return 2
+	case "SRV":
+		return 33
+	}
+	return 0
+}
+
+func dnsNameValid(name string) bool {
+	if name == "" || len(name) > 253 {
+		return false
+	}
+	for label := range strings.SplitSeq(strings.TrimSuffix(name, "."), ".") {
+		if len(label) == 0 || len(label) > 63 || strings.IndexFunc(label, func(r rune) bool { return r <= 32 || r >= 127 || r == '\\' }) >= 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// DNSRecordValue canonicalizes a declared record assertion. DNS labels
+// compare case-insensitively. TXT uses the concatenated strings literally.
+func DNSRecordValue(typ, value string) (string, error) {
+	invalid := errors.New("invalid expected DNS record value")
+	if len(value) > 512 || secure.Text(value) != value {
+		return "", invalid
+	}
+	if typ == "TXT" {
+		return value, nil
+	}
+	fields := strings.Fields(value)
+	numbers := 0
+	switch typ {
+	case "MX":
+		numbers = 1
+	case "SRV":
+		numbers = 3
+	}
+	if len(fields) != numbers+1 || fields[numbers] != "." && !dnsNameValid(fields[numbers]) {
+		return "", invalid
+	}
+	if fields[numbers] != "." {
+		fields[numbers] = strings.ToLower(strings.TrimSuffix(fields[numbers], "."))
+	}
+	for i := range numbers {
+		n, err := strconv.ParseUint(fields[i], 10, 16)
+		if err != nil {
+			return "", invalid
+		}
+		fields[i] = strconv.FormatUint(n, 10)
+	}
+	return strings.Join(fields, " "), nil
+}
 
 func validateDNSCheck(c model.Config, x model.Check) error {
 	t := Target(c, x)
@@ -34,16 +102,20 @@ func validateDNSCheck(c model.Config, x model.Check) error {
 		return fmt.Errorf("check %s: dns transport must be empty, udp, tcp, dot or doh", x.ID)
 	}
 
-	if len(x.DNS.Name) < 1 || len(x.DNS.Name) > 253 {
-		return errors.New("DNS name required")
+	if !dnsNameValid(x.DNS.Name) {
+		return errors.New("invalid DNS name")
 	}
-	for _, label := range strings.Split(strings.TrimSuffix(x.DNS.Name, "."), ".") {
-		if len(label) == 0 || len(label) > 63 || strings.IndexFunc(label, func(r rune) bool { return r <= 32 || r >= 127 || r == '\\' }) >= 0 {
-			return errors.New("invalid DNS label")
+	if DNSRecordType(x.DNS.Type) == 0 {
+		return errors.New("DNS type must be A, AAAA, CNAME, TXT, MX, NS or SRV")
+	}
+	addresses := x.DNS.Type == "A" || x.DNS.Type == "AAAA"
+	if !addresses && len(x.DNS.ExpectedIPs) > 0 || addresses && len(x.DNS.ExpectedRecords) > 0 || len(x.DNS.ExpectedRecords) > 32 {
+		return errors.New("DNS address checks use expected_ips; other types use up to 32 expected_records")
+	}
+	for _, record := range x.DNS.ExpectedRecords {
+		if _, err := DNSRecordValue(x.DNS.Type, record); err != nil {
+			return err
 		}
-	}
-	if x.DNS.Type != "A" && x.DNS.Type != "AAAA" {
-		return errors.New("DNS type must be A or AAAA")
 	}
 	for _, ip := range x.DNS.ExpectedIPs {
 		if _, e := netip.ParseAddr(ip); e != nil {

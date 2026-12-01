@@ -21,6 +21,7 @@
 | An opt-in HTTP/2 probe follows a bounded number of same-origin redirects and never follows an off-origin redirect. | `TestHTTP2AndSameOriginRedirectBudget` |
 | Credentialed HTTPS can present a client certificate and Basic Auth. WebSocket health requires a matching upgrade challenge response. | `TestHTTPClientCertificateAndBasicAuth`, `TestWebSocketProbeVerifiesUpgradeChallenge` |
 | Stream DNS takes its configured proxy path. UDP with a stream proxy is refused without fallback. | `TestDNSStreamUsesConfiguredProxy` |
+| CNAME, TXT, MX, NS and SRV queries validate their matching records and report counts without storing record text. | `TestDNSRecordTypesAndAssertions` |
 
 ## Opt-in management regressions (1.7.0)
 

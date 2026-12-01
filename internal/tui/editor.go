@@ -966,11 +966,13 @@ func (m *Model) openForm(kind, id string) {
 		f.add("Bearer environment", x.HTTP.BearerEnv, fText, "Environment variable holding the bearer token").when = kindIs("http")
 		f.add("JSON assertions", editorJSON(x.HTTP.JSONEquals), fText, "JSON object mapping pointers to expected values").when = kindIs("http")
 		f.add("DNS name", x.DNS.Name, fText, "dns: name to resolve").when = kindIs("dns")
-		f.add("DNS type", x.DNS.Type, fChoice, "dns: record type", "", "A", "AAAA").when = kindIs("dns")
+		f.add("DNS type", x.DNS.Type, fChoice, "dns: record type", "", "A", "AAAA", "CNAME", "TXT", "MX", "NS", "SRV").when = kindIs("dns")
 		// Empty is the historical UDP probe; the other choices change only
 		// how the same question travels.
 		f.add("DNS transport", x.DNS.Transport, fChoice, "dns: udp (blank), tcp, dot or doh", "", "udp", "tcp", "dot", "doh").when = kindIs("dns")
-		f.add("DNS expected IPs", strings.Join(x.DNS.ExpectedIPs, ", "), fList, "Expected IPv4 or IPv6 answers").when = kindIs("dns")
+		isAddressType := func(f *Form) bool { return slices.Contains([]string{"", "A", "AAAA"}, f.val("DNS type")) }
+		f.add("DNS expected IPs", strings.Join(x.DNS.ExpectedIPs, ", "), fList, "Expected IPv4 or IPv6 answers").when = func(f *Form) bool { return kindIs("dns")(f) && isAddressType(f) }
+		f.add("DNS expected records", editorJSON(x.DNS.ExpectedRecords), fText, "JSON array of expected record values").when = func(f *Form) bool { return kindIs("dns")(f) && !isAddressType(f) }
 		tlsKind := func(f *Form) bool {
 			return slices.Contains([]string{"http", "tls", "dns", "mihomo", "cloudflare", "cloudflared"}, f.val("Kind"))
 		}
@@ -1012,6 +1014,9 @@ func (m *Model) openForm(kind, id string) {
 			x.HTTP.Contains, x.DNS.Name, x.DNS.Type = f.val("HTTP contains"), f.val("DNS name"), f.val("DNS type")
 			x.DNS.Transport = f.val("DNS transport")
 			x.DNS.ExpectedIPs = f.list("DNS expected IPs")
+			if err := parseEditorJSON(f.val("DNS expected records"), &x.DNS.ExpectedRecords); err != nil {
+				return fmt.Errorf("DNS expected records: %w", err)
+			}
 			x.ServerName = f.val("Server name")
 			if x.Kind == "http" {
 				x.HTTP.BearerEnv = f.val("Bearer environment")
