@@ -82,6 +82,47 @@ func TestEditorPolicyThresholdIsExplicit(t *testing.T) {
 	}
 }
 
+func TestEditorApplicationLifecycleAndProbeKindChanges(t *testing.T) {
+	m, _ := editorModel(t)
+	m.Edit.Config.Applications = []model.Application{{ID: "new-app", Name: "New app"}}
+	m.Key("A")
+	m.Key("down")
+	m.Key("enter")
+	m.Key("e")
+	if m.modal == nil || m.modal.form == nil {
+		t.Fatal("could not reach application form")
+	}
+	m.modal.form.get("Kind").value = "api"
+	if err := m.modal.form.commit(&m.Edit.Config); err != nil || m.Edit.Config.Applications[0].Kind != "api" {
+		t.Fatal("could not save product kind", err)
+	}
+	m.modal = nil
+	m.Key("A")
+	m.Key("down")
+	m.Key("enter")
+	m.Key("d")
+	m.Key("y")
+	if len(m.Edit.Config.Applications) != 0 {
+		t.Fatal("application was not deleted")
+	}
+	x := &m.Edit.Config.Checks[0]
+	x.HTTP.RequestHeaderEnvs = map[string]string{"X-Test": "TOPO_TEST"}
+	x.ServerName = "old.example"
+	m.openForm("check", x.ID)
+	f := m.modal.form
+	f.get("Kind").value = "tailscale"
+	f.get("Peer").value = "peer.example"
+	if err := f.commit(&m.Edit.Config); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.Edit.Config.Checks[0]; got.Adapter.Peer != "peer.example" || got.ServerName != "" || len(got.HTTP.RequestHeaderEnvs) != 0 {
+		t.Fatalf("probe retained inactive fields or lost adapter input: %+v", got)
+	}
+	if err := config.Validate(m.Edit.Config); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestEditorTraceFieldsRoundTrip(t *testing.T) {
 	m, _ := editorModel(t)
 	id := m.Edit.Config.Checks[0].ID

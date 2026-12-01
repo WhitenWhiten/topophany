@@ -13,6 +13,7 @@
 | A recurring maintenance window can cross midnight from the selected weekday. Suppress mode keeps new events out of the queue. | `TestRecurringMaintenanceSuppressesNewEvents` |
 | Reload preserves observer boot, sequence and unchanged check cadence. Same-target probes share an execution slot only on the same route. | `TestOnceScopeIdentityAndExclusions`, `TestSchedulerConcurrencyTargetExclusionAndCancellation` |
 | A configured standby buffers changes in memory and takes over after sustained primary health failure. It yields when primary health returns. | `TestStandbyTakesOverAfterContinuousPrimaryFailure` |
+| An application can be edited and deleted from the editor. Changing a probe kind discards fields owned by the old kind and validates the new options. | `TestEditorApplicationLifecycleAndProbeKindChanges` |
 
 ## Opt-in management regressions (1.7.0)
 

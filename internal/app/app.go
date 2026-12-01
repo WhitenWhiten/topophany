@@ -117,7 +117,7 @@ In the TUI: 1–9 or Tab switch tabs, ↑↓ or jk move, Enter shows the evidenc
 / filters, v switches the observer you view from, m z f p change the map,
 P turns the Overview to your products, r refreshes, comma opens Settings,
 ? About, q quits; the mouse works too.
-In 'topo edit': a add, e edit, d delete, u undo, Ctrl-S save. In 'topo
+In 'topo edit': a add, A manage applications, e edit, d delete, u undo, Ctrl-S save. In 'topo
 preview': x scenario, D debug overlay; evidence is synthetic and the
 topology is read-only.
 

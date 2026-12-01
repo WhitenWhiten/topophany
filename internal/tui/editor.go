@@ -171,7 +171,7 @@ func (m *Model) selectedRow() (Row, bool) {
 
 func editable(kind string) bool {
 	switch kind {
-	case "node", "link", "endpoint", "service", "observer", "path", "check":
+	case "application", "node", "link", "endpoint", "service", "observer", "path", "check":
 		return true
 	}
 	return false
@@ -212,6 +212,8 @@ func (m *Model) editKey(k string) {
 		return
 	}
 	switch k {
+	case "A":
+		m.applicationMenu()
 	case "a":
 		def := map[int]string{tabTopology: "node", tabServices: "service", tabPaths: "path", tabChecks: "check", tabObservers: "observer"}[m.Tab]
 		if ok && row.Kind == "node" {
@@ -238,18 +240,48 @@ func (m *Model) editKey(k string) {
 			m.say("Nothing deletable is selected", true)
 			return
 		}
-		kind, id := row.Kind, row.ID
-		m.confirm("Delete "+kind+" “"+id+"”?", []string{"The whole topology is re-validated after the delete.", "If anything still references " + id + ", the delete is refused", "and the reference is named so you can fix it first.", "", "y delete   ·   Esc keep"}, func() string {
-			err := m.Edit.Apply(func(c *model.Config) error { return remove(c, kind, id) })
-			if err != nil {
-				m.say("Cannot delete "+id+": "+err.Error(), true)
+		m.confirmDelete(row.Kind, row.ID)
+	}
+}
+
+func (m *Model) confirmDelete(kind, id string) {
+	m.confirm("Delete "+kind+" “"+id+"”?", []string{"The whole topology is re-validated after the delete.", "If anything still references " + id + ", the delete is refused", "and the reference is named so you can fix it first.", "", "y delete   ·   Esc keep"}, func() string {
+		err := m.Edit.Apply(func(c *model.Config) error { return remove(c, kind, id) })
+		if err != nil {
+			m.say("Cannot delete "+id+": "+err.Error(), true)
+		} else {
+			if kind == "application" && m.Application == id {
+				m.Application = ""
+			}
+			m.rebuild()
+			m.say("Deleted "+kind+" "+id+" (u to undo, ^S to save)", false)
+		}
+		return ""
+	})
+}
+
+func (m *Model) applicationMenu() {
+	apps := m.Edit.Config.Applications
+	items := []menuItem{{key: "a", label: "Add application"}}
+	for _, app := range apps {
+		items = append(items, menuItem{label: app.Name, hint: app.ID})
+	}
+	m.modal = &modal{kind: "menu", title: "Applications", items: items, pick: func(i int) string {
+		if i == 0 {
+			m.openForm("application", "")
+			return ""
+		}
+		app := apps[i-1]
+		m.modal = &modal{kind: "menu", title: app.Name, items: []menuItem{{key: "e", label: "Edit"}, {key: "d", label: "Delete"}}, pick: func(action int) string {
+			if action == 0 {
+				m.openForm("application", app.ID)
 			} else {
-				m.rebuild()
-				m.say("Deleted "+kind+" "+id+" (u to undo, ^S to save)", false)
+				m.confirmDelete("application", app.ID)
 			}
 			return ""
-		})
-	}
+		}}
+		return ""
+	}}
 }
 
 func (m *Model) modalKey(k string) string {
@@ -401,7 +433,13 @@ func (f *Form) get(label string) *field {
 	}
 	return &field{}
 }
-func (f *Form) val(label string) string { return strings.TrimSpace(f.get(label).value) }
+func (f *Form) val(label string) string {
+	fd := f.get(label)
+	if fd.when != nil && !fd.when(f) {
+		return ""
+	}
+	return strings.TrimSpace(fd.value)
+}
 func (f *Form) list(label string) []string {
 	out := []string{}
 	for _, v := range strings.Split(f.val(label), ",") {
@@ -781,8 +819,9 @@ func (m *Model) openForm(kind, id string) {
 		}
 		idField(a.ID)
 		f.add("Name", a.Name, fText, "Business application name")
+		f.add("Kind", a.Kind, fText, "For example web, api, ios, android or bot")
 		f.commit = func(c *model.Config) error {
-			a.ID, a.Name = f.val("ID"), f.val("Name")
+			a.ID, a.Name, a.Kind = f.val("ID"), f.val("Name"), f.val("Kind")
 			var err error
 			c.Applications, err = upsert(c.Applications, id, a, func(a model.Application) string { return a.ID })
 			return err
@@ -870,28 +909,37 @@ func (m *Model) openForm(kind, id string) {
 		f.add("Name", x.Name, fText, "")
 		f.add("Observer", x.Observer, fChoice, "Executor that runs this probe", observers...)
 		f.add("Kind", x.Kind, fChoice, "Probe type", checkKinds...)
-		f.add("Endpoint", x.Endpoint, fChoice, "Target endpoint (or set Target)", optional(ids(c.Endpoints, func(n model.Endpoint) string { return n.ID }))...)
-		f.add("Target", x.Target, fText, "Explicit override; otherwise the endpoint address")
+		remote := func(f *Form) bool { return f.val("Kind") != "host" }
+		dials := func(f *Form) bool {
+			return !slices.Contains([]string{"host", "wireguard", "tailscale", "cloudflared"}, f.val("Kind"))
+		}
+		f.add("Endpoint", x.Endpoint, fChoice, "Target endpoint (or set Target)", optional(ids(c.Endpoints, func(n model.Endpoint) string { return n.ID }))...).when = func(f *Form) bool { return remote(f) && f.val("Kind") != "cloudflare" }
+		f.add("Target", x.Target, fText, "Explicit override; otherwise the endpoint address").when = func(f *Form) bool { return dials(f) || f.val("Kind") == "cloudflared" }
 		f.add("Application", x.Application, fChoice, "Independent checks only; service checks inherit scope", optional(ids(c.Applications, func(a model.Application) string { return a.ID }))...)
 		f.add("Environment", x.Environment, fText, "Independent checks only; leave blank when Service is set")
 		f.add("Service", x.Service, fChoice, "Evidence counts toward this service", optional(ids(c.Services, func(n model.Service) string { return n.ID }))...)
-		f.add("Path", x.Path, fChoice, "Declared path (same observer)", optional(ids(c.Paths, func(n model.Path) string { return n.ID }))...)
+		f.add("Path", x.Path, fChoice, "Declared path (same observer)", optional(ids(c.Paths, func(n model.Path) string { return n.ID }))...).when = func(f *Form) bool { return remote(f) && f.val("Kind") != "cloudflared" }
+		f.add("Link", x.Link, fChoice, "Declared link measured by this check", optional(ids(c.Links, func(n model.Link) string { return n.ID }))...).when = remote
+		f.add("Bind IP", x.BindIP, fText, "Local address used to initiate the connection").when = dials
+		f.add("Resolve IP", x.ResolveIP, fText, "Dial this address while keeping the configured Host and SNI").when = func(f *Form) bool { return dials(f) && f.val("Kind") != "icmp" }
 		f.add("Interval s", numStr(x.IntervalSeconds), fInt, "1…86400")
 		f.add("Timeout s", numStr(x.TimeoutSeconds), fInt, "1…300")
 		f.add("Stale s", numStr(x.StaleSeconds), fInt, "≥ interval")
 		f.add("Fail after", numStr(x.FailureThreshold), fInt, "Consecutive failures before down (1…20)")
 		f.add("Recover after", numStr(x.RecoveryThreshold), fInt, "Consecutive successes before up (1…20)")
 		f.add("Policy after", numStr(x.PolicyThreshold), fInt, "Consecutive policy samples (0 = immediate, 1…20 explicit)")
-		f.add("Latency budget ms", numStr(x.MaxDurationMS), fInt, "Measured network checks; 0 disables, up to 300000 ms")
-		f.add("TLS warning days", numStr(x.TLSMinDays), fInt, "TLS/HTTPS only; 0 disables, 1…3650 days")
+		f.add("Latency budget ms", numStr(x.MaxDurationMS), fInt, "Measured network checks; 0 disables, up to 300000 ms").when = func(f *Form) bool {
+			return slices.Contains([]string{"http", "tcp", "tls", "ssh-banner", "dns", "udp-echo", "icmp"}, f.val("Kind"))
+		}
+		f.add("TLS warning days", numStr(x.TLSMinDays), fInt, "TLS/HTTPS only; 0 disables, 1…3650 days").when = func(f *Form) bool { return f.val("Kind") == "tls" || f.val("Kind") == "http" }
 		f.add("Disabled", yesno(x.Disabled), fBool, "Paused checks are never counted as uptime")
 		f.add("Maintenance", yesno(x.Maintenance), fBool, "")
 		status := []string{}
 		for _, s := range x.HTTP.Status {
 			status = append(status, strconv.Itoa(s))
 		}
-		// Options of one kind of probe show only while it is chosen; what
-		// they hold is kept, and saved as before, whatever is chosen.
+		// Hidden fields keep their draft values while switching kinds, and
+		// only fields for the selected kind are saved.
 		kindIs := func(k string) func(*Form) bool { return func(f *Form) bool { return f.val("Kind") == k } }
 		f.add("HTTP status", strings.Join(status, ", "), fList, "http: accepted status codes, e.g. 200, 204").when = kindIs("http")
 		f.add("HTTP contains", x.HTTP.Contains, fText, "http: required body substring").when = kindIs("http")
@@ -915,21 +963,35 @@ func (m *Model) openForm(kind, id string) {
 			envEntries = append(envEntries, name+"="+x.HTTP.RequestHeaderEnvs[name])
 		}
 		f.add("Secret request headers", strings.Join(envEntries, ", "), fList, "http: Name=ENV_VAR, comma separated").when = kindIs("http")
+		f.add("Bearer environment", x.HTTP.BearerEnv, fText, "Environment variable holding the bearer token").when = kindIs("http")
+		f.add("JSON assertions", editorJSON(x.HTTP.JSONEquals), fText, "JSON object mapping pointers to expected values").when = kindIs("http")
 		f.add("DNS name", x.DNS.Name, fText, "dns: name to resolve").when = kindIs("dns")
 		f.add("DNS type", x.DNS.Type, fChoice, "dns: record type", "", "A", "AAAA").when = kindIs("dns")
 		// Empty is the historical UDP probe; the other choices change only
 		// how the same question travels.
 		f.add("DNS transport", x.DNS.Transport, fChoice, "dns: udp (blank), tcp, dot or doh", "", "udp", "tcp", "dot", "doh").when = kindIs("dns")
-		f.add("Server name", x.ServerName, fText, "dns dot/doh: certificate name; tls: SNI and certificate name").when = func(f *Form) bool {
-			return f.val("Kind") == "dns" || f.val("Kind") == "tls"
+		f.add("DNS expected IPs", strings.Join(x.DNS.ExpectedIPs, ", "), fList, "Expected IPv4 or IPv6 answers").when = kindIs("dns")
+		tlsKind := func(f *Form) bool {
+			return slices.Contains([]string{"http", "tls", "dns", "mihomo", "cloudflare", "cloudflared"}, f.val("Kind"))
 		}
+		f.add("Server name", x.ServerName, fText, "Certificate hostname and SNI override").when = tlsKind
+		f.add("CA file", x.CAFile, fText, "Trusted CA PEM on the executor").when = tlsKind
 		cloudflareFields(f, x, kindIs("cloudflare"))
 		cloudflaredFields(f, x, kindIs("cloudflared"))
+		editorAdapterFields(f, x.Adapter, kindIs)
 		addHostFields(f, x.Host, kindIs("host"))
 		f.add("Notes", x.Notes, fText, "")
 		f.commit = func(c *model.Config) error {
+			original := x
+			x := original
 			x.Application, x.Environment = f.val("Application"), f.val("Environment")
 			x.ID, x.Name, x.Observer, x.Kind, x.Endpoint, x.Target, x.Service, x.Path, x.Notes = f.val("ID"), f.val("Name"), f.val("Observer"), f.val("Kind"), f.val("Endpoint"), f.val("Target"), f.val("Service"), f.val("Path"), f.val("Notes")
+			x.Link, x.BindIP, x.ResolveIP = f.val("Link"), f.val("Bind IP"), f.val("Resolve IP")
+			x.CAFile = f.val("CA file")
+			if x.Kind != original.Kind {
+				x.HTTP, x.DNS, x.Adapter = model.HTTPOptions{}, model.DNSOptions{}, model.AdapterOptions{}
+				x.External = nil
+			}
 			nums := []*int{&x.IntervalSeconds, &x.TimeoutSeconds, &x.StaleSeconds, &x.FailureThreshold, &x.RecoveryThreshold, &x.PolicyThreshold, &x.TLSMinDays, &x.MaxDurationMS}
 			for i, label := range []string{"Interval s", "Timeout s", "Stale s", "Fail after", "Recover after", "Policy after", "TLS warning days", "Latency budget ms"} {
 				n, err := f.num(label)
@@ -949,7 +1011,14 @@ func (m *Model) openForm(kind, id string) {
 			}
 			x.HTTP.Contains, x.DNS.Name, x.DNS.Type = f.val("HTTP contains"), f.val("DNS name"), f.val("DNS type")
 			x.DNS.Transport = f.val("DNS transport")
+			x.DNS.ExpectedIPs = f.list("DNS expected IPs")
 			x.ServerName = f.val("Server name")
+			if x.Kind == "http" {
+				x.HTTP.BearerEnv = f.val("Bearer environment")
+				if err := parseEditorJSON(f.val("JSON assertions"), &x.HTTP.JSONEquals); err != nil {
+					return fmt.Errorf("JSON assertions: %w", err)
+				}
+			}
 			x.HTTP.ExitFormat = f.val("Exit format")
 			x.HTTP.ExitJSONKey = f.val("Exit JSON key")
 			warp, gateway, colos := f.val("Trace warp"), f.val("Trace gateway"), f.list("Trace colos")
@@ -1001,6 +1070,9 @@ func (m *Model) openForm(kind, id string) {
 				}
 			}
 			if err := cloudflaredFieldsCommit(f, &x); err != nil {
+				return err
+			}
+			if err := commitEditorAdapter(f, &x); err != nil {
 				return err
 			}
 			host, err := hostFields(f, x.Kind)

@@ -518,7 +518,7 @@ func (m *Model) Key(k string) string {
 		}
 	case "D":
 		m.Debug = !m.Debug
-	case "a", "e", "d", "delete":
+	case "a", "A", "e", "d", "delete":
 		m.editKey(k)
 	case "ctrl-s", "w":
 		if m.Edit != nil {
