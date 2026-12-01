@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/WhitenWhiten/topophany/internal/admission"
@@ -83,12 +84,16 @@ func ValidateAuth(a Auth, c model.Config) error {
 // Server is a collector's API. Config and Auth may be set before it serves;
 // afterwards only Reload changes them.
 type Server struct {
-	Config    model.Config
-	Instance  string
-	Store     *store.Store
-	Ledger    *ledger.Ledger // what snapshots carry of past incidents; nil for none
-	Auth      Auth
-	WebOrigin string // explicit CORS origin, fixed before serving; empty disables browser access
+	Config        model.Config
+	Instance      string
+	Store         *store.Store
+	Ledger        *ledger.Ledger // what snapshots carry of past incidents; nil for none
+	Auth          Auth
+	WebOrigin     string // explicit CORS origin, fixed before serving; empty disables browser access
+	ExposeMetrics bool
+	AlertHealth   func() model.AlertHealth
+	unauthorized  atomic.Uint64
+	forbidden     atomic.Uint64
 	// ExposeIngressSources puts raw TLS handshake source addresses in viewer
 	// snapshots. Off by default: a viewer token is read-only, not a licence
 	// to learn every observer's or scanner's address.
@@ -290,6 +295,10 @@ func (s *Server) buildPreparedSnapshot(evidence *engine.Prepared, view string, n
 	if s.Ingress != nil {
 		snap.Ingress = s.Ingress.Summary(now)
 	}
+	if s.AlertHealth != nil {
+		alerts := s.AlertHealth()
+		snap.Alerts = &alerts
+	}
 	return snap
 }
 
@@ -350,7 +359,10 @@ func (s *Server) MonitorHistory(check string, limit int) ([]model.Observation, e
 
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, map[string]string{"status": "ok"}) })
+	mux.HandleFunc("GET /healthz", s.health)
+	if s.ExposeMetrics {
+		mux.HandleFunc("GET /metrics", s.metrics)
+	}
 	mux.HandleFunc("GET /v1/worker", s.authorize("worker", s.workerInfo))
 	mux.HandleFunc("GET /v1/snapshot", s.authorize("viewer", s.snapshot))
 	mux.HandleFunc("GET /v1/config", s.authorize("viewer", s.topology))
@@ -429,6 +441,7 @@ func (s *Server) authorize(role string, next func(http.ResponseWriter, *http.Req
 	return func(w http.ResponseWriter, r *http.Request) {
 		found, ok := r.Context().Value(authorityKey{}).(authority)
 		if !ok {
+			s.unauthorized.Add(1)
 			if !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
 				w.Header().Set("WWW-Authenticate", `Bearer realm="Topophany"`)
 				writeError(w, 401, "authentication_required")
@@ -438,6 +451,7 @@ func (s *Server) authorize(role string, next func(http.ResponseWriter, *http.Req
 			return
 		}
 		if found.Role != role {
+			s.forbidden.Add(1)
 			writeError(w, 403, "role_forbidden")
 			return
 		}
@@ -595,6 +609,9 @@ func (s *Server) ingest(w http.ResponseWriter, r *http.Request, a authority) {
 	}
 	_ = controller.SetReadDeadline(time.Time{})
 	if status, code := s.put(a, b); code != "" {
+		if status == http.StatusForbidden {
+			s.forbidden.Add(1)
+		}
 		if code == "topology_reloaded" || code == "observer_heartbeat_rate" {
 			w.Header().Set("Retry-After", "1")
 		}

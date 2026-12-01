@@ -537,6 +537,7 @@ func IsColo(s string) bool {
 }
 
 type Snapshot struct {
+	Alerts        *AlertHealth   `json:"alerts,omitempty"`
 	SourcesStatus *SourcesStatus `json:"sources_status,omitempty"`
 	Direct        *DirectInfo    `json:"direct,omitempty"`
 	Storage       *StorageUsage  `json:"storage,omitempty"`
@@ -566,4 +567,12 @@ type Snapshot struct {
 	// External is the sanitized accepted report state of external bindings in
 	// this view. It is absent in schema 2 snapshots.
 	External []ExternalBindingView `json:"external,omitempty"`
+}
+
+type AlertHealth struct {
+	QueueDurable        bool `json:"queue_durable"`
+	Pending             int  `json:"pending"`
+	Sent                int  `json:"sent"`
+	Dropped             int  `json:"dropped"`
+	FailingDestinations int  `json:"failing_destinations"`
 }

@@ -64,6 +64,12 @@ type disk struct {
 // New is a ledger kept in memory.
 func New() *Ledger { return &Ledger{} }
 
+func (l *Ledger) Durable() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return !l.unwritten
+}
+
 // With is a ledger kept in memory that starts with records, in the order
 // they opened.
 func With(records []model.IncidentRecord) *Ledger {

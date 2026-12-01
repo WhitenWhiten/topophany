@@ -39,6 +39,7 @@ func (a *App) serve(parent context.Context, args []string) (retErr error) {
 	dir := f.String("data", "./collector-data", "exclusive local journal directory")
 	listen := f.String("listen", "127.0.0.1:7447", "collector listen address")
 	webOrigin := f.String("web-origin", "", "exact origin allowed to read viewer APIs in a browser (disabled by default)")
+	metrics := f.Bool("metrics", false, "expose aggregate collector metrics at /metrics")
 	exposeIngress := f.Bool("expose-ingress-sources", false, "include raw TLS handshake source addresses in viewer snapshots (privacy-sensitive)")
 	instance := f.String("instance", "collector", "visible collector instance ID")
 	observer := f.String("observer", "", "optional local observer ID; otherwise collect only")
@@ -145,6 +146,7 @@ func (a *App) serve(parent context.Context, args []string) (retErr error) {
 	defer runtimeState.Close()
 	backend := api.New(c, *instance, st, auth)
 	backend.WebOrigin = *webOrigin
+	backend.ExposeMetrics = *metrics
 	backend.ExposeIngressSources = *exposeIngress
 	backend.MaxSampleAge = *retention
 	backend.Ledger = book
@@ -155,6 +157,16 @@ func (a *App) serve(parent context.Context, args []string) (retErr error) {
 	// fetches one as soon as attachMonitor starts it.
 	ingress := api.NewIngressCounter(api.DefaultIngressWindow)
 	backend.Ingress = ingress
+	var notifier *alert.Notifier
+	if *alertsPath != "" {
+		notifier = &alert.Notifier{Project: c.Project, Instance: *instance, Path: filepath.Join(*dir, "alert-queue.json"), Log: func(format string, args ...any) { fmt.Fprintf(a.Err, format+"\n", args...) }}
+		if e = notifier.Load(); e != nil {
+			return e
+		}
+		notifier.Configure(alerts)
+		backend.AlertHealth = notifier.Health
+		defer notifier.Close()
+	}
 	var samples *monitor.SampleBook
 	if panel != nil {
 		samples = monitor.NewSampleBook(panel.Template)
@@ -172,15 +184,6 @@ func (a *App) serve(parent context.Context, args []string) (retErr error) {
 	}
 	defer stopPanel()
 
-	var notifier *alert.Notifier
-	if *alertsPath != "" {
-		notifier = &alert.Notifier{Project: c.Project, Instance: *instance, Path: filepath.Join(*dir, "alert-queue.json"), Log: func(format string, args ...any) { fmt.Fprintf(a.Err, format+"\n", args...) }}
-		if e = notifier.Load(); e != nil {
-			return e
-		}
-		notifier.Configure(alerts)
-		defer notifier.Close()
-	}
 	wg.Add(1)
 	go func(settle time.Duration) {
 		defer wg.Done()

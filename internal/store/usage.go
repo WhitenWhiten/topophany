@@ -15,6 +15,14 @@ import (
 type Usage model.StorageUsage
 type ObserverUsage = model.StorageObserverUsage
 
+// Ready checks the in-memory write barrier and global capacity. It takes no
+// filesystem locks and performs no journal or checkpoint IO.
+func (s *Store) Ready() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return !s.closed && s.poisoned == nil && len(s.seen) < s.options.MaxReceipts && s.stateBytes < s.options.MaxStateBytes && s.bytes < s.options.MaxJournalBytes
+}
+
 // Usage reports what the store holds against its budgets as of now.
 func (s *Store) Usage() Usage {
 	s.mu.Lock()

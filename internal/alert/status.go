@@ -8,6 +8,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/WhitenWhiten/topophany/internal/model"
 	"github.com/WhitenWhiten/topophany/internal/secure"
 )
 
@@ -35,6 +36,23 @@ type StatusReport struct {
 	QueueDurable bool            `json:"queue_durable"`
 	SnapshotOnly bool            `json:"snapshot_only"`
 	Webhooks     []WebhookStatus `json:"webhooks"`
+}
+
+// Health returns aggregate counters. It omits local paths, addresses,
+// destination names and credentials and does not touch the queue file.
+func (n *Notifier) Health() model.AlertHealth {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	result := model.AlertHealth{QueueDurable: !n.unwritten}
+	for id, q := range n.queues {
+		result.Pending += len(q.Waiting)
+		result.Sent += q.Sent
+		result.Dropped += q.Dropped
+		if d := n.delivery[id]; d.LastAttempt.After(d.LastSuccess) && (d.HTTPStatus/100 != 2 || d.Code != "") {
+			result.FailingDestinations++
+		}
+	}
+	return result
 }
 
 func (n *Notifier) statusLocked(at time.Time) StatusReport {
