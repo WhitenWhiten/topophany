@@ -107,7 +107,7 @@ func (s *Scheduler) stamp(v model.Observation) model.Observation {
 func (s *Scheduler) checks() []model.Check {
 	r := []model.Check{}
 	for _, x := range s.Config.Checks {
-		if x.Kind != "external" && x.Observer == s.Observer && !x.Disabled && !x.Maintenance {
+		if x.Kind != "external" && x.Observer == s.Observer && x.Scheduled() {
 			r = append(r, x)
 		}
 	}
@@ -179,6 +179,15 @@ func (s *Scheduler) Run(parent context.Context) error {
 		start := time.Now()
 		for i := range sourceDue {
 			sourceDue[i] = s.initialDue(start, sources[i].IntervalSeconds)
+			var first time.Time
+			for j, x := range bySource[sources[i].ID] {
+				if j == 0 || x.MaintenanceUntil.Before(first) {
+					first = x.MaintenanceUntil
+				}
+			}
+			if first.After(sourceDue[i]) {
+				sourceDue[i] = first
+			}
 		}
 		for range min(s.sourceWorkers, len(sources)) {
 			wg.Add(1)
@@ -231,7 +240,7 @@ func (s *Scheduler) Run(parent context.Context) error {
 	hand := func(now time.Time) {
 		ready = ready[:0]
 		for i := range checks {
-			if !active[i] && !now.Before(due[i]) {
+			if !active[i] && !now.Before(due[i]) && !checks[i].InMaintenance(now) {
 				ready = append(ready, i)
 			}
 		}
@@ -342,6 +351,9 @@ func (s *Scheduler) Once(ctx context.Context) error {
 		}
 	}
 	for _, x := range s.checks() {
+		if x.InMaintenance(time.Now()) {
+			continue
+		}
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}

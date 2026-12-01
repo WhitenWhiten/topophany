@@ -120,7 +120,7 @@ func (v Constraints) Check(c model.Config, observer string, concurrency int) err
 		if x.IntervalSeconds < v.MinInterval {
 			return errors.New("remote_probe_budget_exceeded")
 		}
-		if !v.AllowDisable && (x.Disabled || x.Maintenance) {
+		if !v.AllowDisable && (x.Disabled || x.Maintenance || !x.MaintenanceUntil.IsZero()) {
 			return errors.New("remote_disablement_denied")
 		}
 		if observer != "" {
@@ -183,7 +183,7 @@ func SecretsAvailable(c model.Config, observer string) error {
 	}
 	names := map[string]bool{}
 	for _, x := range c.Checks {
-		if x.Observer != observer || x.Disabled || x.Maintenance {
+		if x.Observer != observer || !x.Scheduled() {
 			continue
 		}
 		names[x.HTTP.BearerEnv] = true

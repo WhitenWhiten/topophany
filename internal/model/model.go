@@ -219,6 +219,7 @@ type Proxy struct {
 	SSHKnownHosts   string `json:"ssh_known_hosts,omitempty"`
 }
 type Check struct {
+	MaintenanceUntil  time.Time      `json:"maintenance_until,omitzero"`
 	MaxDurationMS     int            `json:"max_duration_ms,omitempty"`
 	TLSMinDays        int            `json:"tls_min_days,omitempty"`
 	AvailabilityScope string         `json:"availability_scope,omitempty"` // remote, local, user_entry; presentation attribution, not a measurement change
@@ -253,6 +254,18 @@ type Check struct {
 	// upstream object to this check's target node/service.
 	External *ExternalBinding `json:"external,omitempty"`
 	Notes    string           `json:"notes,omitempty"`
+}
+
+// Scheduled includes checks that will become runnable after maintenance.
+func (x Check) Scheduled() bool {
+	return !x.Disabled && (!x.Maintenance || !x.MaintenanceUntil.IsZero())
+}
+
+func (x Check) InMaintenance(at time.Time) bool {
+	if x.MaintenanceUntil.IsZero() {
+		return x.Maintenance
+	}
+	return at.Before(x.MaintenanceUntil)
 }
 
 // HostOptions selects a local filesystem and optional resource assertions.

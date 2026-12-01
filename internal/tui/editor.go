@@ -934,6 +934,11 @@ func (m *Model) openForm(kind, id string) {
 		f.add("TLS warning days", numStr(x.TLSMinDays), fInt, "TLS/HTTPS only; 0 disables, 1…3650 days").when = func(f *Form) bool { return f.val("Kind") == "tls" || f.val("Kind") == "http" }
 		f.add("Disabled", yesno(x.Disabled), fBool, "Paused checks are never counted as uptime")
 		f.add("Maintenance", yesno(x.Maintenance), fBool, "")
+		until := ""
+		if !x.MaintenanceUntil.IsZero() {
+			until = x.MaintenanceUntil.Format(time.RFC3339)
+		}
+		f.add("Maintenance until", until, fText, "RFC3339 deadline, e.g. 2026-12-06T03:00:00Z")
 		status := []string{}
 		for _, s := range x.HTTP.Status {
 			status = append(status, strconv.Itoa(s))
@@ -1003,6 +1008,14 @@ func (m *Model) openForm(kind, id string) {
 				*nums[i] = n
 			}
 			x.Disabled, x.Maintenance = f.yes("Disabled"), f.yes("Maintenance")
+			x.MaintenanceUntil = time.Time{}
+			if until := f.val("Maintenance until"); until != "" {
+				next, err := time.Parse(time.RFC3339, until)
+				if err != nil {
+					return errors.New("Maintenance until requires an RFC3339 timestamp")
+				}
+				x.MaintenanceUntil = next
+			}
 			x.HTTP.Status = nil
 			for _, s := range f.list("HTTP status") {
 				n, err := strconv.Atoi(s)

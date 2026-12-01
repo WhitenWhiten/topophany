@@ -13,7 +13,7 @@ func RequestsForChecks(checks []model.Check) []Request {
 	requests := []Request{}
 	index := map[string]int{}
 	for _, x := range checks {
-		if x.External == nil || x.Disabled || x.Maintenance {
+		if x.External == nil || !x.Scheduled() {
 			continue
 		}
 		object, kind := x.External.Object, x.External.Report

@@ -50,6 +50,12 @@ Older collectors/viewers reject the new `policy_threshold` field. Upgrade collec
 
 `disabled` pauses execution and `maintenance` flags planned work; neither state executes active probes or emits actionable incident alerts. Supported ranges: `interval_seconds` in 1..86400, `timeout_seconds` in 1..300. (The 1-second interval used in test suites is not recommended for production). Probes run with random jitter, non-overlapping executions per target, and a default global worker concurrency limit of 4. When more checks are due than workers are free, the one overdue longest goes first, so an observer with too much to do runs every check late rather than some never.
 
+Use `maintenance_until` with an RFC3339 timestamp for planned work that
+expires automatically. When set, the timestamp controls maintenance
+through that deadline and `disabled` still pauses the check indefinitely.
+The scheduler resumes without a reload and judges new evidence from the
+deadline forward. The check's measurement contract and history survive.
+
 `bind_ip` specifies local source IP binding. An IPv6 address may carry a zone (`fe80::1%eth0`), which must name an interface the observer has; a check bound to an address or interface it cannot use reports a monitor error and never measures from another. `resolve_ip` pins dial destination IP while preserving the original HTTP `Host` header and TLS `ServerName`. These options do not guarantee bypassing host-level virtual network adapters. DNS probe target resolvers may also be pinned, while remote domain resolution over proxies depends on SOCKS/CONNECT target hostnames. ICMP accepts literal IPv4 and IPv6 addresses and an optional `bind_ip` of the same address family. It rejects `resolve_ip`. Tailscale and WireGuard adapters read local status and reject dial/bind/target overrides.
 
 | Kind | Target / Options | Operational Meaning of Success |

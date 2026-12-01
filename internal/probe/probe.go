@@ -64,7 +64,7 @@ func (r Runner) Run(ctx context.Context, c model.Config, x model.Check) model.Ob
 		o.Outcome, o.Code, o.Detail = "error", "invalid_probe_policy", "invalid local probe policy"
 		return o
 	}
-	if x.Disabled || x.Maintenance {
+	if x.Disabled || x.InMaintenance(start) {
 		o.Detail = "check not executed"
 		return o
 	}

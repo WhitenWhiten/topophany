@@ -15,6 +15,7 @@
 | Website onboarding accepts success and redirect responses. HTTPS queries require explicit consent and stay in the private topology. | `TestWebsiteSetupCreatesUsablePrivateEnrollment`, `TestWebsiteSetupQueryRequiresOptInAndKeepsItPrivate` |
 | A new TLS pair replaces the live pair only after both files validate. Private-key links require explicit directory confinement. | `TestServerTLSReloadKeepsLastValidPair` |
 | A recurring maintenance window can cross midnight from the selected weekday. Suppress mode keeps new events out of the queue. | `TestRecurringMaintenanceSuppressesNewEvents` |
+| A dated check maintenance window resumes scheduling automatically. Pre-window failures do not establish a post-window incident. | `TestSchedulerStartsCheckAfterTimedMaintenance`, `TestCheckLeavesTimedMaintenanceWithoutReusingPriorFailures` |
 | Reload preserves observer boot, sequence and unchanged check cadence. Same-target probes share an execution slot only on the same route. | `TestOnceScopeIdentityAndExclusions`, `TestSchedulerConcurrencyTargetExclusionAndCancellation` |
 | A configured standby buffers changes in memory and takes over after sustained primary health failure. It yields when primary health returns. | `TestStandbyTakesOverAfterContinuousPrimaryFailure` |
 | An application can be edited and deleted from the editor. Changing a probe kind discards fields owned by the old kind and validates the new options. | `TestEditorApplicationLifecycleAndProbeKindChanges` |

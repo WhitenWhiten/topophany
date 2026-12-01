@@ -100,7 +100,7 @@ func (p *Plan) foldEvidence(rows []model.Observation, carries []Carry, seen func
 	states := make(map[string]model.CheckState, len(p.checks))
 	for _, x := range p.config.Checks {
 		if x.Kind == "external" {
-			states[x.ID] = p.externalBaseState(x)
+			states[x.ID] = p.externalBaseState(x, time.Time{})
 			continue
 		}
 		st := evaluateEvidence(x, carried[x.ID], histories[x.ID])

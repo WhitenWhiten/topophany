@@ -88,7 +88,7 @@ func (a *App) capacity(args []string) error {
 func planCapacity(c model.Config, budgets store.Usage, previous model.Snapshot) capacityReport {
 	rates := map[string]float64{}
 	for _, x := range c.Checks {
-		if !x.Disabled && !x.Maintenance {
+		if x.Scheduled() {
 			rates[x.Observer] += 3600 / float64(x.IntervalSeconds)
 		}
 	}
@@ -116,7 +116,7 @@ func planCapacity(c model.Config, budgets store.Usage, previous model.Snapshot) 
 		row.Bytes = old.Bytes
 		// Include one startup sample per active check in addition to steady state.
 		for _, x := range c.Checks {
-			if x.Observer == quota.Observer && !x.Disabled && !x.Maintenance {
+			if x.Observer == quota.Observer && x.Scheduled() {
 				row.MinimumReceipts += int64(math.Ceil(budgets.Hours*3600/float64(x.IntervalSeconds))) + 1
 			}
 		}

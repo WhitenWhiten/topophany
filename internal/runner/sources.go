@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math/rand/v2"
+	"slices"
 	"time"
 
 	"github.com/WhitenWhiten/topophany/internal/config"
@@ -55,7 +56,7 @@ type sourceResult struct {
 func (s *Scheduler) localSources() ([]model.Source, map[string][]model.Check) {
 	bySource := map[string][]model.Check{}
 	for _, x := range s.Config.Checks {
-		if x.Kind != "external" || x.Observer != s.Observer || x.Disabled || x.Maintenance || x.External == nil {
+		if x.Kind != "external" || x.Observer != s.Observer || !x.Scheduled() || x.External == nil {
 			continue
 		}
 		bySource[x.External.Source] = append(bySource[x.External.Source], x)
@@ -89,6 +90,10 @@ func (s *Scheduler) sourceGeneration(src model.Source) string {
 // on each binding, never a target failure.
 func (s *Scheduler) collectSource(ctx context.Context, src model.Source, checks []model.Check) ([]model.Observation, bool) {
 	started := time.Now().UTC()
+	checks = slices.DeleteFunc(slices.Clone(checks), func(x model.Check) bool { return x.InMaintenance(started) })
+	if len(checks) == 0 {
+		return nil, false
+	}
 	jobCtx, cancel := context.WithTimeout(ctx, time.Duration(src.TimeoutSeconds)*time.Second)
 	defer cancel()
 	requests := source.RequestsForChecks(checks)

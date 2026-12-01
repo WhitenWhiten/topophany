@@ -79,7 +79,7 @@ func service(o Options) (name, file string, raw []byte, err error) {
 		}
 		capability := ""
 		for _, x := range o.Config.Checks {
-			if x.Observer == o.Observer && x.Kind == "icmp" && !x.Disabled && !x.Maintenance {
+			if x.Observer == o.Observer && x.Kind == "icmp" && x.Scheduled() {
 				capability = "CAP_NET_RAW"
 			}
 		}

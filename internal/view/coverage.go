@@ -61,7 +61,7 @@ func (v View) coverage(assessments map[string]ServiceAssessment) Coverage {
 func (v View) coverageGap(checks []model.Check, states map[string]model.CheckState, observer string) (code, reason string) {
 	active, inView, application, stale, sampled := 0, 0, 0, false, false
 	for _, check := range checks {
-		if check.Disabled || check.Maintenance {
+		if check.Disabled || check.InMaintenance(v.Now) {
 			continue
 		}
 		active++

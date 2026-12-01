@@ -18,7 +18,7 @@ func Diagnostics(c model.Config) []Diagnostic {
 	out := []Diagnostic{}
 	counts, applications := map[string]int{}, map[string]int{}
 	for i, x := range c.Checks {
-		if x.Disabled || x.Maintenance {
+		if !x.Scheduled() {
 			continue
 		}
 		counts[x.Service]++

@@ -10,6 +10,32 @@ import (
 	"time"
 )
 
+func TestCheckLeavesTimedMaintenanceWithoutReusingPriorFailures(t *testing.T) {
+	end := time.Date(2026, 12, 1, 20, 0, 0, 0, time.UTC)
+	c := testkit.Config()
+	x := c.Checks[0]
+	contract := config.Contract(c, x)
+	x.MaintenanceUntil = end
+	if config.Contract(c, x) != contract {
+		t.Fatal("maintenance expiry changed the measurement contract")
+	}
+	rows := []model.Observation{
+		testkit.Observation(c, x.ID, 1, end.Add(-5*time.Second), "fail"),
+		testkit.Observation(c, x.ID, 2, end.Add(-4*time.Second), "fail"),
+		testkit.Observation(c, x.ID, 3, end.Add(-3*time.Second), "fail"),
+	}
+	if got := Evaluate(x, rows, end.Add(-time.Second)); got.Freshness != "maintenance" || got.Health != "unknown" {
+		t.Fatalf("active window: %+v", got)
+	}
+	if got := Evaluate(x, rows, end); got.Freshness == "maintenance" || got.Health != "unknown" {
+		t.Fatalf("expiry carried forward pre-maintenance failures: %+v", got)
+	}
+	rows = append(rows, testkit.Observation(c, x.ID, 4, end, "fail"))
+	if got := Evaluate(x, rows, end); got.Health != "degraded" || got.Failures != 1 {
+		t.Fatalf("first new sample inherited old failure count: %+v", got)
+	}
+}
+
 func TestConfirmationRecoveryFreshnessAndMonitorErrors(t *testing.T) {
 	c := testkit.Config()
 	x := c.Checks[0]

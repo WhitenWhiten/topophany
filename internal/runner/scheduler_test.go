@@ -50,6 +50,36 @@ func TestOnceScopeIdentityAndExclusions(t *testing.T) {
 		t.Fatal("reload lost cadence or sequence, or reused the source execution generation")
 	}
 }
+
+func TestSchedulerStartsCheckAfterTimedMaintenance(t *testing.T) {
+	c := testkit.Config()
+	c.Checks = c.Checks[:1]
+	end := time.Now().Add(1200 * time.Millisecond)
+	c.Checks[0].MaintenanceUntil = end
+	c.Checks[0].Maintenance = true
+	samples := make(chan time.Time, 1)
+	s, err := New(c, "home", 1, func(ctx context.Context, cfg model.Config, x model.Check) model.Observation {
+		return model.Observation{Check: x.ID, SampledAt: time.Now()}
+	}, func(o model.Observation) error {
+		samples <- o.SampledAt
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	stopped := make(chan error, 1)
+	go func() { stopped <- s.Run(ctx) }()
+	defer func() { cancel(); <-stopped }()
+	select {
+	case sampled := <-samples:
+		if sampled.Before(end) {
+			t.Fatalf("check ran before maintenance ended: %v", sampled)
+		}
+	case <-ctx.Done():
+		t.Fatal("scheduler did not resume the check")
+	}
+}
 func TestSchedulerConcurrencyTargetExclusionAndCancellation(t *testing.T) {
 	c := testkit.Config()
 	c.Checks = nil

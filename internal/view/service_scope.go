@@ -137,7 +137,7 @@ func serviceAssessments(s model.Snapshot, cached bool) map[string]ServiceAssessm
 		services[sv.ID] = sv
 	}
 	for _, x := range s.Topology.Checks {
-		if x.Service != "" && !x.Disabled && !x.Maintenance {
+		if x.Service != "" && !x.Disabled && !x.InMaintenance(s.GeneratedAt) {
 			byService[x.Service] = append(byService[x.Service], x)
 		}
 	}

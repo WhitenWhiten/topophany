@@ -8,13 +8,13 @@ import (
 )
 
 // externalBaseState is the state of a binding with no accepted report yet.
-func (p *Plan) externalBaseState(x model.Check) model.CheckState {
+func (p *Plan) externalBaseState(x model.Check, now time.Time) model.CheckState {
 	st := model.CheckState{ID: x.ID, Contract: p.publicContracts[x.ID], Observer: x.Observer, Health: "unknown", Freshness: "never", Evidence: "reported", Reason: "no accepted external report"}
 	// Configuration state does not depend on having collected evidence. This
 	// also covers a new binding whose source has never returned a report.
 	if x.Disabled {
 		st.Freshness, st.Reason = "paused", "check paused"
-	} else if x.Maintenance {
+	} else if x.InMaintenance(now) {
 		st.Freshness, st.Reason = "maintenance", "maintenance; excluded from alerts"
 	}
 	return st
@@ -25,7 +25,7 @@ func (p *Plan) externalBaseState(x model.Check) model.CheckState {
 // not become a target failure, and an expired report is unknown rather than a
 // fabricated recovery or outage.
 func (p *Plan) currentExternal(x model.Check, ext *model.ExternalState, now time.Time) (model.CheckState, model.ExternalBindingView) {
-	st := p.externalBaseState(x)
+	st := p.externalBaseState(x, now)
 	view := model.ExternalBindingView{Check: x.ID, Source: x.External.Source, Object: x.External.Object, ReportType: x.External.Report, Node: x.External.Node, Service: x.Service, Health: st.Health, Freshness: st.Freshness, Evidence: st.Evidence, Reason: st.Reason}
 	if ext == nil {
 		return st, view
@@ -67,7 +67,7 @@ func (p *Plan) currentExternal(x model.Check, ext *model.ExternalState, now time
 	}
 	view.ValidUntil = report.ValidUntil(dataDeadline, view.ContactDeadline, now.Add(model.SnapshotLifetime))
 	st.Since = state.LastAcceptedAt
-	if x.Disabled || x.Maintenance {
+	if x.Disabled || x.InMaintenance(now) {
 		return st, view
 	}
 	if state.Last == nil {
@@ -83,6 +83,11 @@ func (p *Plan) currentExternal(x model.Check, ext *model.ExternalState, now time
 		st.PolicyConfirmed = false
 		view.Health, view.Freshness, view.Reason = st.Health, st.Freshness, st.Reason
 		view.ValidUntil = now
+		return st, view
+	}
+	if !x.MaintenanceUntil.IsZero() && view.SampledAt.Before(x.MaintenanceUntil) {
+		st.Freshness, st.Reason = "stale", "waiting for the first external report after maintenance"
+		view.Freshness, view.Reason, view.ValidUntil = st.Freshness, st.Reason, now
 		return st, view
 	}
 	switch {

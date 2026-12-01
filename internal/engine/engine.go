@@ -42,16 +42,18 @@ func evaluateEvidence(x model.Check, carry *Carry, rows []*model.Observation) mo
 		s.Reason = "check paused"
 		return s
 	}
-	if x.Maintenance {
+	if x.Maintenance && x.MaintenanceUntil.IsZero() {
 		s.Freshness = "maintenance"
 		s.Reason = "maintenance; excluded from alerts"
 		return s
 	}
 	var k Carry
-	if carry != nil {
+	if carry != nil && (x.MaintenanceUntil.IsZero() || !carry.Since.Before(x.MaintenanceUntil)) {
 		k = *carry
 	}
-	rows = slices.DeleteFunc(rows, func(v *model.Observation) bool { return k.Holds(*v) })
+	rows = slices.DeleteFunc(rows, func(v *model.Observation) bool {
+		return k.Holds(*v) || v.SampledAt.Before(x.MaintenanceUntil)
+	})
 	if len(rows) == 0 {
 		return s
 	}
@@ -116,7 +118,15 @@ func evaluateEvidence(x model.Check, carry *Carry, rows []*model.Observation) mo
 }
 
 func currentState(x model.Check, s model.CheckState, now time.Time) model.CheckState {
+	if !x.Disabled && x.InMaintenance(now) {
+		s.Health, s.Freshness, s.Evidence, s.Reason = "unknown", "maintenance", "unknown", "maintenance; excluded from alerts"
+		s.Last, s.Since, s.Failures, s.Successes, s.PolicyConfirmed = nil, time.Time{}, 0, 0, false
+		return s
+	}
 	if s.Last == nil {
+		if !x.Disabled && !x.MaintenanceUntil.IsZero() {
+			s.Reason = "waiting for the first measurement after maintenance"
+		}
 		return s
 	}
 	if s.Last.SampledAt.After(now.Add(model.SampleClockAhead)) {

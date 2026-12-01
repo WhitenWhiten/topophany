@@ -19,13 +19,13 @@ func NewRunner(c model.Config, observer string) Runner {
 	names := []string{}
 	localCF, totalCF := 0, 0
 	for _, x := range c.Checks {
-		if x.Kind == "cloudflare" && !x.Disabled && !x.Maintenance {
+		if x.Kind == "cloudflare" && x.Scheduled() {
 			totalCF++
 			if x.Observer == observer {
 				localCF++
 			}
 		}
-		if x.Observer == observer && x.Kind == "host" && !x.Disabled && !x.Maintenance && x.Host != nil {
+		if x.Observer == observer && x.Kind == "host" && x.Scheduled() && x.Host != nil {
 			names = append(names, x.Host.ProcessName)
 		}
 	}
