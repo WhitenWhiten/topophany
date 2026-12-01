@@ -877,6 +877,9 @@ require both the target and candidate revisions from review. Named regressions:
 
 ### Recent usability regression boundaries
 
+- `TestEditorAddressAndProxyHopEditing` adds a shared address, binds it from
+  a proxy hop, refuses deletion while referenced and removes the hop.
+
 - `TestEditorExternalBindingUsesSourceTransportAndSchedule` adds an external
   source in the local editor, converts a network check to a resource binding,
   updates the inherited schedule and refuses to delete a referenced source.

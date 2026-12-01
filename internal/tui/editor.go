@@ -219,6 +219,8 @@ func (m *Model) editKey(k string) {
 		m.applicationMenu()
 	case "S":
 		m.sourceMenu()
+	case "R":
+		m.addressMenu()
 	case "a":
 		def := map[int]string{tabTopology: "node", tabServices: "service", tabPaths: "path", tabChecks: "check", tabObservers: "observer"}[m.Tab]
 		if ok && row.Kind == "node" {
@@ -375,7 +377,7 @@ func (m *Model) choose(md *modal, i int) string {
 }
 
 func (m *Model) selectEntity(kind, id string) {
-	if kind == "source" {
+	if kind == "source" || kind == "address" {
 		return
 	}
 	if kind == "application" {
@@ -415,6 +417,7 @@ type field struct {
 	choices            []string
 	readonly           bool
 	cursor             int
+	maxRunes           int
 	blur               func(*Form)
 	when               func(*Form) bool // shown, and focused, only while it holds; nil for always
 }
@@ -604,8 +607,12 @@ func (f *Form) key(k string) string {
 		} else if len([]rune(k)) == 1 && !strings.Contains(k, "\x1b") {
 			ins = k
 		}
-		if ins != "" && len(r)+len([]rune(ins)) <= 512 {
-			add := []rune(ins)
+		limit := fd.maxRunes
+		if limit == 0 {
+			limit = 512
+		}
+		add := []rune(ins)
+		if len(add) > 0 && len(r)+len(add) <= limit {
 			fd.value = string(r[:fd.cursor]) + ins + string(r[fd.cursor:])
 			fd.cursor += len(add)
 		}
@@ -681,6 +688,8 @@ func remove(c *model.Config, kind, id string) error {
 		c.Checks = without(c.Checks, id, func(n model.Check) string { return n.ID })
 	case "source":
 		c.Sources = without(c.Sources, id, func(s model.Source) string { return s.ID })
+	case "address":
+		delete(c.Addresses, id)
 	default:
 		return errors.New("not editable")
 	}
@@ -730,6 +739,8 @@ func (m *Model) openForm(kind, id string) {
 		selected = first(nodes)
 	}
 	switch kind {
+	case "address":
+		m.addressForm(f, id, idField)
 	case "source":
 		m.sourceForm(f, id, idField, optional(observers))
 	case "node":
@@ -901,11 +912,16 @@ func (m *Model) openForm(kind, id string) {
 		f.add("Depends on", strings.Join(p.DependsOn, ", "), fList, "Path IDs")
 		f.add("Opaque", yesno(p.Opaque), fBool, "Contains a black-box provider segment")
 		f.add("Notes", p.Notes, fText, "")
-		if len(p.Proxies) > 0 {
-			f.note = itoa(len(p.Proxies)) + " proxy hop(s) are kept as-is; edit proxies in the JSON file"
-		}
+		proxies := editorJSON(p.Proxies)
+		f.add("Proxy hops", proxies, fText, "JSON array in connection order. Use password_env for credentials.").maxRunes = 16384
 		f.commit = func(c *model.Config) error {
+			p := p
 			p.ID, p.Name, p.Observer, p.Nodes, p.Links, p.Candidates, p.DependsOn, p.Opaque, p.Notes = f.val("ID"), f.val("Name"), f.val("Observer"), f.list("Nodes"), f.list("Links"), f.list("Candidates"), f.list("Depends on"), f.yes("Opaque"), f.val("Notes")
+			if raw := f.val("Proxy hops"); raw != proxies {
+				if err := parseEditorJSON(raw, &p.Proxies); err != nil {
+					return errors.New("proxy hops require a JSON array of proxy definitions")
+				}
+			}
 			var err error
 			c.Paths, err = upsert(c.Paths, id, p, func(n model.Path) string { return n.ID })
 			return err

@@ -502,6 +502,7 @@ func (m *Model) actions() []action {
 		add(0, "^S", "Save", "ctrl-s")
 		add(0, "u", "Undo", "u")
 		add(2, "S", "Sources", "S")
+		add(2, "R", "Addresses", "R")
 	}
 	if m.Detail && m.Tab != tabAbout {
 		add(1, "↵", "Back", "enter")

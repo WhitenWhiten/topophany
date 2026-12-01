@@ -174,6 +174,42 @@ func TestEditorExternalBindingUsesSourceTransportAndSchedule(t *testing.T) {
 	}
 }
 
+func TestEditorAddressAndProxyHopEditing(t *testing.T) {
+	m, _ := editorModel(t)
+	m.Key("R")
+	m.Key("a")
+	m.modal.form.get("ID").value = "relay"
+	m.modal.form.get("Address").value = "192.0.2.10:443"
+	m.Key("ctrl-s")
+	if m.modal != nil {
+		t.Fatal(m.modal.form.err)
+	}
+	m.openForm("path", "direct")
+	m.modal.form.get("Proxy hops").value = `[{"kind":"socks5","address":"${relay}"}]`
+	m.Key("ctrl-s")
+	if m.modal != nil {
+		t.Fatal(m.modal.form.err)
+	}
+	proxies := config.Path(m.Edit.Config, "direct").Proxies
+	if len(proxies) != 1 || proxies[0].Address != "192.0.2.10:443" {
+		t.Fatalf("configured proxy did not resolve through the address registry: %+v", proxies)
+	}
+	m.Key("R")
+	m.Key("down")
+	m.Key("enter")
+	m.Key("d")
+	m.Key("y")
+	if m.Edit.Config.Addresses["relay"] == "" {
+		t.Fatal("deleted a referenced address")
+	}
+	m.openForm("path", "direct")
+	m.modal.form.get("Proxy hops").value = ""
+	m.Key("ctrl-s")
+	if m.modal != nil || len(config.Path(m.Edit.Config, "direct").Proxies) != 0 {
+		t.Fatal("could not clear the proxy route")
+	}
+}
+
 func TestEditorTraceFieldsRoundTrip(t *testing.T) {
 	m, _ := editorModel(t)
 	id := m.Edit.Config.Checks[0].ID

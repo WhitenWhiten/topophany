@@ -473,14 +473,18 @@ func (m *Model) drawForm(cv *Canvas, f *Form) {
 			cur := min(max(fd.cursor, 0), len(r))
 			// The cursor goes where the text before it is shown, without
 			// the controls Text drops.
-			shown := func(from int) int { return width(secure.Text(string(r[from:cur]))) }
-			start := 0
-			for shown(start) > vw-3 {
-				start++
+			start, shown := cur, 0
+			for start > 0 {
+				cells := width(secure.Text(string(r[start-1])))
+				if shown+cells > vw-3 {
+					break
+				}
+				shown += cells
+				start--
 			}
 			cv.Text(vx+1, ry, string(r[start:]), box, vw-1)
 			if focused && !fd.readonly {
-				cxp := vx + 1 + shown(start)
+				cxp := vx + 1 + shown
 				ch := ' '
 				if cur < len(r) {
 					ch = r[cur]

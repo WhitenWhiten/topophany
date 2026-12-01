@@ -48,7 +48,7 @@ func (m *Model) sourceForm(f *Form, id string, idField func(string), observers [
 	f.add("Name", s.Name, fText, "")
 	f.add("Adapter", s.Adapter, fText, "E.g. beszel, komari, cf-server-monitor or nezha")
 	f.add("Observer", s.Observer, fChoice, "Executor for the source and its bindings", observers...)
-	f.add("Target", s.Target, fText, "Dashboard base URL or address reference")
+	f.add("Target", s.Target, fText, "Dashboard base URL or address reference").maxRunes = model.MaxSourceTarget
 	f.add("Credential environment", s.CredentialEnv, fText, "Environment variable holding the credential")
 	f.add("Path", s.Path, fChoice, "Proxy path for source requests", optional(ids(c.Paths, func(p model.Path) string { return p.ID }))...)
 	f.add("Bind IP", s.BindIP, fText, "Local address used to initiate the connection")
