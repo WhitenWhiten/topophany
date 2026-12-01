@@ -345,6 +345,14 @@ A single check supports up to 16 static and dynamic providers combined, with pro
 
 The sample above illustrates schema structure and is not an active credential. `topo token` outputs a `{token, token_sha256}` pair generated using high-entropy random bytes. Never copy test tokens into production. Assign a separate worker token to each observer; viewer tokens have no write permissions. Changes to `auth.json` apply when the collector reloads (`SIGHUP`) or restarts; a reload that fails validation keeps the tokens in force. A request is served under the tokens and topology it was admitted with: a batch still being sent when a reload lands is refused with `503 topology_reloaded` and sent again under the new ones, so a revoked token stores nothing once the reload is done. A snapshot whose state has not yet been captured also returns `503 topology_reloaded` with `Retry-After: 1` after a reload, rather than mixing old authorization with new storage or incident metadata. Send a new request to authenticate against the current tokens.
 
+Use `topo auth add`, `topo auth list` and `topo auth revoke` to manage
+local token hashes. A principal can have a unique `name`, a local `note`
+and an RFC3339 `expires_at`. For a restricted status reader, use
+`auth add --role status --name STATUS_READER --products APP_IDS --expires-at TIME`.
+Pass comma-separated application IDs as `APP_IDS`. The token grants read
+access to `/v1/status` for those applications. A standard viewer token
+continues to use the snapshot and history endpoints.
+
 Client and worker credential files use the following format, with separate files referencing distinct token environment variables:
 
 ```json
@@ -413,7 +421,8 @@ preserves the last readable queue file if persistence would exceed that budget.
 exact origin. The default is empty (no CORS opt-in); wildcard origins, paths,
 credentials and non-loopback HTTP origins are rejected. CORS preflight only
 allows `GET` with `Authorization` on `/v1/snapshot`, `/v1/config`,
-`/v1/history` and `/v1/rollups`. Actual reads still require a viewer token;
+`/v1/history`, `/v1/rollups` and `/v1/status`. Reads require the
+corresponding viewer or status token.
 preflights pass through the existing anonymous admission/rate budgets and
 never promote a socket to authenticated. Cookies and worker ingestion are
 not enabled by this option. The origin is fixed at startup, independently of
@@ -421,7 +430,9 @@ configuration/auth reloads.
 
 | Method / Path | Role | Description |
 |---|---|---|
-| `GET /healthz` | Unauthenticated | Indicates collector HTTP daemon is running; does not indicate observation freshness |
+| `GET /healthz` | Unauthenticated | Collector readiness. Returns HTTP 503 when storage, incident ledger or alert queue durability prevent normal operation. Observation freshness is in the snapshot. |
+| `GET /metrics` | Unauthenticated when `serve --metrics` is set | Prometheus text with aggregate readiness, storage and alert delivery gauges and HTTP 401/403 counters. |
+| `GET /v1/status` | Scoped `status` | Product IDs, display names, environments, health, incident counts and earliest incident time for the authorized products. |
 | `GET /v1/snapshot?observer=observer-local-01` | `viewer` | Returns current topology, evidence states (checks with their public contracts, nodes, endpoints, services, paths, links), observer liveness with whether each measures the current topology, and incidents; `observer` query param is optional; current snapshots are schema 3 and external bindings appear in `external` without entering measured aggregates |
 | `GET /v1/config` | `viewer` | Returns deep-copied sanitized topology and revision hash: endpoint addresses and check targets lose their user information and fragment and have any query replaced by `redacted`, and secret references, request headers, CA files and proxy credentials are removed, an SSH hop's `ssh_user`, identity and known-hosts files among them |
 | `GET /v1/history?check=ID&limit=100` | `viewer` | Returns the check's raw observation samples under its current contract, newest first (limit: 1..500), with the public revision and contract; `topo history` reads it |
