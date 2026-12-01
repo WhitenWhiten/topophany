@@ -352,12 +352,37 @@ func (a *App) management(ctx context.Context, args []string) error {
 		}
 		defer c.Close()
 		configureUpdateController(c)
-		return management.ServeController(ctx, c)
+		return a.serveManagement(ctx, c)
 	case "nodes", "config", "deployment", "update":
 		return a.managementRequest(ctx, args)
 	default:
 		return errors.New("unknown management command")
 	}
+}
+
+func (a *App) serveManagement(ctx context.Context, controller *management.Controller) error {
+	hup, stopHup := a.hangups()
+	defer stopHup()
+	done := make(chan error, 1)
+	go func() { done <- management.ServeController(ctx, controller) }()
+	for {
+		select {
+		case err := <-done:
+			return err
+		case <-ctx.Done():
+			return <-done
+		case <-hup:
+			a.reloadManagementAuth(controller)
+		}
+	}
+}
+
+func (a *App) reloadManagementAuth(controller *management.Controller) {
+	if err := controller.ReloadAuth(); err != nil {
+		fmt.Fprintf(a.Err, "management auth reload refused: %v\n", err)
+		return
+	}
+	fmt.Fprintln(a.Err, "management auth reloaded")
 }
 func (a *App) managementRequest(ctx context.Context, args []string) error {
 	operation := args[0]

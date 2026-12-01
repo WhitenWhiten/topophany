@@ -100,6 +100,11 @@ operator may hold eight. A connection retains the identity that authenticated
 it first. The controller sends at most 64 detailed unauthorized responses per
 second and uses bare HTTP 429 responses beyond that budget.
 
+Send SIGHUP to either a standalone controller or a collector hosting the
+controller to reload the private management auth file. Validated changes
+apply to new requests. A rejected file leaves the active credentials in
+place. Changing the controller's identity or registrations requires a restart.
+
 Create the controller policy; provision a real TLS certificate and private key
 separately. The private key must be a regular private file, not a certificate
 manager's symlink:

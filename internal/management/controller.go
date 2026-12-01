@@ -102,6 +102,7 @@ type Controller struct {
 	mu                sync.Mutex
 	Policy            ControllerPolicy
 	state             controllerState
+	authMu            sync.RWMutex
 	auth              map[string]ManagementPrincipal
 	key               SigningKey
 	private           ed25519.PrivateKey
@@ -131,6 +132,7 @@ func LoadControllerPolicy(path string) (ControllerPolicy, error) {
 	return p, nil
 }
 func NewController(p ControllerPolicy) (*Controller, error) {
+	p.Registrations = slices.Clone(p.Registrations)
 	if p.ObservationSeconds == 0 {
 		p.ObservationSeconds = 300
 	}
@@ -143,15 +145,7 @@ func NewController(p ControllerPolicy) (*Controller, error) {
 	if !p.Enabled || p.Schema != 1 || !config.ID(p.ID) || p.Epoch == 0 || !filepath.IsAbs(p.Data) || len(p.Registrations) > 256 {
 		return nil, errors.New("invalid_control_plane_policy")
 	}
-	b, e := ReadLocal(p.Auth, 1<<20, false, true)
-	if e != nil {
-		return nil, e
-	}
-	var auth Auth
-	if e = Decode(b, &auth, 1<<20); e != nil || auth.Schema != 1 || len(auth.Tokens) < 1 || len(auth.Tokens) > 256 {
-		return nil, errors.New("invalid_management_auth")
-	}
-	b, e = ReadLocal(p.SignKey, 16384, false, true)
+	b, e := ReadLocal(p.SignKey, 16384, false, true)
 	if e != nil {
 		return nil, e
 	}
@@ -163,7 +157,7 @@ func NewController(p ControllerPolicy) (*Controller, error) {
 	if e != nil || len(priv) != ed25519.PrivateKeySize || !config.ID(key.ID) {
 		return nil, errors.New("invalid_control_signing_key")
 	}
-	c := &Controller{Policy: p, auth: map[string]ManagementPrincipal{}, key: key, private: priv, slots: make(chan struct{}, 16), rates: map[string]rate{}, state: controllerState{1, p.ID, p.Epoch, map[string]NodeRecord{}, map[string]int64{}}}
+	c := &Controller{Policy: p, key: key, private: priv, slots: make(chan struct{}, 16), rates: map[string]rate{}, state: controllerState{1, p.ID, p.Epoch, map[string]NodeRecord{}, map[string]int64{}}}
 	for _, v := range p.Registrations {
 		if !config.ID(v.ID) || !config.ID(v.Project) || (v.Role != "worker" && v.Role != "collector") || (v.Role == "worker" && !config.ID(v.Observer)) {
 			return nil, errors.New("invalid_installation_registration")
@@ -173,36 +167,9 @@ func NewController(p ControllerPolicy) (*Controller, error) {
 		}
 		c.state.Nodes[v.ID] = NodeRecord{Registration: v}
 	}
-	for _, v := range auth.Tokens {
-		if !HashOK(v.Hash) || !config.ID(v.Project) {
-			return nil, errors.New("invalid_management_principal")
-		}
-		if _, ok := c.auth[v.Hash]; ok {
-			return nil, errors.New("duplicate_management_principal")
-		}
-		switch v.Role {
-		case "management-agent":
-			r, ok := c.state.Nodes[v.Installation]
-			if !ok || r.Registration.Project != v.Project {
-				return nil, errors.New("invalid_agent_scope")
-			}
-		case "config-publish", "update-publish", "management-read":
-			if len(v.Installations) == 0 || len(v.Installations) > 256 {
-				return nil, errors.New("explicit_installation_scope_required")
-			}
-			for _, id := range v.Installations {
-				r, ok := c.state.Nodes[id]
-				if !ok || r.Registration.Project != v.Project {
-					return nil, errors.New("invalid_operator_scope")
-				}
-			}
-			if v.Installation != "" {
-				return nil, errors.New("invalid_operator_scope")
-			}
-		default:
-			return nil, errors.New("invalid_management_role")
-		}
-		c.auth[v.Hash] = v
+	c.auth, e = readControllerAuth(p)
+	if e != nil {
+		return nil, e
 	}
 	if e = MakePrivateDirectory(p.Data, false); e != nil {
 		return nil, e
@@ -318,6 +285,85 @@ func (w controllerResponse) Write(raw []byte) (int, error) {
 	return w.ResponseWriter.Write(raw)
 }
 
+func readControllerAuth(p ControllerPolicy) (map[string]ManagementPrincipal, error) {
+	b, e := ReadLocal(p.Auth, 1<<20, false, true)
+	if e != nil {
+		return nil, e
+	}
+	var auth Auth
+	if e = Decode(b, &auth, 1<<20); e != nil || auth.Schema != 1 || len(auth.Tokens) < 1 || len(auth.Tokens) > 256 {
+		return nil, errors.New("invalid_management_auth")
+	}
+	registrations := make(map[string]Registration, len(p.Registrations))
+	for _, registration := range p.Registrations {
+		registrations[registration.ID] = registration
+	}
+	tokens := make(map[string]ManagementPrincipal, len(auth.Tokens))
+	for _, v := range auth.Tokens {
+		if !HashOK(v.Hash) || !config.ID(v.Project) {
+			return nil, errors.New("invalid_management_principal")
+		}
+		if _, ok := tokens[v.Hash]; ok {
+			return nil, errors.New("duplicate_management_principal")
+		}
+		switch v.Role {
+		case "management-agent":
+			r, ok := registrations[v.Installation]
+			if !ok || r.Project != v.Project {
+				return nil, errors.New("invalid_agent_scope")
+			}
+		case "config-publish", "update-publish", "management-read":
+			if len(v.Installations) == 0 || len(v.Installations) > 256 {
+				return nil, errors.New("explicit_installation_scope_required")
+			}
+			for _, id := range v.Installations {
+				r, ok := registrations[id]
+				if !ok || r.Project != v.Project {
+					return nil, errors.New("invalid_operator_scope")
+				}
+			}
+			if v.Installation != "" {
+				return nil, errors.New("invalid_operator_scope")
+			}
+		default:
+			return nil, errors.New("invalid_management_role")
+		}
+		tokens[v.Hash] = v
+	}
+	return tokens, nil
+}
+
+// ReloadAuth validates the full local credentials file before publishing it.
+// Requests already admitted may finish under the preceding policy.
+func (c *Controller) ReloadAuth() error {
+	next, err := readControllerAuth(c.Policy)
+	if err != nil {
+		return err
+	}
+	keys := make(map[string]bool, len(next))
+	for _, p := range next {
+		keys[managementRateKey(p)] = true
+	}
+	c.authMu.Lock()
+	c.auth = next
+	c.authMu.Unlock()
+	c.mu.Lock()
+	for key := range c.rates {
+		if !keys[key] {
+			delete(c.rates, key)
+		}
+	}
+	c.mu.Unlock()
+	return nil
+}
+
+func managementRateKey(p ManagementPrincipal) string {
+	if p.Role == "management-agent" {
+		return "agent/" + p.Installation
+	}
+	return p.Hash
+}
+
 func (c *Controller) rejectUnauthenticated(w http.ResponseWriter, status int, code string) {
 	w.Header().Set("Connection", "close")
 	c.rejectionMu.Lock()
@@ -347,15 +393,15 @@ func (c *Controller) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		c.rejectUnauthenticated(w, 401, "management_unauthorized")
 		return
 	}
-	principal, ok := c.auth[secure.Hash(token)]
+	hash := secure.Hash(token)
+	c.authMu.RLock()
+	principal, ok := c.auth[hash]
+	c.authMu.RUnlock()
 	if !ok {
 		c.rejectUnauthenticated(w, 401, "management_unauthorized")
 		return
 	}
-	key := principal.Hash
-	if principal.Role == "management-agent" {
-		key = "agent/" + principal.Installation
-	}
+	key := managementRateKey(principal)
 	if conn, ok := r.Context().Value(managementConnectionKey{}).(*budgetConnection); ok {
 		if !conn.authenticate(key) {
 			w.Header().Set("Connection", "close")

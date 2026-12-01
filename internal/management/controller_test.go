@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -30,6 +31,44 @@ func put(t *testing.T, dir, name string, v any) string {
 		t.Fatal(e)
 	}
 	return path
+}
+
+func TestControllerReloadsAuthWithoutReplacingItsState(t *testing.T) {
+	p, trust, private, _ := fixture(t)
+	dir := t.TempDir()
+	policy := ControllerPolicy{
+		Schema: 1, Enabled: true, ID: trust.ID, Epoch: trust.Epoch, Data: filepath.Join(dir, "control"),
+		Registrations: []Registration{{p.Installation, p.Project, p.Role, p.Observer}},
+	}
+	policy.SignKey = put(t, dir, "signer.json", SigningKey{"one", base64.RawURLEncoding.EncodeToString(private)})
+	old, next := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	auth := func(token, installation string) Auth {
+		return Auth{1, []ManagementPrincipal{{Hash: Digest([]byte(token)), Role: "management-agent", Installation: installation, Project: p.Project}}}
+	}
+	policy.Auth = put(t, dir, "auth.json", auth(old, p.Installation))
+	controller, err := NewController(policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+	status := func(token string) int {
+		r := httptest.NewRequest("GET", "/management/v1/capabilities", nil)
+		r.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		controller.ServeHTTP(w, r)
+		return w.Code
+	}
+	put(t, dir, "auth.json", auth(next, "unregistered"))
+	if err := controller.ReloadAuth(); err == nil || status(old) != 200 || status(next) != 401 {
+		t.Fatal("invalid rotation changed the live policy", err)
+	}
+	put(t, dir, "auth.json", auth(next, p.Installation))
+	if err := controller.ReloadAuth(); err != nil || status(old) != 401 || status(next) != 200 {
+		t.Fatal("valid rotation did not revoke the old credential", err)
+	}
+	if controller.state.Nodes[p.Installation].Registration.ID != p.Installation {
+		t.Fatal("credential rotation changed the installation registry")
+	}
 }
 func TestControllerAgentConfigurationTransaction(t *testing.T) {
 	p, trust, key, _ := fixture(t)

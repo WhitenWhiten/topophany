@@ -362,13 +362,14 @@ func (a *App) serve(parent context.Context, args []string) (retErr error) {
 	if agent != nil {
 		wg.Go(func() { agent.Run(ctx, func(code string) { fmt.Fprintln(a.Err, "management:", code) }) })
 	}
+	var control *management.Controller
 	if *controlPath != "" {
 		policy, err := management.LoadControllerPolicy(*controlPath)
 		if err != nil {
 			return err
 		}
 		if policy.Enabled {
-			control, err := management.NewController(policy)
+			control, err = management.NewController(policy)
 			if err != nil {
 				return err
 			}
@@ -413,6 +414,9 @@ wait:
 			}
 			request.Done <- err
 		case <-hup:
+			if control != nil {
+				a.reloadManagementAuth(control)
+			}
 			if e := reloadTLS(); e != nil {
 				fmt.Fprintf(a.Err, "TLS reload refused: %v\n", e)
 			}
