@@ -240,7 +240,11 @@ func helpFlag(arg string) bool { return arg == "--help" || arg == "-help" || arg
 // control left is the newline between lines, as one in a string is
 // escaped already.
 func printJSON(w io.Writer, v any) error {
-	raw, err := secure.MarshalJSON(v, "  ")
+	return printJSONWithIndent(w, v, "  ")
+}
+
+func printJSONWithIndent(w io.Writer, v any, indent string) error {
+	raw, err := secure.MarshalJSON(v, indent)
 	if err != nil {
 		return err
 	}
@@ -277,13 +281,14 @@ func (a *App) topologyCommand(ctx context.Context, cmd string, args []string) er
 	case "export":
 		return printJSON(a.Out, config.Public(c))
 	case "once":
-		r, e := runner.New(c, *observer, 1, probe.NewRunner(c, *observer).Run, func(v model.Observation) error { return json.NewEncoder(a.Out).Encode(v) })
+		emit := func(v model.Observation) error { return printJSONWithIndent(a.Out, v, "") }
+		r, e := runner.New(c, *observer, 1, probe.NewRunner(c, *observer).Run, emit)
 		if e != nil {
 			return e
 		}
 		batch := func(vs []model.Observation) error {
 			for _, v := range vs {
-				if e := json.NewEncoder(a.Out).Encode(v); e != nil {
+				if e := emit(v); e != nil {
 					return e
 				}
 			}

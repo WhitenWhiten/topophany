@@ -273,6 +273,20 @@ func TestOnceRealLocalHTTP(t *testing.T) {
 	}
 }
 
+func TestOnceJSONLineEscapesTerminalControls(t *testing.T) {
+	var out bytes.Buffer
+	if err := printJSONWithIndent(&out, model.Observation{Detail: "before\u009b\u202eafter"}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if strings.ContainsAny(out.String(), "\u009b\u202e") || strings.Count(out.String(), "\n") != 1 {
+		t.Fatal("observation line contains raw terminal controls or extra line breaks")
+	}
+	var got model.Observation
+	if err := json.Unmarshal(out.Bytes(), &got); err != nil || got.Detail != "before\u009b\u202eafter" {
+		t.Fatal("escaped observation did not round-trip", err)
+	}
+}
+
 type lockedWriter struct {
 	mu sync.Mutex
 	b  bytes.Buffer
