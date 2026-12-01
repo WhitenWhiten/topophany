@@ -34,6 +34,7 @@
 | Stream DNS takes its configured proxy path. UDP with a stream proxy is refused without fallback. | `TestDNSStreamUsesConfiguredProxy` |
 | CNAME, TXT, MX, NS and SRV queries validate their matching records and report counts without storing record text. | `TestDNSRecordTypesAndAssertions` |
 | A metrics check uses exactly one finite selected series and withholds raw labels and credentials. | `TestPrometheusCheckUsesOneSelectedSeriesAndReportsPolicy` |
+| The sing-box check reports mode and configured group selection without exporting private peer names. | `TestSingBoxReadsOnlyClashModeAndSelectedGroup` |
 | Collector readiness reflects durable storage, the incident ledger and the alert queue. Metrics report aggregate capacity and authorization denials. | `TestReadinessAndCollectorMetrics` |
 | Host inode, swap and load assertions can be violated independently. An unavailable reading never passes its assertion. | `TestHostInodeSwapAndLoadThresholds` |
 | Host disk checks evaluate every configured path and keep healthy readings when another path is unavailable. | `TestHostMultipleDiskLimitsRetainIndependentReadings` |

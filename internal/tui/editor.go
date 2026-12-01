@@ -982,7 +982,7 @@ func (m *Model) openForm(kind, id string) {
 		f.add("DNS expected IPs", strings.Join(x.DNS.ExpectedIPs, ", "), fList, "Expected IPv4 or IPv6 answers").when = func(f *Form) bool { return kindIs("dns")(f) && isAddressType(f) }
 		f.add("DNS expected records", editorJSON(x.DNS.ExpectedRecords), fText, "JSON array of expected record values").when = func(f *Form) bool { return kindIs("dns")(f) && !isAddressType(f) }
 		tlsKind := func(f *Form) bool {
-			return slices.Contains([]string{"http", "tls", "dns", "mihomo", "cloudflare", "cloudflared", "prometheus"}, f.val("Kind"))
+			return slices.Contains([]string{"http", "tls", "dns", "mihomo", "cloudflare", "cloudflared", "prometheus", "sing-box"}, f.val("Kind"))
 		}
 		f.add("Server name", x.ServerName, fText, "Certificate hostname and SNI override").when = tlsKind
 		f.add("CA file", x.CAFile, fText, "Trusted CA PEM on the executor").when = tlsKind

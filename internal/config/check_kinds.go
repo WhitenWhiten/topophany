@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/WhitenWhiten/topophany/internal/adapters/prometheus"
+	"github.com/WhitenWhiten/topophany/internal/adapters/singbox"
 	"github.com/WhitenWhiten/topophany/internal/model"
 )
 
@@ -40,6 +41,17 @@ var nativeKinds = []checkKind{
 	{"cloudflared", optionAdapter, false, validateCloudflaredCheck},
 	{"cloudflare", optionAdapter, true, validateCloudflareCheck},
 	{"prometheus", optionAdapter, true, validatePrometheusCheck},
+	{"sing-box", optionAdapter, true, validateSingBoxCheck},
+}
+
+func validateSingBoxCheck(c model.Config, x model.Check) error {
+	if err := HTTPCredentials(c, x); err != nil {
+		return err
+	}
+	if x.Adapter.TokenEnv != "" && !SecretEnvName(x.Adapter.TokenEnv) {
+		return fmt.Errorf("invalid sing-box token environment reference")
+	}
+	return singbox.Validate(x, Target(c, x))
 }
 
 func validatePrometheusCheck(c model.Config, x model.Check) error {

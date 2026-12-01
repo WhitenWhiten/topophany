@@ -142,7 +142,7 @@ func prepareScheduler(c model.Config, observer string, workers int, sink runner.
 		for _, guard := range guards {
 			if e := guard(); e != nil {
 				evidence := "measured"
-				if x.Kind == "host" || x.Kind == "mihomo" || x.Kind == "cloudflare" || x.Kind == "cloudflared" || x.Kind == "tailscale" || x.Kind == "wireguard" || x.Kind == "prometheus" {
+				if x.Kind == "host" || x.Kind == "mihomo" || x.Kind == "cloudflare" || x.Kind == "cloudflared" || x.Kind == "tailscale" || x.Kind == "wireguard" || x.Kind == "prometheus" || x.Kind == "sing-box" {
 					evidence = "reported"
 				}
 				return model.Observation{Check: x.ID, SampledAt: time.Now().UTC(), Outcome: "error", Evidence: evidence, Code: "management_policy_denied", Stage: "setup", Detail: "local management policy refused execution"}

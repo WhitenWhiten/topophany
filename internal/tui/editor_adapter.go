@@ -52,11 +52,16 @@ func editorAdapterFields(f *Form, a model.AdapterOptions, kindIs func(string) fu
 	f.add("Mihomo expected providers", editorJSON(a.ExpectedProviders), fText, "JSON object mapping providers to member names").when = kindIs("mihomo")
 	f.add("Mihomo provider modes", editorJSON(a.ProviderMatchModes), fText, "JSON object mapping providers to matching modes").when = kindIs("mihomo")
 	f.add("Mihomo provider reference", editorJSON(a.ProviderReference), fText, "JSON specification for the independent provider list").when = kindIs("mihomo")
+	f.add("Sing-box mode", a.ExpectedMode, fText, "Expected Clash API mode").when = kindIs("sing-box")
+	f.add("Sing-box group", a.RootProxy, fText, "Optional group whose selection is reported").when = kindIs("sing-box")
+	f.add("Sing-box token env", a.TokenEnv, fText, "Environment variable holding the Clash API token").when = kindIs("sing-box")
 }
 
 func commitEditorAdapter(f *Form, x *model.Check) error {
 	a := &x.Adapter
 	switch x.Kind {
+	case "sing-box":
+		a.TokenEnv, a.RootProxy, a.ExpectedMode = f.val("Sing-box token env"), f.val("Sing-box group"), f.val("Sing-box mode")
 	case "tailscale":
 		a.Peer, a.TailscaleDiagnostic = f.val("Peer"), f.val("Tailscale diagnostic")
 	case "wireguard":

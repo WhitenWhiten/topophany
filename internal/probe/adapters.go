@@ -13,17 +13,16 @@ import (
 	"github.com/WhitenWhiten/topophany/internal/adapters/cloudflare"
 	"github.com/WhitenWhiten/topophany/internal/adapters/cloudflared"
 	"github.com/WhitenWhiten/topophany/internal/adapters/mihomo"
-	"github.com/WhitenWhiten/topophany/internal/adapters/prometheus"
 	"github.com/WhitenWhiten/topophany/internal/adapters/tailscale"
 	"github.com/WhitenWhiten/topophany/internal/adapters/wireguard"
 	"github.com/WhitenWhiten/topophany/internal/config"
 	"github.com/WhitenWhiten/topophany/internal/model"
 )
 
-func (r Runner) prometheus(ctx context.Context, d Dialer, x model.Check, target string, o *model.Observation) error {
+func adapterHTTP(d Dialer, x model.Check, target string) (*http.Client, func(), error) {
 	u, err := url.Parse(target)
 	if err != nil {
-		return local("setup", "invalid_adapter_url")
+		return nil, nil, local("setup", "invalid_adapter_url")
 	}
 	name := u.Hostname()
 	if x.ServerName != "" {
@@ -31,15 +30,25 @@ func (r Runner) prometheus(ctx context.Context, d Dialer, x model.Check, target 
 	}
 	tlsConfig, err := TLSConfig(name, x.CAFile)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	tr := restrictedTransport(tlsConfig, 0)
-	defer tr.CloseIdleConnections()
 	tr.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
 		return d.DialContext(ctx, network, pinned(address, x.ResolveIP))
 	}
 	client := &http.Client{Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	return prometheus.Collect(ctx, client, r.Secret, x, target, o)
+	return client, tr.CloseIdleConnections, nil
+}
+
+func (r Runner) readSoftware(ctx context.Context, d Dialer, x model.Check, target string, o *model.Observation,
+	collect func(context.Context, *http.Client, func(string) (string, error), model.Check, string, *model.Observation) error,
+) error {
+	client, closeClient, err := adapterHTTP(d, x, target)
+	if err != nil {
+		return err
+	}
+	defer closeClient()
+	return collect(ctx, client, r.Secret, x, target, o)
 }
 
 // The supplied transport preserves the check's explicit route and TLS policy.
