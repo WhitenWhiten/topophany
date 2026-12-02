@@ -168,7 +168,7 @@ func (a *App) editLocalChecks(ctx context.Context, cmd string, args []string) er
 		x.WireGuard = &model.WireGuardOptions{Interface: device, Peer: peer}
 	}
 	x.Stale = 3 * x.Interval
-	saved, err := s.Save(ctx, p.Revision, x.Normalized(), local.Auth{Mode: "none"})
+	saved, err := s.Save(ctx, p.Revision, x, local.Auth{Mode: "none"})
 	if err != nil {
 		return err
 	}

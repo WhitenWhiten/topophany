@@ -181,3 +181,32 @@ func TestLocalCLIUsesSavedChecksWithoutACollector(t *testing.T) {
 		t.Fatalf("local remove lost another check: %v\n%s", err, out)
 	}
 }
+
+func TestInvalidLocalAddPreservesExistingChecks(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "local")
+	add := func(id string, options ...string) error {
+		args := append([]string{"local", "add", "--local-root", root, "--id", id}, options...)
+		_, _, err := invoke("", args...)
+		return err
+	}
+	if err := add("working", "--kind", "http", "https://example.invalid/"); err != nil {
+		t.Fatal(err)
+	}
+	list := func() string {
+		t.Helper()
+		out, _, err := invoke("", "local", "list", "--json", "--local-root", root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	before := list()
+	for _, options := range [][]string{{"--kind", "tcp", "missing-port"}, {"--kind", "http", "--interval", "0", "https://example.invalid/"}} {
+		if err := add("candidate", options...); err == nil {
+			t.Fatal("accepted invalid local check", options)
+		}
+		if got := list(); got != before {
+			t.Fatal("rejected local add changed the saved profile")
+		}
+	}
+}

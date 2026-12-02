@@ -997,3 +997,5 @@ require both the target and candidate revisions from review. Named regressions:
 - `TestProfileEditPreservesLastReadableCredentials` verifies that an edit over
   the JSON object limit leaves the previous credentials readable.
   `TestJSONFileLimitIncludesFinalNewline` covers the on-disk byte boundary.
+- `TestInvalidLocalAddPreservesExistingChecks` tries an invalid target and an
+  invalid interval through the CLI. The saved checks and revision survive both.

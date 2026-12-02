@@ -299,6 +299,9 @@ func (s *Store) Save(ctx context.Context, base string, c Check, auth Auth) (Prof
 		old = p.Checks[index]
 	}
 	next := Entry{Check: c.Normalized(), AuthMode: auth.Mode}
+	if err := next.Check.Validate(); err != nil {
+		return p, err
+	}
 	if !c.Engine() && auth.Mode != "none" {
 		return p, fail("invalid_request")
 	}
@@ -309,6 +312,9 @@ func (s *Store) Save(ctx context.Context, base string, c Check, auth Auth) (Prof
 		}
 		next.AuthMode, next.Credential = old.AuthMode, old.Credential
 	case "token":
+		if !validToken(auth.Token) {
+			return p, fail("invalid_request")
+		}
 		next.Credential = newID()
 		b, _ := json.Marshal(credential{Token: auth.Token})
 		if s.Write(filepath.Join(s.Root, "credential-"+next.Credential+".json"), append(b, '\n'), 0600) != nil {
