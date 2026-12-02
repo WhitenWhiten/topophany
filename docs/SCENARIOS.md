@@ -958,3 +958,6 @@ require both the target and candidate revisions from review. Named regressions:
   cannot be read.
 - `TestSourcePagesReuseConnectionsOnlyWithinOneCollection` reads two
   pages per collection and counts one connection for each collection.
+- `TestKumaOrdinarySourceRequiresPublishedMembershipAndUpstreamTime` checks
+  that removing the selected monitor from a published Uptime Kuma page skips
+  the heartbeat download even when other public monitors remain.

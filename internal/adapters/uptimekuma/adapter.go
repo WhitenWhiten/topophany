@@ -142,7 +142,12 @@ func (Adapter) Collect(ctx context.Context, io source.IO, s model.Source, reques
 	}
 	public := map[string]bool{}
 	for _, object := range objects {
-		public[object.ID] = true
+		if wanted[object.ID] {
+			public[object.ID] = true
+		}
+	}
+	if len(public) == 0 {
+		return nil, nil
 	}
 	var page struct {
 		Beats map[string][]beat `json:"heartbeatList"`

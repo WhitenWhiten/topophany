@@ -24,7 +24,7 @@ func TestKumaOrdinarySourceRequiresPublishedMembershipAndUpstreamTime(t *testing
 	}{
 		{"fresh", `{"config":{"published":true},"publicGroupList":[{"monitorList":[{"id":42,"name":"Public"}]}]}`, `{"heartbeatList":{"42":[{"status":0,"time":"2026-11-01 10:00:00"},{"status":1,"time":"2026-11-01 10:00:01.123","ping":19}],"43":[{"status":1,"time":"2026-11-01 10:00:01"}]}}`, 1, ""},
 		{"unpublished", `{"config":{"published":false},"publicGroupList":[]}`, `{}`, 0, "kuma_page_not_published"},
-		{"removed", `{"config":{"published":true},"publicGroupList":[]}`, `{"heartbeatList":{"42":[{"status":1,"time":"2026-11-01 10:00:01"}]}}`, 0, ""},
+		{"removed", `{"config":{"published":true},"publicGroupList":[{"monitorList":[{"id":43}]}]}`, `{}`, 0, ""},
 		{"no heartbeat time", `{"config":{"published":true},"publicGroupList":[{"monitorList":[{"id":42}]}]}`, `{"heartbeatList":{"42":[{"status":1}]}}`, 0, "kuma_heartbeat"},
 		{"duplicate json", `{"config":{"published":true},"config":{"published":false},"publicGroupList":[]}`, `{}`, 0, "kuma_json"},
 	} {
@@ -63,6 +63,9 @@ func TestKumaOrdinarySourceRequiresPublishedMembershipAndUpstreamTime(t *testing
 			}
 			if err != nil || len(readings) != tt.want {
 				t.Fatal(readings, err)
+			}
+			if tt.name == "removed" && pages.Load() != 1 {
+				t.Fatal("downloaded heartbeats without a selected public monitor")
 			}
 			if len(readings) > 0 {
 				r := readings[0].Report
