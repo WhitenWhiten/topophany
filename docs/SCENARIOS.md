@@ -973,3 +973,5 @@ require both the target and candidate revisions from review. Named regressions:
   after sending response headers.
 - `TestHTTPRedirectKeepsConfiguredVirtualHost` keeps a credentialed check's
   Host override on an allowed absolute redirect to the same transport origin.
+- The homepage visibility regression in `site/tests/browser.mjs` keeps one
+  pending globe animation frame across repeated visibility notifications.

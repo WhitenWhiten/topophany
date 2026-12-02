@@ -17,6 +17,28 @@ try {
   const collector = `http://127.0.0.1:${ports.collector}`;
   browser = await chromium.launch({ executablePath: process.env.CHROME || undefined, headless: true });
   const context = await browser.newContext({ viewport: { width: 2200, height: 1600 } });
+  const homepage = await context.newPage();
+  await homepage.addInitScript(() => {
+    const request = window.requestAnimationFrame.bind(window);
+    const cancel = window.cancelAnimationFrame.bind(window);
+    const pending = new Map();
+    window.requestAnimationFrame = (callback) => {
+      const id = request((now) => { pending.delete(id); callback(now); });
+      pending.set(id, callback);
+      return id;
+    };
+    window.cancelAnimationFrame = (id) => { pending.delete(id); cancel(id); };
+    window.pendingFrames = pending;
+  });
+  await homepage.goto(base);
+  await homepage.waitForSelector('.globe.ready');
+  const singleFrame = await homepage.evaluate(() => {
+    for (let i = 0; i < 8; i++) document.dispatchEvent(new Event('visibilitychange'));
+    return pendingFrames.size > 0 && new Set(pendingFrames.values()).size === pendingFrames.size;
+  });
+  assert.ok(singleFrame, 'visibility events must schedule each animation callback only once');
+  await homepage.close();
+  console.log('PASS homepage visibility events keep a single animation loop');
   const watch = () => {
     window.viewerStats = { sent: 0, received: 0, inFlight: 0, peak: 0, frame: null, quitAt: null, quitMs: null };
     // Measure response to the actual key event in the page's clock. Host/CDP

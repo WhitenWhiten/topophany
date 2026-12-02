@@ -80,11 +80,20 @@ function hero() {
 
   if (reduced) { still(); return; }
 
-  let visible = true, start = performance.now(), last = 0;
-  new IntersectionObserver(([e]) => { visible = e.isIntersecting; if (visible) requestAnimationFrame(frame); }).observe(heroEl);
+  const start = performance.now();
+  let visible = false, pending = null, last = 0;
+  function schedule() {
+    if (!visible || document.hidden) {
+      if (pending !== null) cancelAnimationFrame(pending);
+      pending = null;
+    } else if (pending === null) {
+      pending = requestAnimationFrame(frame);
+    }
+  }
   function frame(now) {
+    pending = null;
+    schedule();
     if (!visible || document.hidden) return;
-    requestAnimationFrame(frame);
     // A cell at a time, the world needs no more than 15 frames a second;
     // a drag is followed at the display's own rate.
     if (now - last < (dragging ? 0 : 66)) return;
@@ -94,8 +103,8 @@ function hero() {
     if (developing) developing = wordmark.draw(t);
     if (landReady) globe.draw(t);
   }
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) requestAnimationFrame(frame); });
-  requestAnimationFrame(frame);
+  new IntersectionObserver(([e]) => { visible = e.isIntersecting; schedule(); }).observe(heroEl);
+  document.addEventListener('visibilitychange', schedule);
 }
 
 // ---------------------------------------------------------------- tour
