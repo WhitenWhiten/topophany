@@ -440,11 +440,10 @@ func PublicURL(s string) string { return secure.PublicURL(s) }
 
 // Public returns a deep copy; redaction never modifies executor configuration.
 func Public(c model.Config) model.Config {
-	resolved, err := ResolveAddresses(c)
+	out, err := ResolveAddresses(c)
 	if err != nil {
 		return model.Config{Schema: c.Schema, Project: c.Project}
 	}
-	out := Clone(resolved)
 	for i := range out.Endpoints {
 		out.Endpoints[i].Address = PublicURL(out.Endpoints[i].Address)
 	}
