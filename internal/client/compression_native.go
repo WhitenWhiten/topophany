@@ -20,12 +20,11 @@ func (t gzipTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if err != nil || !strings.EqualFold(resp.Header.Get("Content-Encoding"), "gzip") {
 		return resp, err
 	}
-	z, err := gzip.NewReader(io.LimitReader(resp.Body, model.MaxSnapshotBytes+1))
-	if err != nil {
-		resp.Body.Close()
-		return nil, err
+	wireLimit := int64(model.MaxSnapshotBytes + 1)
+	if resp.StatusCode >= 300 {
+		wireLimit = 4097 // worker errors carry at most 4 KiB of diagnostics
 	}
-	resp.Body = &gzipBody{Reader: z, original: resp.Body}
+	resp.Body = &gzipBody{original: resp.Body, compressed: io.LimitReader(resp.Body, wireLimit)}
 	resp.Header.Del("Content-Encoding")
 	resp.Header.Del("Content-Length")
 	resp.ContentLength = -1
@@ -36,11 +35,22 @@ func (t gzipTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 func (t gzipTransport) CloseIdleConnections() { t.inner.CloseIdleConnections() }
 
 type gzipBody struct {
-	*gzip.Reader
-	original io.ReadCloser
+	original   io.ReadCloser
+	compressed io.Reader
+	reader     *gzip.Reader
+	err        error
 }
 
-func (b *gzipBody) Close() error {
-	_ = b.Reader.Close()
-	return b.original.Close()
+// Defer even the gzip header read until the caller consumes the body. An
+// invalid encoding cannot hide the HTTP status that was already received.
+func (b *gzipBody) Read(p []byte) (int, error) {
+	if b.reader == nil && b.err == nil {
+		b.reader, b.err = gzip.NewReader(b.compressed)
+	}
+	if b.err != nil {
+		return 0, b.err
+	}
+	return b.reader.Read(p)
 }
+
+func (b *gzipBody) Close() error { return b.original.Close() }

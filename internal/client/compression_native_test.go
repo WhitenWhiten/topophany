@@ -7,6 +7,8 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -14,6 +16,51 @@ import (
 
 	"github.com/WhitenWhiten/topophany/internal/model"
 )
+
+func TestViewerRejectionsSurviveUnreadableBodies(t *testing.T) {
+	backup := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("unexpected replica request", r.URL.Path)
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer backup.Close()
+	for _, encoding := range []string{"identity", "gzip"} {
+		t.Run(encoding, func(t *testing.T) {
+			denied := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Encoding", encoding)
+				w.Header().Set("Content-Length", "16")
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = io.WriteString(w, "short")
+			}))
+			defer denied.Close()
+			c := newClient(t, denied.URL, backup.URL)
+			_, _, snapshotErr := c.Snapshot(t.Context(), "")
+			_, _, historyErr := c.History(t.Context(), "check", 1)
+			_, _, rollupErr := c.Rollups(t.Context(), "check", "1h", "1d")
+			for _, err := range []error{snapshotErr, historyErr, rollupErr} {
+				if err == nil || errors.Is(err, ErrNoCollector) || !strings.Contains(err.Error(), "authorization rejected") {
+					t.Fatal("lost HTTP rejection", err)
+				}
+			}
+			for _, event := range c.Diagnostics() {
+				if event.HTTPStatus != 403 || event.Code != "authorization_rejected" {
+					t.Fatal(event)
+				}
+			}
+		})
+	}
+}
+
+func TestViewerErrorReadsHaveTheirOwnBudget(t *testing.T) {
+	body := strings.NewReader(strings.Repeat("x", 32<<10))
+	for _, size := range []int64{-1, body.Size()} {
+		body.Seek(0, io.SeekStart)
+		resp := &http.Response{StatusCode: http.StatusServiceUnavailable, ContentLength: size, Body: io.NopCloser(body)}
+		got, err := readViewerBody(resp, model.MaxSnapshotBytes)
+		if err != nil || len(got) != 0 || body.Size()-int64(body.Len()) > 1025 {
+			t.Fatal("read past error diagnostic budget", len(got), err)
+		}
+	}
+}
 
 func TestGzipSnapshotAndDecodedBudget(t *testing.T) {
 	raw, err := json.Marshal(snapshot())

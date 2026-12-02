@@ -256,8 +256,7 @@ func (c *Client) snapshot(ctx context.Context, observer string, retryBusy bool) 
 			missed.add(ep, unreachable(e))
 			continue
 		}
-		b, e := io.ReadAll(io.LimitReader(resp.Body, model.MaxSnapshotBytes+1))
-		resp.Body.Close()
+		b, e := readViewerBody(resp, model.MaxSnapshotBytes)
 		cancel()
 		if e != nil {
 			missed.add(ep, "answer cut off")
@@ -347,6 +346,24 @@ func (c *Client) snapshot(ctx context.Context, observer string, retryBusy bool) 
 // unreachable, failing or, for a snapshot, stale.
 var ErrNoCollector = errors.New("no configured collector answered")
 
+// Error bodies supply optional diagnostics. Their size or a read failure must
+// not turn an explicit rejection into a transport failure eligible for failover.
+func readViewerBody(resp *http.Response, limit int64) ([]byte, error) {
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusOK {
+		return io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	}
+	const maxDiagnostic = 1024
+	if resp.ContentLength > maxDiagnostic {
+		return nil, nil
+	}
+	b, err := io.ReadAll(io.LimitReader(resp.Body, maxDiagnostic+1))
+	if err != nil || len(b) > maxDiagnostic {
+		return nil, nil
+	}
+	return b, nil
+}
+
 // History is a check's raw samples under its current contract, newest
 // first. Revision is the topology's and Contract the check's, both public.
 type History struct {
@@ -389,8 +406,7 @@ func (c *Client) history(ctx context.Context, check string, limit int, snapshot 
 			missed.add(ep, unreachable(e))
 			continue
 		}
-		b, e := io.ReadAll(io.LimitReader(resp.Body, maxHistoryBytes+1))
-		resp.Body.Close()
+		b, e := readViewerBody(resp, maxHistoryBytes)
 		if e != nil {
 			missed.add(ep, "answer cut off")
 			continue
@@ -502,8 +518,7 @@ func (c *Client) rollups(ctx context.Context, check, step, span string, until ti
 			missed.add(ep, unreachable(e))
 			continue
 		}
-		b, e := io.ReadAll(io.LimitReader(resp.Body, maxRollupBytes+1))
-		resp.Body.Close()
+		b, e := readViewerBody(resp, maxRollupBytes)
 		if e != nil {
 			missed.add(ep, "answer cut off")
 			continue

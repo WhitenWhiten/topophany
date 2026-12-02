@@ -946,3 +946,6 @@ require both the target and candidate revisions from review. Named regressions:
 - `TestReloadRejectsOldAuthorityForEvidenceReads` checks that history,
   rollups and product status require fresh authorization when a reload
   occurs between request admission and evidence capture.
+- `TestViewerRejectionsSurviveUnreadableBodies` preserves an explicit
+  authorization failure across snapshot, history and rollup reads.
+  `TestViewerErrorReadsHaveTheirOwnBudget` bounds optional error diagnostics.

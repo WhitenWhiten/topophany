@@ -66,17 +66,19 @@ func (t diagnosticTransport) RoundTrip(req *http.Request) (*http.Response, error
 	finish := func(readErr error, payload []byte) {
 		event.DurationMS = time.Since(start).Milliseconds()
 		event.ConnectionKnown, event.ConnectionReused = trace.connection()
-		if readErr != nil {
-			event.Code = FailureCode(transportFailure(readErr, "response_read"))
-			event.Stage = "response_read"
-		} else if event.HTTPStatus >= 400 {
+		if event.HTTPStatus >= 400 {
 			var v struct {
 				Error string `json:"error"`
 			}
-			_ = json.Unmarshal(payload, &v)
+			if readErr == nil {
+				_ = json.Unmarshal(payload, &v)
+			}
 			event.ServerCode = model.SafeDeliveryServerCode(v.Error)
 			event.Code = FailureCode(&HTTPError{Status: event.HTTPStatus, Code: event.ServerCode})
 			event.Stage = "http"
+		} else if readErr != nil {
+			event.Code = FailureCode(transportFailure(readErr, "response_read"))
+			event.Stage = "response_read"
 		} else {
 			event.Stage = "complete"
 		}
