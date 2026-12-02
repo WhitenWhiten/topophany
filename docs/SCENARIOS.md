@@ -979,3 +979,6 @@ require both the target and candidate revisions from review. Named regressions:
   configured credential and response limit govern every adapter page read.
 - `TestSavedAuthBindsTrustedCAPath` checks saved Beszel and bearer credentials
   against the direct source's configured CA path before opening a connection.
+- `TestCollectorReadFailureRecoveryAndOwnership` verifies that a monitor stream
+  stays unavailable through an outage following a denied read. A fresh
+  authorized snapshot restores its evidence.

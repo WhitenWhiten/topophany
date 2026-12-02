@@ -149,7 +149,13 @@ func openSource(ctx context.Context, r Request, now func() time.Time) (Source, *
 				in.CollectorRead = &status
 				return in, nil
 			}
-			return monitor.Input{Unavailable: true, CollectorRead: &status}, err
+			// Once a read is rejected, a later outage cannot authorize use
+			// of the old snapshot or its history.
+			if !previous.Unavailable {
+				book = monitor.NewSampleBook(r.Template)
+			}
+			previous = monitor.Input{Unavailable: true, CollectorRead: &status}
+			return previous, err
 		}
 		in := monitor.Input{Snapshot: s, AllSnapshot: all, CollectorRead: &status}
 		// History is read from the collector the snapshot came from, under

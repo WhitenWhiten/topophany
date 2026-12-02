@@ -95,4 +95,15 @@ func TestCollectorReadFailureRecoveryAndOwnership(t *testing.T) {
 	if err == nil || !denied.Unavailable || denied.CollectorRead.State != "error" {
 		t.Fatal("authorization rejection retained live evidence", denied, err)
 	}
+	forbidden.Store(false)
+	unavailable.Store(true)
+	offline, err := src.Fetch(context.Background())
+	if err == nil || !offline.Unavailable || offline.Snapshot.Project != "" || offline.AllSnapshot != nil || len(offline.Samples) != 0 || offline.CollectorRead.LastSuccessAt != recovered.CollectorRead.LastSuccessAt {
+		t.Fatal("outage after rejection revived evidence", offline, err)
+	}
+	unavailable.Store(false)
+	restored, err := src.Fetch(context.Background())
+	if err != nil || restored.Unavailable || restored.Snapshot.Project != c.Project || restored.CollectorRead.State != "ok" {
+		t.Fatal("authorized read failed to restore evidence", restored, err)
+	}
 }
