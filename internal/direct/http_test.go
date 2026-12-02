@@ -3,8 +3,11 @@ package direct
 import (
 	"context"
 	"encoding/json"
+	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -136,6 +139,51 @@ func TestDirectHTTPConsentDoesNotDisableTLSVerification(t *testing.T) {
 			}
 			if err == nil || AsError(err).Code != "tls_error" {
 				t.Fatal("untrusted HTTPS accepted with HTTP consent", err)
+			}
+		})
+	}
+}
+
+func TestSavedAuthBindsTrustedCAPath(t *testing.T) {
+	h := fixtureHub(t)
+	server := httptest.NewTLSServer(h.server.Config.Handler)
+	t.Cleanup(server.Close)
+	dir := t.TempDir()
+	ca := filepath.Join(dir, "source.pem")
+	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, adapter := range []string{"beszel", "komari"} {
+		t.Run(adapter, func(t *testing.T) {
+			store := testStore(t)
+			r := testRequest(h)
+			r.Source.Adapter, r.Source.URL, r.Source.CAFile = adapter, server.URL, ca
+			if adapter == "komari" {
+				r.Auth = Auth{Mode: "token", Token: komariKey}
+				r.Selected = []string{"d4c8d9a1-4ec5-4c1b-9b95-4c1b9b950000"}
+			}
+			cred, connection, err := store.Authenticate(t.Context(), r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			connection.Close()
+			if _, _, err := store.Save(t.Context(), r, cred, []System{{r.Selected[0], "Synthetic"}}); err != nil {
+				t.Fatal(err)
+			}
+			r.Auth = Auth{Mode: "saved"}
+			_, connection, err = store.Authenticate(t.Context(), r)
+			if err != nil {
+				t.Fatal("original trust configuration", err)
+			}
+			connection.Close()
+			for _, changed := range []string{"", filepath.Join(dir, "different.pem")} {
+				r.Source.CAFile = changed
+				if _, conn, err := store.Authenticate(t.Context(), r); err == nil {
+					conn.Close()
+					t.Fatal("reused a saved credential with changed trust")
+				} else if AsError(err).Code != "invalid_request" {
+					t.Fatal("expected the stored trust check before opening a connection", err)
+				}
 			}
 		})
 	}

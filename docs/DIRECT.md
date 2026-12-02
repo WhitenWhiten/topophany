@@ -60,7 +60,8 @@ the revision returned by list/save/remove. The selected ID here is synthetic:
 
 Other auth forms are `{mode:"password",identity,password}`, `{mode:"token",token}`
 and `{mode:"saved"}`. They are strictly exclusive. Saved requires the same existing
-profile/source and Hub URL. Password mode stores the login result, never the
+profile, source, adapter, URL and `ca_file` path. To change the trusted CA path,
+supply explicit authentication when saving the change. Password mode stores the login result, never the
 password; list reports auth_mode=password. Env stores only a reference. Replacing
 an env token with another principal requires explicit reauthentication/save.
 

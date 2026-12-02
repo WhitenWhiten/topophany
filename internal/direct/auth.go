@@ -279,6 +279,21 @@ type Connection interface {
 	Close()
 }
 
+func (s *Store) savedEntry(r Request) (Entry, error) {
+	p, err := s.Load(r.Profile)
+	if err != nil {
+		return Entry{}, err
+	}
+	entry, ok := findEntry(p, r.Source.ID)
+	if !ok {
+		return Entry{}, fail("source_not_found")
+	}
+	if entry.Source.URL != r.Source.URL || entry.Source.Adapter != r.Source.Adapter || entry.Source.CAFile != r.Source.CAFile {
+		return Entry{}, fail("invalid_request")
+	}
+	return entry, nil
+}
+
 func (s *Store) Authenticate(ctx context.Context, r Request) (Credential, Connection, error) {
 	if r.Source.Adapter != "beszel" {
 		return s.authenticateBearer(r)
@@ -286,32 +301,21 @@ func (s *Store) Authenticate(ctx context.Context, r Request) (Credential, Connec
 	if r.Auth.Mode == "anonymous" {
 		return Credential{}, nil, fail("auth_method_unsupported")
 	}
-	h, e := NewHub(r.Source)
-	if e != nil {
-		return Credential{}, nil, e
-	}
 	var saved *Credential
 	if r.Auth.Mode == "saved" {
-		p, e := s.Load(r.Profile)
+		entry, e := s.savedEntry(r)
 		if e != nil {
-			h.Close()
 			return Credential{}, nil, e
-		}
-		entry, ok := findEntry(p, r.Source.ID)
-		if !ok {
-			h.Close()
-			return Credential{}, nil, fail("source_not_found")
-		}
-		if entry.Source.URL != r.Source.URL || entry.Source.Adapter != r.Source.Adapter {
-			h.Close()
-			return Credential{}, nil, fail("invalid_request")
 		}
 		c, e := s.credential(entry.Credential)
 		if e != nil {
-			h.Close()
 			return Credential{}, nil, e
 		}
 		saved = &c
+	}
+	h, e := NewHub(r.Source)
+	if e != nil {
+		return Credential{}, nil, e
 	}
 	c, e := h.authenticate(ctx, r.Auth, saved)
 	if e != nil {

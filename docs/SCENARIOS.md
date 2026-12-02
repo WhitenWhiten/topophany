@@ -977,3 +977,5 @@ require both the target and candidate revisions from review. Named regressions:
   pending globe animation frame across repeated visibility notifications.
 - `TestSourceIOUsesBoundCredentialAndResponseBudget` checks that a source's
   configured credential and response limit govern every adapter page read.
+- `TestSavedAuthBindsTrustedCAPath` checks saved Beszel and bearer credentials
+  against the direct source's configured CA path before opening a connection.

@@ -32,7 +32,7 @@ Old `--profiles` remains exclusively collector client profiles.
 | profile | nonempty config.ID string | required for direct; stable configuration ID |
 | source.id | config.ID, at most 64 bytes | required; clients generate bs- + lowercase UUID hex |
 | source.name / adapter / url | strings | required. Detect support for beszel, komari, cf-server-monitor, nezha and uptime-kuma through capabilities |
-| source.ca_file | string | omitted = empty |
+| source.ca_file | string | omitted = empty. Saved auth requires the stored path. Changing it requires explicit auth. |
 | source.allow_insecure | boolean | omitted = false; true explicitly permits non-loopback HTTP for this source; null or a non-boolean is invalid |
 | source.interval_seconds / timeout_seconds | integers | omitted = 60 / 8; zero is invalid |
 | source.stale_seconds / max_age_seconds | integers | omitted = 180 / 180; zero is invalid |

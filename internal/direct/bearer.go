@@ -78,16 +78,9 @@ func (s *Store) authenticateBearer(r Request) (Credential, Connection, error) {
 	}
 	c := Credential{Mode: r.Auth.Mode, Token: r.Auth.Token, Env: r.Auth.Name}
 	if c.Mode == "saved" {
-		p, err := s.Load(r.Profile)
+		entry, err := s.savedEntry(r)
 		if err != nil {
 			return c, nil, err
-		}
-		entry, ok := findEntry(p, r.Source.ID)
-		if !ok {
-			return c, nil, fail("source_not_found")
-		}
-		if entry.Source.URL != r.Source.URL || entry.Source.Adapter != r.Source.Adapter {
-			return c, nil, fail("invalid_request")
 		}
 		c, err = s.credential(entry.Credential)
 		if err != nil {
