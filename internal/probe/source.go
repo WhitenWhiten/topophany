@@ -123,6 +123,15 @@ func (io *sourceIO) Get(ctx context.Context, s model.Source, page string, header
 		return source.Response{}, source.NewError("transport_error", "source request failed")
 	}
 	defer resp.Body.Close()
+	response := source.Response{RetryAfter: resp.Header.Get("Retry-After"), Status: resp.StatusCode, ContentType: resp.Header.Get("Content-Type")}
+	// Adapters classify redirects and errors by status. Reading arbitrary
+	// error pages could hide an authentication failure or a retry deadline.
+	if resp.StatusCode >= 300 {
+		return response, nil
+	}
+	if resp.ContentLength > maxBytes {
+		return source.Response{}, source.NewError("response_budget", "source response exceeded its byte budget")
+	}
 	body, err := readAtMost(resp.Body, maxBytes)
 	if err != nil {
 		if errors.Is(err, errBodyTooLarge) {
@@ -130,7 +139,8 @@ func (io *sourceIO) Get(ctx context.Context, s model.Source, page string, header
 		}
 		return source.Response{}, source.NewError("transport_error", "source response read failed")
 	}
-	return source.Response{RetryAfter: resp.Header.Get("Retry-After"), Status: resp.StatusCode, ContentType: resp.Header.Get("Content-Type"), Body: body}, nil
+	response.Body = body
+	return response, nil
 }
 
 func (io *sourceIO) sameOrigin(page string) (*url.URL, error) {

@@ -106,7 +106,8 @@ type Reading struct {
 	Report model.ExternalReport
 }
 
-// Response is a bounded HTTP response supplied by the runtime.
+// Response is a bounded HTTP response supplied by the runtime. Redirects
+// and errors carry their status and retry header without an upstream body.
 type Response struct {
 	RetryAfter  string
 	Status      int

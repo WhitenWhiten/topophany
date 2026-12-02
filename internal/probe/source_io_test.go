@@ -19,10 +19,10 @@ type interruptedSourceBody struct{}
 func (interruptedSourceBody) Read([]byte) (int, error) { return 0, syscall.ECONNRESET }
 func (interruptedSourceBody) Close() error             { return nil }
 
-type interruptedSourceTransport struct{}
+type interruptedSourceTransport struct{ status int }
 
-func (interruptedSourceTransport) RoundTrip(*http.Request) (*http.Response, error) {
-	return &http.Response{StatusCode: 200, Body: interruptedSourceBody{}, Header: make(http.Header)}, nil
+func (tr interruptedSourceTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: tr.status, Body: interruptedSourceBody{}, Header: http.Header{"Retry-After": {"25"}}}, nil
 }
 
 func TestSourceBodyReadFailureIsTransportError(t *testing.T) {
@@ -31,12 +31,28 @@ func TestSourceBodyReadFailureIsTransportError(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sio.(*sourceIO).client.Transport = interruptedSourceTransport{}
+	sio.(*sourceIO).client.Transport = interruptedSourceTransport{200}
 	if _, err = sio.Get(context.Background(), src, "", nil, 16); source.Code(err) != "transport_error" {
 		t.Fatalf("body read failure = %v", err)
 	}
 	if _, err = readAtMost(io.LimitReader(strings.NewReader("too long"), 8), 4); err != errBodyTooLarge {
 		t.Fatalf("oversized body = %v", err)
+	}
+}
+
+func TestSourceRejectionsPreserveStatusWithoutReadingErrorPages(t *testing.T) {
+	src := model.Source{ID: "source", Target: "https://probe.invalid/", MaxResponseBytes: 16, MaxPages: 4}
+	sio, err := newSourceIO(model.Config{}, src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sio.Close()
+	for _, status := range []int{401, 403, 429, 503} {
+		sio.(*sourceIO).client.Transport = interruptedSourceTransport{status}
+		resp, err := sio.Get(t.Context(), src, "", nil, 16)
+		if err != nil || resp.Status != status || resp.RetryAfter != "25" || len(resp.Body) != 0 {
+			t.Fatalf("status %d: %+v, %v", status, resp, err)
+		}
 	}
 }
 

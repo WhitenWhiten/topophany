@@ -953,3 +953,6 @@ require both the target and candidate revisions from review. Named regressions:
   samples through enrollment refusal and delivers them after repair.
   `TestPostDoesNotReplayExplicitRejectionWithCutOffBody` keeps the HTTP
   refusal when an observation POST receives an incomplete error body.
+- `TestSourceRejectionsPreserveStatusWithoutReadingErrorPages` keeps the
+  upstream status and retry delay when an external source's error body
+  cannot be read.
