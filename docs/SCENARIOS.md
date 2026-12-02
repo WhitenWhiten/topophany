@@ -1001,3 +1001,5 @@ require both the target and candidate revisions from review. Named regressions:
   invalid interval through the CLI. The saved checks and revision survive both.
 - `TestLocalRollupRequestsSkipProbes` counts zero target requests for local
   rollups and one request for a supported raw history read.
+- `TestHistoryRejectsConflictingModesBeforeConnection` reports mixed raw
+  sample and rollup flags even when the collector has no saved credentials.

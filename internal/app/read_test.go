@@ -29,6 +29,19 @@ import (
 	"github.com/WhitenWhiten/topophany/internal/view"
 )
 
+func TestHistoryRejectsConflictingModesBeforeConnection(t *testing.T) {
+	t.Setenv("TOPO_CREDENTIALS", filepath.Join(t.TempDir(), "absent"))
+	for _, args := range [][]string{
+		{"history", "home-http", "--limit=20", "--span=1h"},
+		{"history", "--step=5m", "home-http", "--limit=2"},
+	} {
+		_, err := at(time.Now(), args...)
+		if err == nil || !strings.Contains(err.Error(), "--limit") || !strings.Contains(err.Error(), "--step") {
+			t.Fatal("conflicting history options reached connection setup", err)
+		}
+	}
+}
+
 // at runs topo with its clock stopped at now.
 func at(now time.Time, args ...string) (string, error) {
 	var out, stderr bytes.Buffer

@@ -258,10 +258,17 @@ func (a *App) read(ctx context.Context, cmd string, args []string, pv *previewed
 		if *span != "" && *step == "" {
 			*step = "1h"
 		}
-		if len(pos) != 1 || *limit < 1 || *limit > 500 {
+		if len(pos) != 1 || !config.ID(pos[0]) || *limit < 1 || *limit > 500 {
 			return errors.New("usage: topo history CHECK [--limit 1..500 | --step 5m|1h|1d [--span 7d]] [--json]")
 		}
 		if *step != "" {
+			var samplesRequested bool
+			f.Visit(func(option *flag.Flag) {
+				samplesRequested = samplesRequested || option.Name == "limit"
+			})
+			if samplesRequested {
+				return errors.New("--limit selects raw samples and cannot be combined with --step or --span")
+			}
 			if _, _, e := layout(*step, *span); e != nil {
 				return e
 			}
