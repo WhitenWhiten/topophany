@@ -186,12 +186,18 @@ func (p *Plan) Build(instance, view string, rows []model.Observation, carries []
 		}
 		states[x.ID] = currentState(x, states[x.ID], now)
 	}
-	return p.buildSnapshot(instance, view, now, states, lastSeen, reported, beats)
+	return p.buildSnapshot(instance, view, now, states, lastSeen, reported, beats, false)
 }
 
 // Build derives current freshness, observer liveness and entity judgments from
 // prepared evidence. It is safe for concurrent readers and returns owned data.
 func (e *Prepared) Build(instance, view string, now time.Time) model.Snapshot {
+	return e.BuildForRevision(instance, view, now, "")
+}
+
+// BuildForRevision omits the public topology when the caller already holds
+// this revision. The projected evidence is identical in both representations.
+func (e *Prepared) BuildForRevision(instance, view string, now time.Time, knownRevision string) model.Snapshot {
 	p := e.plan
 	states := make(map[string]model.CheckState, len(p.checks))
 	external := []model.ExternalBindingView{}
@@ -211,16 +217,19 @@ func (e *Prepared) Build(instance, view string, now time.Time) model.Snapshot {
 		}
 		states[x.ID] = st
 	}
-	snap := p.buildSnapshot(instance, view, now, states, e.lastSeen(now), e.reported, e.beats)
+	snap := p.buildSnapshot(instance, view, now, states, e.lastSeen(now), e.reported, e.beats, knownRevision == p.publicRevision)
 	snap.External = external
 	return snap
 }
 
 // Both entry points supply owned check states. Entity derivation and public
 // projection stay identical without copying diagnostics a second time.
-func (p *Plan) buildSnapshot(instance, view string, now time.Time, allStates map[string]model.CheckState, lastSeen map[string]time.Time, reported map[string]string, beats map[string]model.Heartbeat) model.Snapshot {
+func (p *Plan) buildSnapshot(instance, view string, now time.Time, allStates map[string]model.CheckState, lastSeen map[string]time.Time, reported map[string]string, beats map[string]model.Heartbeat, omitTopology bool) model.Snapshot {
 	c, checks := p.config, p.checks
-	out := model.Snapshot{Schema: model.SnapshotSchema, Version: model.Version, Project: c.Project, Instance: instance, Revision: p.publicRevision, GeneratedAt: now.UTC(), ViewObserver: view, Topology: config.Clone(p.public), Checks: []model.CheckState{}, Nodes: []model.EntityState{}, Endpoints: []model.EntityState{}, Services: []model.EntityState{}, Paths: []model.EntityState{}, Links: []model.EntityState{}, Observers: []model.ObserverState{}, Incidents: []model.Incident{}}
+	out := model.Snapshot{Schema: model.SnapshotSchema, Version: model.Version, Project: c.Project, Instance: instance, Revision: p.publicRevision, GeneratedAt: now.UTC(), ViewObserver: view, TopologyOmitted: omitTopology, Checks: []model.CheckState{}, Nodes: []model.EntityState{}, Endpoints: []model.EntityState{}, Services: []model.EntityState{}, Paths: []model.EntityState{}, Links: []model.EntityState{}, Observers: []model.ObserverState{}, Incidents: []model.Incident{}}
+	if !omitTopology {
+		out.Topology = config.Clone(p.public)
+	}
 	for _, x := range c.Checks {
 		if view == "" || view == x.Observer {
 			out.Checks = append(out.Checks, allStates[x.ID])

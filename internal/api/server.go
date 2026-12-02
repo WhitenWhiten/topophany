@@ -338,12 +338,12 @@ func (s *Server) preparedEvidence(g *generation) *engine.Prepared {
 }
 
 func (s *Server) buildSnapshot(g *generation, view string, now time.Time) model.Snapshot {
-	return s.buildPreparedSnapshot(s.preparedEvidence(g), view, now)
+	return s.buildPreparedSnapshot(s.preparedEvidence(g), view, now, "")
 }
 
 // Add collector-wide evidence in one place for all three snapshot readers.
-func (s *Server) buildPreparedSnapshot(evidence *engine.Prepared, view string, now time.Time) model.Snapshot {
-	snap := evidence.Build(s.Instance, view, now)
+func (s *Server) buildPreparedSnapshot(evidence *engine.Prepared, view string, now time.Time, knownRevision string) model.Snapshot {
+	snap := evidence.BuildForRevision(s.Instance, view, now, knownRevision)
 	if s.Ingress != nil {
 		snap.Ingress = s.Ingress.Summary(now)
 	}

@@ -116,7 +116,7 @@ func (s *Server) snapshotRepresentation(g *generation, view, principal string, c
 	}
 	s.snapshotMisses[principal]++
 	s.snapshotBuilds++
-	snap := s.buildPreparedSnapshot(s.snapshotEvidence, view, s.snapshotAt)
+	snap := s.buildPreparedSnapshot(s.snapshotEvidence, view, s.snapshotAt, knownRevision)
 	usage := model.StorageUsage(s.snapshotStorage)
 	usage.Observers = slices.Clone(usage.Observers)
 	if view != "" {
@@ -142,12 +142,6 @@ func (s *Server) snapshotRepresentation(g *generation, view, principal string, c
 			s.snapshotAvailable[id] = available
 		}
 		snap.Checks[i].Availability = available
-	}
-	// The engine plan has already detached and redacted this generation's
-	// topology and supplied its public revision and check contracts.
-	if omitTopology {
-		snap.Topology = model.Config{}
-		snap.TopologyOmitted = true
 	}
 	raw, err := summaryPublicJSON(snap)
 	if err != nil {
