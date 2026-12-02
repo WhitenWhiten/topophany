@@ -118,14 +118,16 @@ func Catalog() []Metric {
 	}
 	return catalog
 }
-func metric(name string) (Metric, bool) {
-	for _, m := range Catalog() {
-		if m.Name == name {
-			return m, true
-		}
+// Internal lookups reuse the fixed catalog across rows and frames. Catalog
+// still returns an independent slice for capability discovery.
+var metricsByName = func() map[string]Metric {
+	catalog := Catalog()
+	byName := make(map[string]Metric, len(catalog))
+	for _, m := range catalog {
+		byName[m.Name] = m
 	}
-	return Metric{}, false
-}
+	return byName
+}()
 func (t Template) Validate(source string) error {
 	if source == "preview" {
 		source = "client"
@@ -142,7 +144,7 @@ func (t Template) Validate(source string) error {
 			return fmt.Errorf("row %s: invalid or duplicate row ID/label", r.ID)
 		}
 		ids[r.ID] = true
-		m, ok := metric(r.Metric)
+		m, ok := metricsByName[r.Metric]
 		if !ok || !slices.Contains(m.Sources, source) {
 			return fmt.Errorf("row %s: metric %s unsupported by %s", r.ID, r.Metric, source)
 		}

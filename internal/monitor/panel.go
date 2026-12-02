@@ -89,7 +89,7 @@ func Build(c Config, in Input, now time.Time) Panel {
 	cache := map[richKey]Value{}
 	remaining := panelValueBudget
 	for _, r := range c.Template.Rows {
-		m, _ := metric(r.Metric)
+		m := metricsByName[r.Metric]
 		var value Value
 		if m.Visual == "status" || m.Visual == "list" || m.Visual == "card" {
 			key := richKey{metric: r.Metric, selectBy: r.Select, history: r.History == nil || *r.History}
@@ -99,7 +99,7 @@ func Build(c Config, in Input, now time.Time) Panel {
 			var ok bool
 			value, ok = cache[key]
 			if !ok {
-				value = resolve(r, in, now, projection)
+				value = resolve(r, m, in, now, projection)
 				rowBudget := rowValueBudget(r.Metric)
 				value = boundedValue(value, &rowBudget)
 			}
@@ -109,7 +109,7 @@ func Build(c Config, in Input, now time.Time) Panel {
 			// large projection. Exhausted rich rows leave scalars available.
 			cache[key] = value
 		} else {
-			value = resolve(r, in, now, projection)
+			value = resolve(r, m, in, now, projection)
 		}
 		p.Rows = append(p.Rows, value)
 	}
@@ -125,8 +125,7 @@ func missing(v Value, reason string) Value {
 	}
 	return v
 }
-func resolve(r Row, in Input, now time.Time, projection *projection) Value {
-	m, _ := metric(r.Metric)
+func resolve(r Row, m Metric, in Input, now time.Time, projection *projection) Value {
 	v := Value{Row: r, Unit: m.Unit, Text: "unknown", Health: "unknown", Freshness: "fresh"}
 	if in.Unavailable {
 		return missing(v, "source_unavailable")
