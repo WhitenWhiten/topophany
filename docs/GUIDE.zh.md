@@ -9,8 +9,15 @@
 
 ## 首次接入
 
-运行 `topo setup`，选择网站、资源直连，或多地部署。资源直连支持 Beszel、
-Komari 和 CF-Server-Monitor。
+运行 `topo setup`，选择网站、外部来源直连或多地部署。直连支持 Beszel
+（`beszel`）、Komari（`komari`）、CF-Server-Monitor（`cf-server-monitor`）、
+哪吒（`nezha`）和 Uptime Kuma 公开状态页（`uptime-kuma`）。
+
+用 `topo setup --task direct` 填写来源地址和凭据，按列表中的编号选择对象。
+保存后会显示首批上游读数、采样时间，或等待样本的提示。局域网 HTTP 可在向导中
+确认启用，私有 HTTPS 可指定受信 CA PEM。已有来源可用
+`topo setup --task direct --reauth` 更换凭据。 [直连配置](DIRECT.md#connect-a-source-with-the-wizard)
+
 网站也可以直接创建：
 
 ```sh

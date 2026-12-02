@@ -8,14 +8,15 @@ several locations, and how the code is laid out and verified. Start with the
 
 ## Choose a setup task
 
-Run `topo setup` to choose website monitoring, direct resource reads, or
+Run `topo setup` to choose website monitoring, direct source reads, or
 a multi-location deployment. `--task website|direct|network` skips the first
-question. Setup never starts a background service or executes probes.
+question.
 
-Direct setup discovers accessible servers, lets you select IDs, and saves a
-private profile through the same version-checked storage as Data sources in the
-menu bar. Credentials are entered without echo in a terminal; scripts use
-`--credential-file` with a private file. Existing source IDs are not overwritten.
+Direct setup discovers accessible servers and public status-page monitors,
+saves the selected objects to a private profile, and reads their first samples.
+Use `topo setup --task direct --reauth` to update an existing source's credentials.
+See [direct setup](DIRECT.md#connect-a-source-with-the-wizard) for the five
+supported sources, private CAs and LAN HTTP.
 Network setup prepares an installation bundle from a reviewed topology.
 
 ## Start from an adapter template

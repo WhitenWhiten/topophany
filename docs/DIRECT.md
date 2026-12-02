@@ -18,6 +18,30 @@ Komari, CF-Server-Monitor and Nezha report aggregate disk usage. Uptime Kuma
 provides reported monitor status and latency, not host resource metrics. A profile can mix supported
 adapters, with separate credentials, selected nodes and polling per source.
 
+## Connect a source with the wizard
+
+Run `topo setup --task direct` and enter the profile name, source ID, display
+name, adapter and URL. Use the Hub base URL for `beszel`, the server base URL
+for `komari`, the Worker base URL for `cf-server-monitor`, the Dashboard base
+URL for `nezha`, or the published `/status/SLUG` URL for `uptime-kuma`.
+
+The wizard lists the authentication modes for the adapter. Enter secrets at
+the masked prompt or use a private `--credential-file`. The `env` mode takes
+the name of an environment variable. For a private HTTPS CA, enter its PEM
+path at the terminal prompt or pass `--ca-file`. For a LAN HTTP URL,
+explicitly confirm HTTP when prompted or pass `--allow-insecure`.
+
+Choose up to 20 objects using the displayed numbers, such as `#1,#3`, or
+their upstream IDs. After saving the profile, setup reads the selected objects
+from that source and prints the readings with their upstream sample times.
+It reports missing or stale samples and connection errors alongside the saved
+profile.
+
+Run `topo setup --task direct --reauth` to choose an existing profile and
+source ID and supply new authentication. The credential must have access to
+the selected objects. For a changed private CA, pass its new PEM path with
+`--ca-file`.
+
 ## Configure through stdin
 
 `topo sources list --json` lists direct profiles without contacting the network.
@@ -97,8 +121,8 @@ until it expires.
 
 ## HTTP on a LAN or Tailscale network
 
-HTTPS is the default for non-loopback URLs. To use HTTP, explicitly set
-`source.allow_insecure:true` in both inspect and save requests:
+HTTPS is the default for non-loopback URLs. To use HTTP through the JSON API,
+explicitly set `source.allow_insecure:true` in both inspect and save requests:
 
 ```json
 {"id":"km-home","name":"Home Komari","adapter":"komari","url":"http://100.86.138.20:25774","allow_insecure":true,"interval_seconds":30}

@@ -8,11 +8,14 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/WhitenWhiten/topophany/internal/api"
 	"github.com/WhitenWhiten/topophany/internal/client"
 	"github.com/WhitenWhiten/topophany/internal/config"
+	"github.com/WhitenWhiten/topophany/internal/direct"
 )
 
 func TestWebsiteSetupCreatesUsablePrivateEnrollment(t *testing.T) {
@@ -99,44 +102,88 @@ func TestTaskSetupWebsiteAndIncompleteInput(t *testing.T) {
 	}
 }
 
-func TestTaskSetupDirectDiscoversAndSavesWithoutPolling(t *testing.T) {
+func TestTaskSetupDirectReadsSelectedSampleAndReauthenticates(t *testing.T) {
 	const id = "d4c8d9a1-4ec5-4c1b-9b95-4c1c8f930b0d"
 	const secret = "synthetic-setup-api-key"
-	calls := 0
+	const replacement = "replacement-setup-api-key"
+	sampledAt := time.Now().UTC().Truncate(time.Second)
+	var discoveries, reads atomic.Int32
+	var rotated atomic.Bool
 	h := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls++
-		if r.Method != "GET" || r.URL.Path != "/api/admin/client/list" || r.Header.Get("Authorization") != "Bearer "+secret {
-			t.Error("unexpected discovery request", r.URL.Path)
-			w.WriteHeader(403)
+		wanted := secret
+		if rotated.Load() {
+			wanted = replacement
+		}
+		if r.Method != "GET" || r.Header.Get("Authorization") != "Bearer "+wanted {
+			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(w, `[{"uuid":%q,"name":"Test server"}]`, id)
+		switch r.URL.Path {
+		case "/api/admin/client/list":
+			discoveries.Add(1)
+			fmt.Fprintf(w, `[{"uuid":%q,"name":"Test server"}]`, id)
+		case "/api/recent/" + id:
+			reads.Add(1)
+			fmt.Fprintf(w, `{"status":"success","data":[{"uuid":%q,"updated_at":%q,"cpu":{"usage":25}}]}`, id, sampledAt.Format(time.RFC3339))
+		default:
+			t.Error("unexpected source request", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
 	}))
 	defer h.Close()
 	root := filepath.Join(t.TempDir(), "direct")
-	token := filepath.Join(t.TempDir(), "token")
-	if err := os.WriteFile(token, []byte(secret), 0600); err != nil {
-		t.Fatal(err)
+	token := credentialFile(t, secret)
+	input := strings.Join([]string{"desktop", "km", "Home Komari", "komari", h.URL, "token", "#1", ""}, "\n")
+	args := []string{"setup", "--task", "direct", "--direct-root", root}
+	out, diag, err := invoke(input, append(args, "--credential-file", token)...)
+	if err != nil || !strings.Contains(out, "#1  Test server") ||
+		!strings.Contains(out, "Test server reported at "+sampledAt.Format(time.RFC3339)) ||
+		!strings.Contains(out, "CPU 25.0%") || strings.Contains(out+diag, secret) {
+		t.Fatalf("setup output %q, diagnostics %q, error %v", out, diag, err)
 	}
-	input := strings.Join([]string{"desktop", "km", "Home Komari", "komari", h.URL, "token", id, ""}, "\n")
-	out, diag, err := invoke(input, "setup", "--task", "direct", "--direct-root", root, "--credential-file", token)
+	if discoveries.Load() != 1 || reads.Load() != 1 {
+		t.Fatalf("expected one discovery and one read, got %d and %d", discoveries.Load(), reads.Load())
+	}
+	store, err := direct.NewStore(root)
 	if err != nil {
 		t.Fatal(err)
 	}
+	before, err := store.Load("desktop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = invoke(input, args...); err == nil || !strings.Contains(err.Error(), "--reauth") {
+		t.Fatal("setup did not direct an existing source to reauthentication", err)
+	}
+	reauth := "desktop\nkm\ntoken\n"
+	rotated.Store(true)
+	if _, _, err = invoke(reauth, append(args, "--reauth", "--credential-file", token)...); err == nil ||
+		direct.AsError(err).Code != "auth_required" || !strings.Contains(err.Error(), "has not expired") {
+		t.Fatal("expired credential was not diagnosed", err)
+	}
+	afterFailure, err := store.Load("desktop")
+	if err != nil || afterFailure.Revision != before.Revision {
+		t.Fatal("failed reauthentication changed the profile revision", err)
+	}
+	out, diag, err = invoke(reauth, append(args, "--reauth", "--credential-file", credentialFile(t, replacement))...)
+	if err != nil || !strings.Contains(out, "CPU 25.0%") || strings.Contains(out+diag, replacement) ||
+		discoveries.Load() != 2 || reads.Load() != 2 {
+		t.Fatalf("reauthentication output %q, diagnostics %q, error %v", out, diag, err)
+	}
+	after, err := store.Load("desktop")
+	if err != nil || after.Revision == before.Revision || len(after.Sources) != 1 ||
+		after.Sources[0].Source != before.Sources[0].Source || !slices.Equal(after.Sources[0].Nodes, before.Sources[0].Nodes) {
+		t.Fatal("reauthentication did not preserve the source and selected nodes", err)
+	}
+
 	exported := filepath.Join(t.TempDir(), "collector.json")
 	exportOut, _, exportErr := invoke("", "sources", "export", "--profile", "desktop", "--direct-root", root, "--output", exported)
-	if exportErr != nil || strings.Contains(exportOut, secret) {
+	if exportErr != nil || strings.Contains(exportOut, replacement) {
 		t.Fatal(exportOut, exportErr)
 	}
 	migrated, exportErr := config.Load(exported)
 	if exportErr != nil || migrated.Nodes[0].ID != "km."+id || !migrated.Checks[0].Disabled || migrated.Sources[0].CredentialEnv == "TOPO_DIRECT_RESOLVED" {
 		t.Fatal(migrated, exportErr)
-	}
-	if calls != 1 || strings.Contains(out+diag, secret) {
-		t.Fatal("unexpected requests or secret disclosure")
-	}
-	if _, _, err := invoke(input, "setup", "--task", "direct", "--direct-root", root, "--credential-file", token); err == nil {
-		t.Fatal("replaced existing source")
 	}
 }

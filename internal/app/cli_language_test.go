@@ -79,7 +79,7 @@ func TestSetupAndReleaseHelpLanguage(t *testing.T) {
 			if strings.Contains(stderr.String(), "Profile name") || stderr.Len() == 0 {
 				t.Fatal(stderr.String())
 			}
-			for _, prompt := range []string{"Authentication (anonymous)", "Authentication (token)"} {
+			for _, prompt := range []string{"Authentication (%s)", "Allow unencrypted HTTP for this source (y/N)", "Trusted CA PEM path (blank for system trust)"} {
 				if cliText(prompt) == prompt {
 					t.Fatal("untranslated prompt", prompt)
 				}

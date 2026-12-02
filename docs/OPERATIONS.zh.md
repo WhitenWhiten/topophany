@@ -184,7 +184,11 @@ sync 会重放所有保留且契约匹配的原始样本，不以目标原始历
 隐藏输入，非终端运行用 `--credential-file PRIVATE_FILE`。服务器 ID 为数字字符串。
 Kuma 使用 `uptime-kuma`、已发布的 `https://kuma.example.com/status/SLUG` 和
 `anonymous`；不接受账户密码或令牌，私有或未发布页面不能用此适配器。
-按向导列出的上游 ID 选择监控项并保存，再运行：
+按向导列出的名称和编号选择监控项，例如 `#1,#3`，也可输入上游 ID。保存后
+向导会读取首批样本。私有 CA 可通过向导填写或通过 `--ca-file` 指定。
+局域网 HTTP 需要在向导中确认，或在命令中加 `--allow-insecure`。
+哪吒 Token 需要更换时，运行 `topo setup --task direct --reauth`，填写原配置
+名称和来源 ID。打开或导出已保存的配置：
 
 ```sh
 topo --source direct --profile PROFILE_ID

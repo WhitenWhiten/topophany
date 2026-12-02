@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Direct setup discovers and numbers selectable objects, supports per-source
+  HTTP consent and private CAs, and shows the first upstream samples. Use
+  `topo setup --task direct --reauth` to update a saved source's credentials.
+
 ## [1.7.1] - 2026-12-01
 
 This release delivers a major reliability, observability and operations upgrade
@@ -33,7 +37,7 @@ ergonomics and native platform deployment. See the
   - Generic `prometheus` / OpenMetrics sample selection and threshold
     assertions.
   - External source adapters for Nezha Dashboard agent reports (`nezha`) and
-    public Uptime Kuma status pages (`uptimekuma`).
+    public Uptime Kuma status pages (`uptime-kuma`).
 - **Alerting and incident lifecycle**:
   - Nine new notification channels (`telegram`, `bark`, `feishu`, `wecom`,
     `dingtalk`, `gotify`, `pushover`, `pagerduty`, `smtp`), custom JSON
