@@ -133,13 +133,13 @@ func resolve(r Row, m Metric, in Input, now time.Time, projection *projection) V
 	if m.Visual == "status" || m.Visual == "list" || m.Visual == "card" {
 		return projection.resolve(v)
 	}
-	s := projection.scalarSnapshot()
 	if strings.HasPrefix(r.Metric, "delivery.") {
 		return deliveryValue(v, in.Delivery, now)
 	}
 	if strings.HasPrefix(r.Metric, "resource.") {
 		return projection.resourceMetric(v, m)
 	}
+	s := projection.scalarSnapshot()
 	if s.GeneratedAt.IsZero() || s.GeneratedAt.After(now.Add(model.SampleClockAhead)) || view.Expired(s, now) {
 		v.Freshness = "stale"
 		return missing(v, "source_expired")

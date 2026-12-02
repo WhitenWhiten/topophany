@@ -129,6 +129,7 @@ func Catalog() []Metric {
 	}
 	return catalog
 }
+
 // Internal lookups reuse the fixed catalog across rows and frames. Catalog
 // still returns an independent slice for capability discovery.
 var metricsByName = func() map[string]Metric {
@@ -139,6 +140,7 @@ var metricsByName = func() map[string]Metric {
 	}
 	return byName
 }()
+
 func (t Template) Validate(source string) error {
 	if source == "preview" {
 		source = "client"
