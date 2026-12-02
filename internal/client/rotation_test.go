@@ -15,6 +15,21 @@ import (
 	"github.com/WhitenWhiten/topophany/internal/testkit"
 )
 
+func TestPostDoesNotReplayExplicitRejectionWithCutOffBody(t *testing.T) {
+	for _, status := range []int{401, 403, 429} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Length", "12")
+			w.WriteHeader(status)
+		}))
+		batch := model.Batch{Observations: []model.Observation{{ID: "home.boot.1"}}}
+		event, err := PostBatchDetailed(t.Context(), server.Client(), Endpoint{URL: server.URL, Token: token}, batch)
+		server.Close()
+		if err == nil || event.Attempts != 1 || event.HTTPStatus != status || event.Stage != "http" {
+			t.Fatalf("HTTP %d: %+v %v", status, event, err)
+		}
+	}
+}
+
 func TestPostRotationRetryPreservesSamplesAndIsBounded(t *testing.T) {
 	for _, alwaysClose := range []bool{false, true} {
 		t.Run(map[bool]string{true: "bounded", false: "recovered"}[alwaysClose], func(t *testing.T) {

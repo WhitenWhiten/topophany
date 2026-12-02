@@ -949,3 +949,7 @@ require both the target and candidate revisions from review. Named regressions:
 - `TestViewerRejectionsSurviveUnreadableBodies` preserves an explicit
   authorization failure across snapshot, history and rollup reads.
   `TestViewerErrorReadsHaveTheirOwnBudget` bounds optional error diagnostics.
+- `TestEnrollmentRejectionsKeepQueuedSamplesAndStopAliasRetries` retains
+  samples through enrollment refusal and delivers them after repair.
+  `TestPostDoesNotReplayExplicitRejectionWithCutOffBody` keeps the HTTP
+  refusal when an observation POST receives an incomplete error body.

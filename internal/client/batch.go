@@ -20,9 +20,13 @@ type HTTPError struct {
 	Status     int
 	Code       string
 	RetryAfter time.Duration
+	identity   bool // an enrollment GET cannot reject a queued sample
 }
 
 func (e *HTTPError) Error() string {
+	if e.identity {
+		return fmt.Sprintf("collector identity request returned HTTP %d", e.Status)
+	}
 	return fmt.Sprintf("collector HTTP %d: %s", e.Status, safeHTTPCode(e.Code))
 }
 func safeHTTPCode(code string) string {
@@ -109,7 +113,12 @@ func postBatchAttempt(ctx context.Context, h *http.Client, ep Endpoint, b model.
 	defer resp.Body.Close()
 	payload, err := io.ReadAll(io.LimitReader(resp.Body, 4097))
 	if err != nil {
-		return event, transportFailure(err, "response_read")
+		switch resp.StatusCode {
+		case http.StatusUnauthorized, http.StatusForbidden, http.StatusTooManyRequests:
+			payload = nil // an incomplete diagnostic cannot authorize replay of the POST
+		default:
+			return event, transportFailure(err, "response_read")
+		}
 	}
 	if resp.StatusCode != 202 {
 		var v struct {

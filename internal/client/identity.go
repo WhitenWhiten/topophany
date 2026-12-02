@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/WhitenWhiten/topophany/internal/config"
 )
@@ -33,15 +34,15 @@ func IdentifyWorker(ctx context.Context, h *http.Client, ep Endpoint, project st
 		return info, transportFailure(err, trace.current())
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return info, &HTTPError{Status: resp.StatusCode, identity: true, RetryAfter: retryAfter(resp.Header.Get("Retry-After"), time.Now())}
+	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, 4097))
 	if err != nil {
 		return info, transportFailure(err, "response_read")
 	}
-	if resp.StatusCode != 200 {
-		return info, &HTTPError{Status: resp.StatusCode, Code: "identity_unavailable"}
-	}
 	if len(b) > 4096 || json.Unmarshal(b, &info) != nil || info.Project != project || !config.ID(info.Observer) || len(info.CollectorID) != 64 || strings.Trim(info.CollectorID, "0123456789abcdef") != "" {
-		return info, errors.New("authenticated collector identity missing or mismatched; upgrade collector and verify project")
+		return info, &Failure{Stage: "identity", Code: "collector_identity_mismatch"}
 	}
 	if ep.CollectorID != "" && ep.CollectorID != info.CollectorID {
 		return info, &Failure{Stage: "identity", Code: "collector_identity_mismatch"}
@@ -74,7 +75,6 @@ func resolveDeliveryTargets(ctx context.Context, p Profile, allowUnavailable boo
 		var identity WorkerIdentity
 		addresses := append([]string{ep.URL}, ep.AlternateURLs...)
 		var last error
-		var incompatible error
 		for _, address := range addresses {
 			candidate := ep
 			candidate.URL = address
@@ -87,7 +87,11 @@ func resolveDeliveryTargets(ctx context.Context, p Profile, allowUnavailable boo
 			if err != nil {
 				last = err
 				if !identityUnavailable(err) {
-					incompatible = err
+					return out, notes, errors.New("cannot authenticate delivery target identity: " + safeIdentityError(err))
+				}
+				var response *HTTPError
+				if errors.As(err, &response) && response.Status == http.StatusTooManyRequests {
+					break
 				}
 				continue
 			}
@@ -103,13 +107,10 @@ func resolveDeliveryTargets(ctx context.Context, p Profile, allowUnavailable boo
 			identity.CollectorID = ep.CollectorID
 		}
 		if identity.CollectorID == "" {
-			if allowUnavailable && incompatible == nil && identityUnavailable(last) {
+			if allowUnavailable && identityUnavailable(last) {
 				out.Servers = append(out.Servers, ep)
 				notes = append(notes, "collector identity deferred until delivery; observations remain queued for this endpoint")
 				continue
-			}
-			if incompatible != nil {
-				last = incompatible
 			}
 			return out, notes, errors.New("cannot authenticate delivery target identity; check connectivity/credentials or upgrade collector: " + safeIdentityError(last))
 		}

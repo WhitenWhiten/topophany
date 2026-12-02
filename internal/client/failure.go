@@ -125,6 +125,9 @@ func FailureDetail(err error) (stage, serverCode string, status int, retry time.
 	var h *HTTPError
 	if errors.As(err, &h) {
 		stage = "http"
+		if h.identity {
+			stage = "identity"
+		}
 		serverCode = model.SafeDeliveryServerCode(h.Code)
 		status = h.Status
 		retry = h.RetryAfter

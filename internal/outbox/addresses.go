@@ -29,7 +29,7 @@ func (d *Delivery) post(ctx context.Context, dest *destination, b model.Batch) e
 		if ep.CollectorID != "" || d.VerifyObserver != "" {
 			info, err := client.IdentifyWorker(ctx, credentials.http, candidate, d.Project)
 			if err == nil && d.VerifyObserver != "" && info.Observer != d.VerifyObserver {
-				err = &client.Failure{Stage: "identity", Code: "worker_identity_mismatch"}
+				err = &client.Failure{Stage: "identity", Code: "collector_identity_mismatch"}
 			}
 			if err != nil {
 				stage, server, status, retry := client.FailureDetail(err)
@@ -38,6 +38,9 @@ func (d *Delivery) post(ctx context.Context, dest *destination, b model.Batch) e
 				attempt = combineAttempts(attempt, event)
 				dest.attempt = attempt
 				last = err
+				if !retryAddress(err) || ctx.Err() != nil {
+					return err
+				}
 				continue
 			}
 			if ep.CollectorID == "" {

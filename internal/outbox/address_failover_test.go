@@ -7,13 +7,73 @@ import (
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
+	"strconv"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/WhitenWhiten/topophany/internal/client"
 	"github.com/WhitenWhiten/topophany/internal/config"
 	"github.com/WhitenWhiten/topophany/internal/testkit"
 )
+
+func TestEnrollmentRejectionsKeepQueuedSamplesAndStopAliasRetries(t *testing.T) {
+	for _, status := range []int{401, 403, 404, 429} {
+		t.Run(strconv.Itoa(status), func(t *testing.T) {
+			cfg := testkit.Config()
+			good, st := collector(t, cfg, nil)
+			var aliases atomic.Int32
+			alias := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				aliases.Add(1)
+				w.WriteHeader(503)
+			}))
+			defer alias.Close()
+			var repaired atomic.Bool
+			target, _ := url.Parse(good.URL)
+			proxy := httputil.NewSingleHostReverseProxy(target)
+			primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if repaired.Load() {
+					proxy.ServeHTTP(w, r)
+					return
+				}
+				if r.URL.Path != "/v1/worker" {
+					t.Error("sample submitted before enrollment")
+				}
+				w.Header().Set("Retry-After", "20")
+				w.Header().Set("Content-Length", "12")
+				w.WriteHeader(status)
+			}))
+			defer primary.Close()
+			p := client.Profile{Project: cfg.Project, Servers: []client.Endpoint{{URL: primary.URL, AlternateURLs: []string{alias.URL}, CollectorID: st.CollectorID(), Token: workerToken}}}
+			if _, _, err := client.ResolveAvailableDeliveryTargets(t.Context(), p); (err == nil) != (status == 429) {
+				t.Fatalf("pinned enrollment HTTP %d: %v", status, err)
+			}
+			d, err := NewDelivery(p, config.Revision(cfg))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer d.Close()
+			q := queue(t)
+			if err = q.Add(makeBatch(1), d.Recipients()); err != nil {
+				t.Fatal(err)
+			}
+			now := time.Now()
+			d.Now = func() time.Time { return now }
+			r := d.Tick(t.Context(), q, nil)[0]
+			if n, _ := q.Stats(); n != 1 || r.Quarantined != 0 || r.Diagnostic.HTTPStatus != status || r.Diagnostic.Stage != "identity" || aliases.Load() != 0 {
+				t.Fatalf("enrollment failure changed queue or retried an alias: %+v items=%d aliases=%d", r, n, aliases.Load())
+			}
+			if got := d.Statuses()[0].RetryAt; got.Before(now.Add(20 * time.Second)) {
+				t.Fatal("did not honor Retry-After", got)
+			}
+			repaired.Store(true)
+			now = now.Add(time.Minute)
+			if r = d.Tick(t.Context(), q, nil)[0]; r.Accepted != 1 || r.Error != "" {
+				t.Fatal("repair did not deliver the pending sample", r)
+			}
+		})
+	}
+}
 
 func TestAliasGatewayFailoverPreservesRecipientRejections(t *testing.T) {
 	for _, tc := range []struct {

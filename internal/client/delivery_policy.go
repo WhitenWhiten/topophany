@@ -16,7 +16,7 @@ const (
 func (e *HTTPError) DeliveryAction() DeliveryAction {
 	// The collector distinguishes a revoked credential from a sample naming a
 	// removed/foreign check. Only the latter explicitly rejects the payload.
-	if e.Status == 403 && e.Code == "observer_scope_violation" {
+	if !e.identity && e.Status == 403 && e.Code == "observer_scope_violation" {
 		return RejectSample
 	}
 
@@ -27,8 +27,9 @@ func (e *HTTPError) DeliveryAction() DeliveryAction {
 	case httpfailure.Authentication, httpfailure.Permission:
 		return WaitForAuthorization
 	case httpfailure.Rejected:
-		return RejectSample
-	default:
-		return RetryDelivery
+		if !e.identity {
+			return RejectSample
+		}
 	}
+	return RetryDelivery
 }
