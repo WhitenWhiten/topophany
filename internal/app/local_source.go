@@ -58,9 +58,6 @@ func (a *App) localReader(s *local.Session) reader {
 			}
 			return client.History{}, "", errors.New("unknown local check")
 		},
-		rollups: func(context.Context, string, string, string) (client.Rollups, string, error) {
-			return client.Rollups{}, "", errors.New("local checks keep samples only for the current session")
-		},
 	}
 }
 

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -208,5 +209,27 @@ func TestInvalidLocalAddPreservesExistingChecks(t *testing.T) {
 		if got := list(); got != before {
 			t.Fatal("rejected local add changed the saved profile")
 		}
+	}
+}
+
+func TestLocalRollupRequestsSkipProbes(t *testing.T) {
+	var hits atomic.Int32
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer site.Close()
+	root := filepath.Join(t.TempDir(), "local")
+	if _, _, err := invoke("", "local", "add", "--local-root", root, "--id", "website", site.URL); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"history", "website", "--source", "local", "--local-root", root, "--json"}
+	for _, option := range []string{"--step=1h", "--span=24h"} {
+		if _, _, err := invoke("", append(args, option)...); err == nil || !strings.Contains(err.Error(), "--limit") || hits.Load() != 0 {
+			t.Fatal("local rollup started a probe or omitted the raw history option", err, hits.Load())
+		}
+	}
+	if _, _, err := invoke("", append(args, "--limit=1")...); err != nil || hits.Load() != 1 {
+		t.Fatal("local raw history did not read its sample", err, hits.Load())
 	}
 }

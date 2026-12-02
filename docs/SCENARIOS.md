@@ -999,3 +999,5 @@ require both the target and candidate revisions from review. Named regressions:
   `TestJSONFileLimitIncludesFinalNewline` covers the on-disk byte boundary.
 - `TestInvalidLocalAddPreservesExistingChecks` tries an invalid target and an
   invalid interval through the CLI. The saved checks and revision survive both.
+- `TestLocalRollupRequestsSkipProbes` counts zero target requests for local
+  rollups and one request for a supported raw history read.

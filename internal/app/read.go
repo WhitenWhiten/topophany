@@ -276,6 +276,9 @@ func (a *App) read(ctx context.Context, cmd string, args []string, pv *previewed
 	}
 	var r reader
 	if pv == nil && *mode.source == "local" {
+		if cmd == "history" && *step != "" {
+			return errors.New("local history keeps raw samples for the current session. Use --limit to read them")
+		}
 		s, err := openLocal(ctx, *mode.localRoot, *observer)
 		if err != nil {
 			return err
