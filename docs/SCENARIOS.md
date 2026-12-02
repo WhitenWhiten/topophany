@@ -940,3 +940,6 @@ require both the target and candidate revisions from review. Named regressions:
   fragment must pass the private-file permission or Windows DACL check.
 - `TestConfigCloneDetachesEveryMutableField` changes the CPU, memory and disk
   thresholds in a topology copy and verifies the original values survive.
+- `TestWeightedPruningKeepsNewestRowsInOrder` expires old samples while
+  reducing one observer's share. Interleaved rows of other observers retain
+  their order, counts and storage accounting.

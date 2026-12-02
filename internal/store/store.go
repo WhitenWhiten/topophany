@@ -779,44 +779,23 @@ func (s *Store) prune() {
 	}
 }
 
-// pruneHistory removes only the expired/overflow prefix for a global quota.
-// Weighted allocations select their newest rows in one pass when over quota.
+// pruneHistory removes expired rows and the oldest rows over each quota.
 func (s *Store) pruneHistory(cutoff time.Time) {
-	start := 0
-	if len(s.options.Observers) == 0 && s.historyCounts != nil {
-		start = max(0, len(s.rows)-s.options.MaxHistory)
-		start = max(start, sort.Search(len(s.rows), func(i int) bool { return !s.rows[i].SampledAt.Before(cutoff) }))
-		for _, v := range s.rows[:start] {
-			s.releaseRow(v.ID)
-			s.historyCounts[v.Observer]--
-			if s.historyCounts[v.Observer] == 0 {
-				delete(s.historyCounts, v.Observer)
-			}
+	if s.historyCounts == nil {
+		s.historyCounts = make(map[string]int)
+		for i := range s.rows {
+			s.historyCounts[s.rows[i].Observer]++
 		}
-	} else {
-		// Select newest rows within each observer's allocation. Release only
-		// evicted owners; accounting no longer rebuilds a full live-ID set.
-		counts := map[string]int{}
-		start = len(s.rows)
-		for i := len(s.rows) - 1; i >= 0; i-- {
-			v := s.rows[i]
-			limit := s.options.MaxHistory
-			if len(s.options.Observers) > 0 {
-				limit = int(s.options.share(int64(limit), v.Observer))
-			}
-			count := len(s.rows) - start
-			if len(s.options.Observers) > 0 {
-				count = counts[v.Observer]
-			}
-			if !v.SampledAt.Before(cutoff) && count < limit {
-				start--
-				s.rows[start] = v
-				counts[v.Observer]++
-			} else {
-				s.releaseRow(v.ID)
-			}
-		}
-		s.historyCounts = counts
+	}
+	start := sort.Search(len(s.rows), func(i int) bool { return !s.rows[i].SampledAt.Before(cutoff) })
+	if len(s.options.Observers) == 0 {
+		start = max(start, len(s.rows)-s.options.MaxHistory)
+	}
+	for i := range start {
+		s.releaseHistoryRow(&s.rows[i])
+	}
+	if len(s.options.Observers) > 0 {
+		start += s.pruneObserverOverflow(s.rows[start:])
 	}
 	if start > 0 {
 		s.version++
@@ -832,6 +811,43 @@ func (s *Store) pruneHistory(cutoff time.Time) {
 		s.rowsCapacity = cap(s.rows)
 	}
 	s.historyDirty = false
+}
+
+func (s *Store) releaseHistoryRow(v *model.Observation) {
+	s.releaseRow(v.ID)
+	if s.historyCounts[v.Observer]--; s.historyCounts[v.Observer] == 0 {
+		delete(s.historyCounts, v.Observer)
+	}
+}
+
+// Compact only as far as the last eviction. Keep the ordered suffix in place
+// so admitting one sample at capacity need not visit the entire history.
+func (s *Store) pruneObserverOverflow(rows []model.Observation) int {
+	excess := map[string]int{}
+	total := 0
+	for id, count := range s.historyCounts {
+		limit := int(s.options.share(int64(s.options.MaxHistory), id))
+		if count > limit {
+			excess[id] = count - limit
+			total += excess[id]
+		}
+	}
+	kept := 0
+	for read, removed := 0, 0; removed < total; read++ {
+		v := &rows[read]
+		if excess[v.Observer] > 0 {
+			excess[v.Observer]--
+			s.releaseHistoryRow(v)
+			removed++
+			continue
+		}
+		if kept != read {
+			rows[kept] = *v
+		}
+		kept++
+	}
+	copy(rows[total:total+kept], rows[:kept])
+	return total
 }
 
 func (s *Store) allRows() []model.Observation {
