@@ -64,3 +64,33 @@ func TestParseSpanBounds(t *testing.T) {
 		})
 	}
 }
+
+func TestHistTallyMatchesHistogramQuantiles(t *testing.T) {
+	var left, right, combined histogram
+	for i := int64(0); i < 400; i++ {
+		ms := (i * i) % 5000
+		if i%2 == 0 {
+			left.add(ms)
+		} else {
+			right.add(ms)
+		}
+		combined.add(ms)
+	}
+	left.add(0)
+	right.add(1 << 24)
+	combined.add(0)
+	combined.add(1 << 24)
+
+	var merged histTally
+	merged.merge(left)
+	merged.merge(right)
+	if merged.n != combined.n || merged.sum != combined.sum || merged.max != combined.max {
+		t.Fatalf("merged totals (%d,%d,%d) != combined (%d,%d,%d)",
+			merged.n, merged.sum, merged.max, combined.n, combined.sum, combined.max)
+	}
+	for _, q := range []float64{0.01, 0.25, 0.5, 0.9, 0.95, 0.99, 1.0} {
+		if got, want := merged.quantile(q), combined.quantile(q); got != want {
+			t.Fatalf("quantile(%v) = %d, want %d", q, got, want)
+		}
+	}
+}

@@ -13,14 +13,14 @@ import (
 type tally struct {
 	ms           [classes]float64
 	n            [len(outcomes)]int64
-	lat          histogram
-	ttfb         [ttfbClasses]histogram
+	lat          histTally
+	ttfb         [ttfbClasses]histTally
 	pops         map[string]int64
 	cache        map[string]int64
 	unreconciled int64
 }
 
-func (a *tally) count(b bucket) {
+func (a *tally) count(b *bucket) {
 	a.unreconciled += b.unreconciled
 	for i := range a.n {
 		a.n[i] += b.n[i]
@@ -89,17 +89,17 @@ func (a *tally) rollup(start, span int64) model.Rollup {
 		}
 	}
 	if a.lat.n > 0 {
-		out.Latency = latencyOf(a.lat)
+		out.Latency = latencyOf(&a.lat)
 	}
 	// First byte is served by cache class. Unclassified samples are kept in
 	// the store but not reported: the edge did not say which side answered.
 	if a.ttfb[cached].n > 0 || a.ttfb[origin].n > 0 {
 		fb := &model.FirstByteLatency{}
 		if a.ttfb[cached].n > 0 {
-			fb.Cached = latencyOf(a.ttfb[cached])
+			fb.Cached = latencyOf(&a.ttfb[cached])
 		}
 		if a.ttfb[origin].n > 0 {
-			fb.Origin = latencyOf(a.ttfb[origin])
+			fb.Origin = latencyOf(&a.ttfb[origin])
 		}
 		out.FirstByte = fb
 	}
@@ -119,7 +119,7 @@ func (a *tally) rollup(start, span int64) model.Rollup {
 }
 
 // latencyOf is what passing samples took, from a histogram.
-func latencyOf(h histogram) *model.Latency {
+func latencyOf(h *histTally) *model.Latency {
 	return &model.Latency{Samples: h.n, P50: h.quantile(.5), P95: h.quantile(.95), Max: h.max}
 }
 
@@ -131,16 +131,19 @@ func latencyOf(h histogram) *model.Latency {
 // The samples of a bucket the window begins inside count when the window
 // holds at least half of it.
 func (r *Store) Window(key string, from, to, now time.Time) (model.Rollup, time.Time) {
-	f, t := from.UnixMilli(), to.UnixMilli()
+	f, t, nowMS := from.UnixMilli(), to.UnixMilli(), now.UnixMilli()
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	return windowSeries(r.series[key], f, t, nowMS)
+}
+
+func windowSeries(s *series, f, t, nowMS int64) (model.Rollup, time.Time) {
 	var a tally
-	s := r.series[key]
 	if s == nil {
 		return a.rollup(f, t-f), time.Time{}
 	}
 	for i := sort.Search(len(s.buckets), func(i int) bool { return s.buckets[i].end() > f }); i < len(s.buckets) && s.buckets[i].start < t; i++ {
-		b := s.buckets[i]
+		b := &s.buckets[i]
 		lo, hi := max(b.start, f), min(b.end(), t)
 		share := 1.0
 		if b.start < f {
@@ -164,7 +167,7 @@ func (r *Store) Window(key string, from, to, now time.Time) (model.Rollup, time.
 			a.unreconciled += b.unreconciled
 		}
 	}
-	a.open(s.open, f, min(t, now.UnixMilli()))
+	a.open(s.open, f, min(t, nowMS))
 	since := time.Time{}
 	if s.first > f {
 		since = time.UnixMilli(s.first).UTC()
@@ -181,15 +184,16 @@ var Windows = []struct {
 // Availability is how the series key fared over each of Windows up to now,
 // or nil when the store holds nothing of it.
 func (r *Store) Availability(key string, now time.Time) []model.Availability {
+	nowMS := now.UnixMilli()
 	r.mu.Lock()
-	_, held := r.series[key]
-	r.mu.Unlock()
-	if !held {
+	defer r.mu.Unlock()
+	s := r.series[key]
+	if s == nil {
 		return nil
 	}
 	out := make([]model.Availability, 0, len(Windows))
 	for _, w := range Windows {
-		got, since := r.Window(key, now.Add(-w.Span), now, now)
+		got, since := windowSeries(s, now.Add(-w.Span).UnixMilli(), nowMS, nowMS)
 		out = append(out, model.Availability{Window: w.Name, Rollup: got, Since: since})
 	}
 	return out
@@ -289,7 +293,7 @@ func (r *Store) Buckets(key string, from, to time.Time, step time.Duration, now 
 		var a tally
 		start, end := cur, cur+w
 		if i < len(bs) && bs[i].start <= cur && bs[i].width > w {
-			b := bs[i]
+			b := &bs[i]
 			start, end = b.start, b.end()
 			for c, ms := range b.ms {
 				a.ms[c] += float64(ms)
@@ -301,7 +305,7 @@ func (r *Store) Buckets(key string, from, to time.Time, step time.Duration, now 
 				for c, ms := range bs[i].ms {
 					a.ms[c] += float64(ms)
 				}
-				a.count(bs[i])
+				a.count(&bs[i])
 			}
 		}
 		end = min(end, t)

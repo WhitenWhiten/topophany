@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"maps"
 	"math"
 	"net/url"
 	"slices"
@@ -44,23 +45,60 @@ func RawTopology(lang string) ([]byte, error) {
 	return topologies.ReadFile("topology.json")
 }
 
+var (
+	presetJSONCache = struct {
+		sync.Mutex
+		m map[string][]byte
+	}{m: map[string][]byte{}}
+	presetCache = struct {
+		sync.Mutex
+		m map[string]model.Config
+	}{m: map[string]model.Config{}}
+)
+
 // Preset returns the built-in complex topology for lang.
 func Preset(lang string) (model.Config, error) {
+	presetCache.Lock()
+	c, ok := presetCache.m[lang]
+	presetCache.Unlock()
+	if ok {
+		return config.Clone(c), nil
+	}
 	b, e := PresetJSON(lang)
 	if e != nil {
 		return model.Config{}, e
 	}
-	return config.Decode(bytes.NewReader(b))
+	c, e = config.Decode(bytes.NewReader(b))
+	if e != nil {
+		return model.Config{}, e
+	}
+	presetCache.Lock()
+	presetCache.m[lang] = c
+	presetCache.Unlock()
+	return config.Clone(c), nil
 }
 
 // PresetJSON is the reviewed source of Preset in lang, for `topo preview
 // --print-topology`.
 func PresetJSON(lang string) ([]byte, error) {
+	presetJSONCache.Lock()
+	b, ok := presetJSONCache.m[lang]
+	presetJSONCache.Unlock()
+	if ok {
+		return bytes.Clone(b), nil
+	}
 	raw, err := RawTopology(lang)
 	if err != nil {
 		return nil, err
 	}
-	return localize(raw, lang)
+	out, err := localize(raw, lang)
+	if err != nil {
+		return nil, err
+	}
+	presetJSONCache.Lock()
+	presetJSONCache.m[lang] = out
+	presetJSONCache.Unlock()
+	return bytes.Clone(out), nil
 }
 
 // Scenario is one simulated world state. Node and observer IDs that are not in
@@ -158,9 +196,53 @@ type Sim struct {
 	ledger    *ledger.Ledger    // what a collector watching all along would remember
 	observed  time.Time         // when the ledger last judged the evidence
 	text      map[string]string // the catalog the scenarios are named from
-	rolled    *rollup.Store     // what its rollups would hold, as of rolledAt
+	rolled    *rolled           // what its rollups would hold, as of rolledAt
 	rolledAt  time.Time
+	baseRev   string
+	basePlan  *compiledPlan
 	contracts map[string]string // of the checks; scenarios change none
+}
+
+// compiledPlan caches the immutable evaluation plan and check/observer
+// contract digests for one resolved topology revision.
+type compiledPlan struct {
+	plan      *engine.Plan
+	contracts map[string]string
+	observers map[string]string
+}
+
+var plans = struct {
+	sync.Mutex
+	m map[string]*compiledPlan
+}{m: map[string]*compiledPlan{}}
+
+func planFor(c model.Config, rev string) *compiledPlan {
+	if rev == "" {
+		rev = config.Revision(c)
+	}
+	plans.Lock()
+	pe, ok := plans.m[rev]
+	plans.Unlock()
+	if ok {
+		return pe
+	}
+	contracts := config.Contracts(c)
+	pe = &compiledPlan{
+		plan:      engine.NewPlan(c),
+		contracts: contracts,
+		observers: config.ObserverDigests(c, contracts),
+	}
+	plans.Lock()
+	if existing, ok := plans.m[rev]; ok {
+		plans.Unlock()
+		return existing
+	}
+	if len(plans.m) >= 32 {
+		clear(plans.m)
+	}
+	plans.m[rev] = pe
+	plans.Unlock()
+	return pe
 }
 
 // New simulates c from now on, naming the scenarios in lang (one of
@@ -169,7 +251,9 @@ func New(c model.Config, now time.Time, lang string) *Sim {
 	if resolved, err := config.ResolveAddresses(c); err == nil {
 		c = resolved
 	}
-	s := &Sim{base: c, where: map[string]*model.Location{}, nodes: map[string]model.Node{}, ends: map[string]model.Endpoint{}, paths: map[string]model.Path{}, services: map[string]model.Service{}, obsNode: map[string]string{}, ledger: ledger.New(), contracts: config.Contracts(c)}
+	rev := config.Revision(c)
+	pe := planFor(c, rev)
+	s := &Sim{base: c, baseRev: rev, basePlan: pe, where: map[string]*model.Location{}, nodes: map[string]model.Node{}, ends: map[string]model.Endpoint{}, paths: map[string]model.Path{}, services: map[string]model.Service{}, obsNode: map[string]string{}, ledger: ledger.New(), contracts: pe.contracts}
 	var e error
 	if s.text, e = catalog(lang); e != nil {
 		s.text, _ = catalog(DefaultLanguage)
@@ -355,23 +439,22 @@ func (s *Sim) Snapshot(view string, now time.Time) (model.Snapshot, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.remember(now)
-	snap, e := s.build("", now)
+	pe, cur, rows, beats, e := s.sample(now)
 	if e != nil {
-		return snap, e
+		return model.Snapshot{}, e
 	}
+	snap := s.declaring(pe.plan.Build("preview", "", rows, nil, beats, now), cur)
 	if now.After(s.observed) {
 		s.ledger.Observe(snap, now, true)
 		s.observed = now
 	}
 	if view != "" {
-		if snap, e = s.build(view, now); e != nil {
-			return snap, e
-		}
+		snap = s.declaring(pe.plan.Build("preview", view, rows, nil, beats, now), cur)
 	}
 	snap.Ledger = s.ledger.Recent(view, now)
-	r := s.rollups(now)
+	r := s.rolledRollups(now)
 	for i := range snap.Checks {
-		snap.Checks[i].Availability = r.Availability(snap.Checks[i].ID, now)
+		snap.Checks[i].Availability = r.availability(snap.Checks[i].ID, now)
 	}
 	return snap, nil
 }
@@ -407,24 +490,102 @@ const (
 	olderEvery  = time.Hour
 )
 
+// rolled caches a timeline's immutable rollup store together with the
+// availability windows derived from it for recent read timestamps.
+type rolled struct {
+	store *rollup.Store
+	mu    sync.Mutex
+	avail map[int64]map[string][]model.Availability
+}
+
+func (r *rolled) availability(id string, now time.Time) []model.Availability {
+	ns := now.UnixNano()
+	r.mu.Lock()
+	if byCheck := r.avail[ns]; byCheck != nil {
+		if got, ok := byCheck[id]; ok {
+			r.mu.Unlock()
+			return cloneAvailability(got)
+		}
+	}
+	r.mu.Unlock()
+
+	got := r.store.Availability(id, now)
+
+	r.mu.Lock()
+	if r.avail == nil {
+		r.avail = map[int64]map[string][]model.Availability{}
+	} else if r.avail[ns] == nil && len(r.avail) >= 4 {
+		clear(r.avail)
+	}
+	byCheck := r.avail[ns]
+	if byCheck == nil {
+		byCheck = map[string][]model.Availability{}
+		r.avail[ns] = byCheck
+	}
+	byCheck[id] = got
+	r.mu.Unlock()
+	return cloneAvailability(got)
+}
+
+func cloneAvailability(src []model.Availability) []model.Availability {
+	if src == nil {
+		return nil
+	}
+	out := make([]model.Availability, len(src))
+	for i, a := range src {
+		a.Outcomes = maps.Clone(a.Outcomes)
+		a.Pops = maps.Clone(a.Pops)
+		a.Cache = maps.Clone(a.Cache)
+		if a.Latency != nil {
+			lat := *a.Latency
+			a.Latency = &lat
+		}
+		if a.FirstByte != nil {
+			fb := *a.FirstByte
+			if fb.Cached != nil {
+				lat := *fb.Cached
+				fb.Cached = &lat
+			}
+			if fb.Origin != nil {
+				lat := *fb.Origin
+				fb.Origin = &lat
+			}
+			a.FirstByte = &fb
+		}
+		out[i] = a
+	}
+	return out
+}
+
 // rolls are what rollups were built from timelines: simulators of one
 // topology and one timeline, read in one minute, share them.
 var rolls = struct {
 	sync.Mutex
-	m map[string]*rollup.Store
-}{m: map[string]*rollup.Store{}}
+	m map[string]*rolled
+}{m: map[string]*rolled{}}
 
 // rollups are what a collector watching all along would hold at now, as of
 // the minute; s.mu is held. Each sample stands until the next or until it
 // goes stale after its scenario ends, and the newest through the minute;
 // an observer offline and a check in maintenance take none.
 func (s *Sim) rollups(now time.Time) *rollup.Store {
+	return s.rolledRollups(now).store
+}
+
+func (s *Sim) revision() string {
+	if s.baseRev != "" {
+		return s.baseRev
+	}
+	return config.Revision(s.base)
+}
+
+func (s *Sim) rolledRollups(now time.Time) *rolled {
 	at := now.Truncate(time.Minute)
 	if s.rolled != nil && s.rolledAt.Equal(at) {
 		return s.rolled
 	}
 	var key strings.Builder
-	key.WriteString(config.Revision(s.base))
+	key.WriteString(s.revision())
 	for _, c := range s.timeline {
 		fmt.Fprintf(&key, ";%d@%d", c.sc, c.at.UnixNano())
 	}
@@ -433,9 +594,9 @@ func (s *Sim) rollups(now time.Time) *rollup.Store {
 	r, ok := rolls.m[key.String()]
 	rolls.Unlock()
 	if !ok {
-		r = s.roll(at)
+		r = &rolled{store: s.roll(at)}
 		rolls.Lock()
-		if len(rolls.m) >= 16 {
+		if len(rolls.m) >= 32 {
 			clear(rolls.m)
 		}
 		rolls.m[key.String()] = r
@@ -524,7 +685,7 @@ func (s *Sim) remember(now time.Time) {
 	key := ""
 	if s.observed.IsZero() {
 		var b strings.Builder
-		b.WriteString(config.Revision(s.base))
+		b.WriteString(s.revision())
 		for _, c := range s.timeline {
 			fmt.Fprintf(&b, ";%d@%d", c.sc, c.at.UnixNano())
 		}
@@ -558,12 +719,26 @@ func (s *Sim) remember(now time.Time) {
 
 // build is the snapshot of view at now, without the ledger; s.mu is held.
 func (s *Sim) build(view string, now time.Time) (model.Snapshot, error) {
+	pe, cur, rows, beats, e := s.sample(now)
+	if e != nil {
+		return model.Snapshot{}, e
+	}
+	return s.declaring(pe.plan.Build("preview", view, rows, nil, beats, now), cur), nil
+}
+
+// sample builds the evaluation plan, synthetic observations and heartbeats at
+// now; s.mu is held.
+func (s *Sim) sample(now time.Time) (*compiledPlan, Scenario, []model.Observation, map[string]model.Heartbeat, error) {
 	cur := s.at(now)
 	if cur.Unreachable {
-		return model.Snapshot{}, errors.New("preview: simulated collector outage (connection refused)")
+		return nil, Scenario{}, nil, nil, errors.New("preview: simulated collector outage (connection refused)")
 	}
 	c := s.configFor(cur)
-	rows := []model.Observation{}
+	pe := s.basePlan
+	if len(cur.Maintenance) > 0 || pe == nil {
+		pe = planFor(c, "")
+	}
+	rows := make([]model.Observation, 0, len(c.Checks)*8)
 	for _, x := range c.Checks {
 		every := time.Duration(x.IntervalSeconds) * time.Second
 		offset := time.Duration(hash(x.ID)%uint32(x.IntervalSeconds*1000)) * time.Millisecond
@@ -581,14 +756,14 @@ func (s *Sim) build(view string, now time.Time) (model.Snapshot, error) {
 			rows = append(rows, o)
 		}
 	}
-	beats := map[string]model.Heartbeat{}
+	beats := make(map[string]model.Heartbeat, len(c.Observers))
 	for _, o := range c.Observers {
 		if !s.offline(cur, o.ID) {
 			t := now.Add(-time.Second + cur.Skew[o.ID])
-			beats[o.ID] = model.Heartbeat{Project: c.Project, Contracts: config.ObserverContracts(c, o.ID), Observer: o.ID, Boot: "preview", SampledAt: t, ReceivedAt: now}
+			beats[o.ID] = model.Heartbeat{Project: c.Project, Contracts: pe.observers[o.ID], Observer: o.ID, Boot: "preview", SampledAt: t, ReceivedAt: now}
 		}
 	}
-	return s.declaring(engine.Build(c, "preview", view, rows, beats, now), cur), nil
+	return pe, cur, rows, beats, nil
 }
 
 // declaring shows the colos a scenario's deployment declares in the topology

@@ -84,3 +84,43 @@ func (h *histogram) quantile(q float64) int64 {
 	}
 	return h.max
 }
+
+// histTally merges bucket histograms into fixed bins so window queries avoid
+// binary-searching and shifting a sparse bin slice for every bucket.
+type histTally struct {
+	n, sum, max int64
+	bins        [maxBin + 1]int64
+}
+
+func (h *histTally) merge(o histogram) {
+	if o.n == 0 {
+		return
+	}
+	h.n += o.n
+	h.sum += o.sum
+	h.max = max(h.max, o.max)
+	for _, b := range o.bins {
+		if int(b.at) <= maxBin {
+			h.bins[b.at] += b.n
+		}
+	}
+}
+
+func (h *histTally) quantile(q float64) int64 {
+	if h.n == 0 {
+		return 0
+	}
+	rank := max(1, math.Ceil(q*float64(h.n)))
+	seen := 0.0
+	for at, n := range h.bins {
+		if n == 0 {
+			continue
+		}
+		if seen+float64(n) >= rank {
+			lo, hi := floorOf(at), floorOf(at+1)
+			return min(h.max, int64(math.Round(lo+(hi-lo)*(rank-seen)/float64(n))))
+		}
+		seen += float64(n)
+	}
+	return h.max
+}

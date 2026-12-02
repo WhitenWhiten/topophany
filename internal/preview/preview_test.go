@@ -876,3 +876,57 @@ func endpointOf(c model.Config, id string) (model.Endpoint, bool) {
 	}
 	return model.Endpoint{}, false
 }
+
+// Cached presets and rolled availability must return caller-owned copies so
+// mutations in one reader cannot leak into later reads.
+func TestCachedPresetAndAvailabilityReturnOwnedCopies(t *testing.T) {
+	raw1, err := PresetJSON(DefaultLanguage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	origByte := raw1[0]
+	raw1[0] = 'X'
+	raw2, err := PresetJSON(DefaultLanguage)
+	if err != nil || raw2[0] != origByte {
+		t.Fatalf("PresetJSON cache leaked mutation: err=%v first=%q", err, raw2[:1])
+	}
+
+	c1, err := Preset(DefaultLanguage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	origTarget := c1.Checks[0].Target
+	c1.Checks[0].Target = "https://mutated.invalid"
+	c2, err := Preset(DefaultLanguage)
+	if err != nil || c2.Checks[0].Target != origTarget {
+		t.Fatalf("Preset cache leaked mutation: err=%v target=%q want %q", err, c2.Checks[0].Target, origTarget)
+	}
+
+	now := time.Date(2026, 10, 13, 18, 0, 0, 0, time.UTC)
+	s1, err := New(c2, now, DefaultLanguage).Snapshot("", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs1 := check(t, s1, "r-app-web")
+	if len(cs1.Availability) == 0 || cs1.Availability[0].Latency == nil || cs1.Availability[0].FirstByte == nil || len(cs1.Availability[0].Pops) == 0 {
+		t.Fatalf("expected rich availability on r-app-web: %+v", cs1.Availability)
+	}
+	wantP50 := cs1.Availability[0].Latency.P50
+	wantPops := len(cs1.Availability[0].Pops)
+	cs1.Availability[0].Latency.P50 = -1
+	if cs1.Availability[0].FirstByte.Cached != nil {
+		cs1.Availability[0].FirstByte.Cached.P50 = -1
+	}
+	cs1.Availability[0].Pops["ZZZ"] = 999
+	cs1.Availability[0].Cache["ZZZ"] = 999
+	cs1.Availability[0].Outcomes["fail"] = 999
+
+	s2, err := New(c2, now, DefaultLanguage).Snapshot("", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs2 := check(t, s2, "r-app-web")
+	if cs2.Availability[0].Latency.P50 != wantP50 || len(cs2.Availability[0].Pops) != wantPops || cs2.Availability[0].Pops["ZZZ"] != 0 || cs2.Availability[0].Cache["ZZZ"] != 0 {
+		t.Fatalf("cached availability leaked mutation: %+v", cs2.Availability[0])
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 )
 
 // The built-in topology and the scenarios are written once, without words:
@@ -27,17 +28,29 @@ const DefaultLanguage = "en"
 // reference is a whole JSON string that names a catalog entry.
 var reference = regexp.MustCompile(`"@([a-z0-9][a-z0-9.-]*)"`)
 
+var (
+	languagesOnce   sync.Once
+	cachedLanguages []string
+	catalogs        = struct {
+		sync.Mutex
+		m map[string]map[string]string
+	}{m: map[string]map[string]string{}}
+)
+
 // Languages lists the supported languages, sorted.
 func Languages() []string {
-	files, _ := locales.ReadDir("locales")
-	r := []string{}
-	for _, f := range files {
-		if lang, ok := strings.CutSuffix(f.Name(), ".json"); ok {
-			r = append(r, lang)
+	languagesOnce.Do(func() {
+		files, _ := locales.ReadDir("locales")
+		r := []string{}
+		for _, f := range files {
+			if lang, ok := strings.CutSuffix(f.Name(), ".json"); ok {
+				r = append(r, lang)
+			}
 		}
-	}
-	slices.Sort(r)
-	return r
+		slices.Sort(r)
+		cachedLanguages = r
+	})
+	return slices.Clone(cachedLanguages)
 }
 
 // Language is the supported language for tag, a BCP 47 tag such as "zh-CN"
@@ -58,19 +71,32 @@ func Language(tag string) string {
 	return ""
 }
 
-// catalog is the text of every reference in lang.
+// catalog is the read-only text of every reference in lang.
 func catalog(lang string) (map[string]string, error) {
 	if Language(lang) != lang {
 		return nil, fmt.Errorf("preview: no %q text; languages are %s", lang, strings.Join(Languages(), ", "))
+	}
+	catalogs.Lock()
+	text, ok := catalogs.m[lang]
+	catalogs.Unlock()
+	if ok {
+		return text, nil
 	}
 	b, e := locales.ReadFile(path.Join("locales", lang+".json"))
 	if e != nil {
 		return nil, e
 	}
-	text := map[string]string{}
+	text = map[string]string{}
 	if e := json.Unmarshal(b, &text); e != nil {
 		return nil, fmt.Errorf("preview: locales/%s.json: %w", lang, e)
 	}
+	catalogs.Lock()
+	if existing, ok := catalogs.m[lang]; ok {
+		catalogs.Unlock()
+		return existing, nil
+	}
+	catalogs.m[lang] = text
+	catalogs.Unlock()
 	return text, nil
 }
 
