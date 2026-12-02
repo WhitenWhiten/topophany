@@ -102,6 +102,22 @@ class LocalViewerTests(unittest.TestCase):
         return self.request(site.PREFIX + "/collector" + path,
                             headers={"Authorization": "Bearer " + self.collector.session})
 
+    def test_bridge_credentials_must_be_private_regular_and_bounded(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "profile.json"
+            path.symlink_to(self.credentials)
+            with self.assertRaisesRegex(ValueError, "non-symlink"):
+                site.Collector(path, None)
+            path.unlink()
+            path.write_bytes(b" " * (site.MAX_CREDENTIAL_BYTES + 1))
+            path.chmod(0o600)
+            with self.assertRaisesRegex(ValueError, "1 MiB"):
+                site.Collector(path, None)
+            path.write_bytes(b"{}")
+            path.chmod(0o644)
+            with self.assertRaisesRegex(ValueError, "private"):
+                site.Collector(path, None)
+
     def exchange(self, secret):
         return self.request(site.PREFIX + "/exchange", "POST", headers={
             "Origin": self.origin, "Sec-Fetch-Site": "same-origin",

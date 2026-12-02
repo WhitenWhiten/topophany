@@ -961,3 +961,6 @@ require both the target and candidate revisions from review. Named regressions:
 - `TestKumaOrdinarySourceRequiresPublishedMembershipAndUpstreamTime` checks
   that removing the selected monitor from a published Uptime Kuma page skips
   the heartbeat download even when other public monitors remain.
+- `test_bridge_credentials_must_be_private_regular_and_bounded` checks
+  credential files opened by the local browser bridge, including symlinks,
+  excessive sizes and shared permissions.

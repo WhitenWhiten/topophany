@@ -15,6 +15,7 @@ import fnmatch
 import http.client
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
 from pathlib import Path
 import re
 import secrets
@@ -30,6 +31,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PREFIX = "/__topophany_local__"
 READS = {"/v1/config", "/v1/snapshot", "/v1/history", "/v1/rollups"}
 MAX_BODY = 4 << 20
+MAX_CREDENTIAL_BYTES = 1 << 20
 LAUNCH_TTL = 300
 MAX_CONNECTIONS = 16
 HEADER_TIMEOUT = 3
@@ -125,11 +127,28 @@ class BoundedHTTPServer(ThreadingHTTPServer):
             self.slots.release()
 
 
+def read_credentials(path: Path) -> dict:
+    expected = path.lstat()
+    if not stat.S_ISREG(expected.st_mode):
+        raise ValueError("viewer credentials must be a regular non-symlink file")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    with os.fdopen(os.open(path, flags), "rb") as stream:
+        opened = os.fstat(stream.fileno())
+        if not os.path.samestat(expected, opened) or not stat.S_ISREG(opened.st_mode):
+            raise ValueError("viewer credentials changed while opening")
+        if stat.S_IMODE(opened.st_mode) & 0o077:
+            raise ValueError("viewer credentials must be private (mode 0600)")
+        if opened.st_size > MAX_CREDENTIAL_BYTES:
+            raise ValueError("viewer credentials exceed the 1 MiB limit")
+        data = stream.read(MAX_CREDENTIAL_BYTES + 1)
+    if len(data) > MAX_CREDENTIAL_BYTES:
+        raise ValueError("viewer credentials exceed the 1 MiB limit")
+    return json.loads(data.decode("utf-8"))
+
+
 class Collector:
     def __init__(self, credentials: Path, profile: str | None):
-        if stat.S_IMODE(credentials.stat().st_mode) & 0o077:
-            raise ValueError("viewer credentials must be private (mode 0600)")
-        saved = json.loads(credentials.read_text())
+        saved = read_credentials(credentials)
         entry = saved["profiles"][profile or saved["active"]]
         self.project = entry["project"]
         endpoint = entry["servers"][0]
