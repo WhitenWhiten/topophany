@@ -320,6 +320,21 @@ class LocalViewerTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn("connect-src 'self' https:", headers["Content-Security-Policy"])
 
+    def test_bridge_directory_indexes_stay_in_the_site_root(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "_headers").touch()
+            (root / "app").mkdir()
+            with patch.dict(self.server.RequestHandlerClass.keywords, directory=directory):
+                for name in ("index.html", "index.htm"):
+                    index = root / "app" / name
+                    index.symlink_to(self.credentials)
+                    for path in ("/app/", "/app/" + name):
+                        status, _, body = self.request(path)
+                        self.assertEqual(status, 404)
+                        self.assertNotIn(self.saved_token.encode(), body)
+                    index.unlink()
+
 
 class SocketDeadlineTests(unittest.TestCase):
     def test_callback_started_before_cancel_cannot_close_completed_read(self):

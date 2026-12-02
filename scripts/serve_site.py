@@ -225,6 +225,7 @@ def asset_headers(directory: Path, path: str) -> dict[str, str]:
 
 class SiteHandler(SimpleHTTPRequestHandler):
     server_version = "TopophanyLocal"
+    index_pages = ("index.html", "index.htm")
 
     def parse_request(self):
         try:
@@ -315,11 +316,15 @@ class SiteHandler(SimpleHTTPRequestHandler):
         if not file.is_relative_to(Path(self.directory).resolve()):
             self.reply(404, b'{}')
             return
-        if file.is_dir() and not path.endswith("/"):
-            super().do_GET()
-            return
-        if file.is_dir():
-            file = file / "index.html"
+        if file.is_dir() and path.endswith("/"):
+            for name in self.index_pages:
+                candidate = file / name
+                if candidate.is_file():
+                    if not candidate.resolve().is_relative_to(Path(self.directory).resolve()):
+                        self.reply(404, b'{}')
+                        return
+                    file = candidate
+                    break
         if file.name == "index.html" and path.rstrip("/").endswith("/app") and file.is_file():
             script = f'<script type="module" src="{PREFIX}/connect.js"></script>'
             html = file.read_text().replace("</head>", script + "\n</head>")

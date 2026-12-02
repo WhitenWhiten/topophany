@@ -964,3 +964,5 @@ require both the target and candidate revisions from review. Named regressions:
 - `test_bridge_credentials_must_be_private_regular_and_bounded` checks
   credential files opened by the local browser bridge, including symlinks,
   excessive sizes and shared permissions.
+- `test_bridge_directory_indexes_stay_in_the_site_root` applies the local
+  bridge's static file boundary to both supported directory index names.
