@@ -515,11 +515,11 @@ func datasetKey(p Profile) string {
 	return strings.Join(parts, "\x00")
 }
 func (s *Store) commit(d database) error {
-	b, e := json.Marshal(d)
-	if e != nil || len(b) > MaxOutput {
+	b, e := secure.MarshalJSONFile(d, "", MaxOutput)
+	if e != nil {
 		return fail("state_budget")
 	}
-	if s.Write(filepath.Join(s.Root, "profiles.json"), append(b, '\n'), 0600) != nil {
+	if s.Write(filepath.Join(s.Root, "profiles.json"), b, 0600) != nil {
 		return fail("storage_error")
 	}
 	return nil

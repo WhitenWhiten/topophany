@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"mime"
 	"net/http"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -887,11 +886,11 @@ func writeError(w http.ResponseWriter, status int, code string) {
 
 // SaveAuth is used only by local initialization, never by a remote API.
 func SaveAuth(path string, a Auth) error {
-	b, e := json.MarshalIndent(a, "", "  ")
+	b, e := secure.MarshalJSONFile(a, "  ", secure.MaxPrivateFileBytes)
 	if e != nil {
 		return e
 	}
-	return secure.AtomicWrite(path, append(b, '\n'), os.FileMode(0600))
+	return secure.AtomicWrite(path, b, 0600)
 }
 
 // workerInfo verifies enrollment without probing, writing a heartbeat or reading topology.

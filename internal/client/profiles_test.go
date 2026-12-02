@@ -1,6 +1,7 @@
 package client
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -10,6 +11,36 @@ import (
 	"strings"
 	"testing"
 )
+
+func TestProfileEditPreservesLastReadableCredentials(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "credentials.json")
+	profile := Profile{Project: "lab", Servers: []Endpoint{{URL: "https://collector.invalid", Token: strings.Repeat("x", 32)}}}
+	creds := Credentials{Schema: 1, Active: "p0", Profiles: map[string]Profile{}}
+	for i := range 128 {
+		creds.Profiles[fmt.Sprintf("p%d", i)] = profile
+	}
+	if err := Save(path, creds); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = EditCredentials(path, func(c *Credentials) error {
+		c.Profiles["additional"] = profile
+		return nil
+	})
+	if err == nil {
+		t.Fatal("saved more profiles than the reader accepts")
+	}
+	after, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatal("failed edit changed the credential file", err)
+	}
+	if loaded, err := Load(path); err != nil || len(loaded.Profiles) != 128 {
+		t.Fatal("last readable credentials lost", err)
+	}
+}
 
 func TestListProfilesMetadataAndConnectionValidation(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "credentials.json")

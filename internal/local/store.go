@@ -242,11 +242,11 @@ func (s *Store) SavedSecret(ctx context.Context, c Check) (string, error) {
 }
 
 func (s *Store) commit(p Profile) error {
-	b, e := json.Marshal(p)
-	if e != nil || len(b) > MaxOutput {
+	b, e := secure.MarshalJSONFile(p, "", MaxOutput)
+	if e != nil {
 		return fail("state_budget")
 	}
-	if s.Write(filepath.Join(s.Root, "checks.json"), append(b, '\n'), 0600) != nil {
+	if s.Write(filepath.Join(s.Root, "checks.json"), b, 0600) != nil {
 		return fail("storage_error")
 	}
 	return nil

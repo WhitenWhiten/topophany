@@ -994,3 +994,6 @@ require both the target and candidate revisions from review. Named regressions:
   and identity across a policy replacement.
 - `TestManagementPathsCheckEveryNamedDirectory` covers parent components in
   paths supplied to management reads, writes and directory creation.
+- `TestProfileEditPreservesLastReadableCredentials` verifies that an edit over
+  the JSON object limit leaves the previous credentials readable.
+  `TestJSONFileLimitIncludesFinalNewline` covers the on-disk byte boundary.

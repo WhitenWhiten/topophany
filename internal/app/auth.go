@@ -1,7 +1,6 @@
 package app
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -98,11 +97,11 @@ func (a *App) auth(args []string) error {
 	if err = api.ValidateAuth(value, c); err != nil {
 		return err
 	}
-	b, err := json.MarshalIndent(value, "", "  ")
+	b, err := secure.MarshalJSONFile(value, "  ", secure.MaxPrivateFileBytes)
 	if err != nil {
 		return err
 	}
-	if _, err = config.CommitFile(*path, base, append(b, '\n'), 0600); err != nil {
+	if _, err = config.CommitFile(*path, base, b, 0600); err != nil {
 		return err
 	}
 	if command == "revoke" {

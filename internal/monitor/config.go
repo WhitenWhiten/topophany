@@ -106,12 +106,9 @@ func Save(path string, c Config) (Config, error) {
 		return c, e
 	}
 	c.Revision = secure.Hash(string(b))
-	b, e = json.MarshalIndent(c, "", "  ")
+	b, e = secure.MarshalJSONFile(c, "  ", MaxConfigBytes)
 	if e != nil {
 		return c, e
 	}
-	if len(b) > MaxConfigBytes {
-		return c, errors.New("monitor config exceeds size limit")
-	}
-	return c, secure.AtomicWrite(path, append(b, '\n'), 0600)
+	return c, secure.AtomicWrite(path, b, 0600)
 }

@@ -7,6 +7,22 @@ import (
 	"testing"
 )
 
+func TestJSONFileLimitIncludesFinalNewline(t *testing.T) {
+	for _, indent := range []string{"", "  "} {
+		record := []string{"one", "two"}
+		raw, err := MarshalJSONFile(record, indent, 1024)
+		if err != nil || len(raw) == 0 || raw[len(raw)-1] != '\n' {
+			t.Fatal("missing JSON line", err)
+		}
+		if got, err := MarshalJSONFile(record, indent, len(raw)); err != nil || !bytes.Equal(got, raw) {
+			t.Fatal("exact size did not fit", err)
+		}
+		if _, err := MarshalJSONFile(record, indent, len(raw)-1); err == nil {
+			t.Fatal("file exceeded its reader's limit")
+		}
+	}
+}
+
 func TestMarshalJSONPreservesValuesAndEscapesControls(t *testing.T) {
 	value := strings.Repeat("\u009b\u202e\x7f", 32) + "中文\n"
 	for _, indent := range []string{"", "  "} {

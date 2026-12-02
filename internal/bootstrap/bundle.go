@@ -135,16 +135,12 @@ func Generate(dir string, o Options) (Manifest, error) {
 		m.Files = append(m.Files, File{src, name, secure.Hash(string(b)), uint32(mode), private})
 		return nil
 	}
-	jadd := func(name string, v any, private bool) error {
-		b, e := json.MarshalIndent(v, "", "  ")
+	addPrivateJSON := func(name string, v any, limit int) error {
+		b, e := secure.MarshalJSONFile(v, "  ", limit)
 		if e != nil {
 			return e
 		}
-		mode := os.FileMode(0644)
-		if private {
-			mode = 0600
-		}
-		return add(name, append(b, '\n'), mode, private)
+		return add(name, b, 0600, true)
 	}
 	exeName := "bin/topo"
 	if o.Platform == "windows" {
@@ -210,7 +206,10 @@ func Generate(dir string, o Options) (Manifest, error) {
 			}
 			auth.Tokens = append(auth.Tokens, api.Principal{TokenSHA256: secure.Hash(token), Role: "worker", Observer: ob.ID})
 			p := client.Profile{Project: m.Project, Servers: []client.Endpoint{{URL: o.Server, Token: token, CAFile: "ca.pem"}}}
-			b, _ := json.MarshalIndent(credentials(p), "", "  ")
+			b, e := secure.MarshalJSONFile(credentials(p), "  ", secure.MaxPrivateFileBytes)
+			if e != nil {
+				return m, e
+			}
 			if e = write("enrollment/"+ob.ID+"/credentials.json", b, 0600); e != nil {
 				return m, e
 			}
@@ -218,7 +217,7 @@ func Generate(dir string, o Options) (Manifest, error) {
 				return m, e
 			}
 		}
-		if e = jadd("auth.json", auth, true); e != nil {
+		if e = addPrivateJSON("auth.json", auth, secure.MaxPrivateFileBytes); e != nil {
 			return m, e
 		}
 	} else {
@@ -259,11 +258,11 @@ func Generate(dir string, o Options) (Manifest, error) {
 	if o.Role == "worker" {
 		credentialName = "worker-credentials.json"
 	}
-	if e = jadd(credentialName, credentials(profile), true); e != nil {
+	if e = addPrivateJSON(credentialName, credentials(profile), secure.MaxPrivateFileBytes); e != nil {
 		return m, e
 	}
 	if o.Role != "client" {
-		if e = jadd("topology.json", o.Config, true); e != nil {
+		if e = addPrivateJSON("topology.json", o.Config, 4<<20); e != nil {
 			return m, e
 		}
 		serviceName, serviceFile, raw, e := service(o)

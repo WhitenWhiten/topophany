@@ -66,6 +66,8 @@ func Decode(r io.Reader, v any, limit int64) error {
 	return nil
 }
 
+const MaxPrivateFileBytes = 1 << 20
+
 // PrivateRead opens one credential file and checks its access before reading.
 func PrivateRead(path string) ([]byte, error) {
 	s, e := os.Lstat(path)
@@ -75,7 +77,7 @@ func PrivateRead(path string) ([]byte, error) {
 	if !s.Mode().IsRegular() {
 		return nil, errors.New("credential must be a regular non-symlink file")
 	}
-	if s.Size() > 1<<20 {
+	if s.Size() > MaxPrivateFileBytes {
 		return nil, errors.New("credential file too large")
 	}
 	f, e := os.Open(path)
@@ -93,9 +95,8 @@ func PrivateRead(path string) ([]byte, error) {
 	if e := checkPrivateFile(f, info); e != nil {
 		return nil, e
 	}
-	const limit = 1 << 20
-	data, e := io.ReadAll(io.LimitReader(f, limit+1))
-	if len(data) > limit {
+	data, e := io.ReadAll(io.LimitReader(f, MaxPrivateFileBytes+1))
+	if len(data) > MaxPrivateFileBytes {
 		return nil, errors.New("credential file too large")
 	}
 	return data, e

@@ -77,11 +77,11 @@ func mergeClientInstall(m Manifest, b *verified, path string) error {
 			current.Active = key
 		}
 	}
-	raw, err := json.MarshalIndent(current, "", "  ")
-	if err != nil || len(raw) >= 1<<20 {
+	raw, err := secure.MarshalJSONFile(current, "  ", secure.MaxPrivateFileBytes)
+	if err != nil {
 		return errors.New("merged client credentials exceed the file budget")
 	}
-	b.files["credentials.json"] = append(raw, '\n')
+	b.files["credentials.json"] = raw
 	return nil
 }
 

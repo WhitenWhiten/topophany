@@ -89,14 +89,11 @@ func readCredentials(path string) (Credentials, error) {
 	return c, nil
 }
 func Save(path string, c Credentials) error {
-	b, e := json.MarshalIndent(c, "", "  ")
+	b, e := secure.MarshalJSONFile(c, "  ", secure.MaxPrivateFileBytes)
 	if e != nil {
 		return e
 	}
-	if len(b) >= 1<<20 {
-		return errors.New("credentials exceed the private file budget")
-	}
-	return secure.AtomicWrite(path, append(b, '\n'), 0600)
+	return secure.AtomicWrite(path, b, 0600)
 }
 func (p Profile) Validate() error {
 	if !config.ID(p.Project) || len(p.Servers) == 0 || len(p.Servers) > 8 {
