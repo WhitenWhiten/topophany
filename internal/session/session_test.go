@@ -7,10 +7,13 @@ import (
 	"runtime"
 	"testing"
 	"time"
+
+	"github.com/WhitenWhiten/topophany/internal/ioaccount"
 )
 
 func TestPrivateSessionLeaseAndLifecycle(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "sessions")
+	files, dirs := ioaccount.FileSync.Read().Count, ioaccount.DirectorySync.Read().Count
 	w, err := New(root)
 	if err != nil {
 		t.Fatal(err)
@@ -19,6 +22,9 @@ func TestPrivateSessionLeaseAndLifecycle(t *testing.T) {
 	state := State{Project: "lab", Observer: "wsl", Events: []Event{{At: now, Kind: "connection_error", Code: "tls_timeout"}}}
 	if err = w.Publish(state, now); err != nil {
 		t.Fatal(err)
+	}
+	if ioaccount.FileSync.Read().Count != files || ioaccount.DirectorySync.Read().Count != dirs {
+		t.Fatal("session publication forced a durable sync")
 	}
 	got, err := Read(root, w.ID(), now)
 	if err != nil || !got.Live || !reflect.DeepEqual(got.Events, state.Events) {

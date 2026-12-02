@@ -82,7 +82,7 @@ func DefaultRoot() (string, error) {
 	return filepath.Join(root, "topophany", "sessions"), err
 }
 func New(root string) (*Writer, error) {
-	if err := secure.MkdirAll(root, 0700); err != nil {
+	if err := os.MkdirAll(root, 0700); err != nil {
 		return nil, err
 	}
 	id, err := secure.Token()
@@ -112,7 +112,9 @@ func (w *Writer) Publish(state State, now time.Time) error {
 	if len(raw) > 128<<10 {
 		return errors.New("session diagnostics exceed budget")
 	}
-	if err = secure.AtomicWrite(filepath.Join(w.root, w.id+".json"), raw, 0600); err != nil {
+	// This lease describes a running process. Atomic replacement keeps it
+	// readable while the viewer runs; recovery after power loss needs no lease.
+	if err = secure.CacheWrite(filepath.Join(w.root, w.id+".json"), raw, 0600); err != nil {
 		return err
 	}
 	w.last, w.written = body, now

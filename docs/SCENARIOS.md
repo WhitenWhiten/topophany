@@ -984,3 +984,5 @@ require both the target and candidate revisions from review. Named regressions:
   authorized snapshot restores its evidence.
 - `TestClientSourceProjectGuardAndObserverScope` counts one request for a
   scoped summary and a matched pair for a stream showing observer verdicts.
+- `TestPrivateSessionLeaseAndLifecycle` verifies that publishing a private
+  viewer diagnostics file performs zero file or directory syncs.
