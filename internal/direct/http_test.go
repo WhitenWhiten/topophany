@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"encoding/pem"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -186,6 +188,40 @@ func TestSavedAuthBindsTrustedCAPath(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestBeszelDiscoveryReusesAndClosesHubConnection(t *testing.T) {
+	h := fixtureHub(t)
+	h.systems = 201
+	var opened atomic.Int32
+	closed := make(chan struct{}, 4)
+	server := httptest.NewUnstartedServer(h.server.Config.Handler)
+	server.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		switch state {
+		case http.StateNew:
+			opened.Add(1)
+		case http.StateClosed:
+			closed <- struct{}{}
+		}
+	}
+	server.Start()
+	defer server.Close()
+	r := testRequest(h)
+	r.Source.URL = server.URL
+	c, conn, err := testStore(t).Authenticate(t.Context(), r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	systems, truncated, err := conn.Discover(t.Context(), c)
+	conn.Close()
+	if err != nil || truncated || len(systems) != 201 || opened.Load() != 1 {
+		t.Fatalf("discovered %d systems over %d connections: %v", len(systems), opened.Load(), err)
+	}
+	select {
+	case <-closed:
+	case <-time.After(time.Second):
+		t.Fatal("closing discovery retained its idle connection")
 	}
 }
 

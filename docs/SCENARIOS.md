@@ -988,3 +988,5 @@ require both the target and candidate revisions from review. Named regressions:
   viewer diagnostics file performs zero file or directory syncs.
 - `TestDirectLockWaitsOnlyForContention` returns a storage error immediately
   for an invalid lock path. A canceled edit leaves an absent store untouched.
+- `TestBeszelDiscoveryReusesAndClosesHubConnection` completes authentication
+  and three discovery pages on one connection, then observes its closure.

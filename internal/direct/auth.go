@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"mime"
+	"net"
 	"net/http"
 	"net/url"
 	"path/filepath"
@@ -45,7 +46,12 @@ func NewHub(s SourceConfig) (*Hub, error) {
 	if e != nil {
 		return nil, fail("tls_error")
 	}
-	tr := &http.Transport{TLSClientConfig: tc, Proxy: nil, DisableCompression: true, DisableKeepAlives: true, MaxResponseHeaderBytes: 32 << 10, ResponseHeaderTimeout: time.Duration(s.Timeout) * time.Second}
+	timeout := time.Duration(s.Timeout) * time.Second
+	tr := &http.Transport{
+		TLSClientConfig: tc, DisableCompression: true, MaxResponseHeaderBytes: 32 << 10,
+		DialContext: (&net.Dialer{Timeout: timeout}).DialContext, TLSHandshakeTimeout: timeout,
+		ResponseHeaderTimeout: timeout, MaxIdleConns: 1, IdleConnTimeout: timeout,
+	}
 	return &Hub{source: s, client: &http.Client{Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
 }
 func (h *Hub) Close() { h.client.CloseIdleConnections() }
