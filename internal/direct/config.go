@@ -343,6 +343,9 @@ func (s *Store) private(create bool) error {
 	return nil
 }
 func (s *Store) lock(ctx context.Context) (func(), error) {
+	if ctx.Err() != nil {
+		return nil, fail("storage_error")
+	}
 	if e := s.private(true); e != nil {
 		return nil, e
 	}
@@ -350,9 +353,15 @@ func (s *Store) lock(ctx context.Context) (func(), error) {
 }
 func (s *Store) lockFile(ctx context.Context, name string) (func(), error) {
 	for {
+		if ctx.Err() != nil {
+			return nil, fail("storage_error")
+		}
 		unlock, e := secure.Lock(filepath.Join(s.Root, name))
 		if e == nil {
 			return func() { _ = unlock() }, nil
+		}
+		if !errors.Is(e, secure.ErrLocked) {
+			return nil, fail("storage_error")
 		}
 		select {
 		case <-ctx.Done():

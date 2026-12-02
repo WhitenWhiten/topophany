@@ -332,6 +332,26 @@ func TestInputStrictAndBounded(t *testing.T) {
 		t.Fatal(r, e)
 	}
 }
+
+func TestDirectLockWaitsOnlyForContention(t *testing.T) {
+	st := testStore(t)
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := st.Remove(canceled, Request{}); AsError(err).Code != "storage_error" {
+		t.Fatal("canceled removal acquired a lock", err)
+	}
+	if _, err := os.Stat(st.Root); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("canceled removal created a store", err)
+	}
+	if err := os.MkdirAll(filepath.Join(st.Root, "state.lock"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithTimeout(t.Context(), time.Second)
+	defer stop()
+	if _, err := st.Remove(ctx, Request{}); AsError(err).Code != "storage_error" || ctx.Err() != nil {
+		t.Fatal("invalid lock path waited for the command deadline", err, ctx.Err())
+	}
+}
 func TestCredentialProcess(t *testing.T) {
 	if os.Getenv("TOPO_DIRECT_CHILD") != "1" {
 		return

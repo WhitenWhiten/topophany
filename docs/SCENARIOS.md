@@ -986,3 +986,5 @@ require both the target and candidate revisions from review. Named regressions:
   scoped summary and a matched pair for a stream showing observer verdicts.
 - `TestPrivateSessionLeaseAndLifecycle` verifies that publishing a private
   viewer diagnostics file performs zero file or directory syncs.
+- `TestDirectLockWaitsOnlyForContention` returns a storage error immediately
+  for an invalid lock path. A canceled edit leaves an absent store untouched.
