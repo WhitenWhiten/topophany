@@ -88,6 +88,6 @@ Collector で定期バックアップを設定した場合は `topo backup --dat
 扱われます。
 
 - [プローブとトポロジーのリファレンス](REFERENCE.md)
-- [運用手順と障害復旧](OPERATIONS.md)
+- [運用手順と障害復旧（日本語）](OPERATIONS.ja.md) · [英語](OPERATIONS.md)
 - [外部ソースの設定](EXTERNAL-ADAPTERS.md)
 - [認証情報と通信の保護](SECURITY.md)

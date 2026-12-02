@@ -2,8 +2,6 @@
   <img src="docs/assets/banner.png" alt="Topophany — the appearance of a place" width="100%">
 </h1>
 
-Native operations: [English](docs/OPERATIONS.md) · [简体中文](docs/OPERATIONS.zh.md) · [日本語](docs/OPERATIONS.ja.md).
-
 <p align="center"><b>From where, via which path, reaching what — and on what evidence.</b></p>
 
 <p align="center">
@@ -36,12 +34,13 @@ Native operations: [English](docs/OPERATIONS.md) · [简体中文](docs/OPERATIO
 
 - **Where it breaks, not just that it broke.** Every check runs from a vantage point you name. Down from Seattle but fine from New York is a fault on Seattle's path, not a server outage.
 - **Evidence, not colors.** Health, where the evidence came from and how fresh it is are kept apart. Nothing turns green without a passing check, and a service nobody checks stays `unknown`.
-- **Your network in one file.** A reviewed JSON topology says what runs where, how each machine is reached and what to check, with your notes beside it. Your coding agent can write it, and `topo validate` checks it.
-- **Checks along the path your traffic takes.** HTTP, TLS, TCP, DNS (with DoT and DoH), SSH, UDP, ICMP and host resources, through proxy chains of several hops. Read-only adapters cover Mihomo, Tailscale, WireGuard, cloudflared, the Cloudflare API, Beszel, Komari, CF-Server-Monitor, Nezha and public Uptime Kuma status pages, and an answer from an edge such as Cloudflare, Vercel or Supabase is never taken for the origin behind it.
-- **Made to be looked at.** A braille world map, a schematic map and a network graph, and a card for every server and service, in any terminal, mouse included.
-- **Products mode.** For people who ship apps and sites: a row for each part a user reaches, and everything it rests on.
-- **Readable by scripts and agents.** `topo status`, `topo show` and `topo history` answer in a line or in JSON, and `topo monitor` feeds menu bars and desktop widgets.
-- **One binary, nothing else.** No CGO, no database daemon, no Node.js and zero external Go modules.
+- **Your network in one file — or clean fragments.** A reviewed JSON topology (with comments, reusable `${address}` aliases and bounded local fragments) says what runs where, how each machine is reached and what to check, with your notes beside it. Edit it in `topo edit`, import candidates from SSH, Compose YAML or Tailscale, or let your coding agent write it and verify with `topo validate`.
+- **Checks along the path your traffic takes.** HTTP/1.1 & HTTP/2, gRPC health, WebSocket, mTLS, Basic Auth, TLS, TCP, DNS (`A`/`AAAA`/`CNAME`/`TXT`/`MX`/`NS`/`SRV` over UDP, TCP, DoT, DoH and proxy chains), SSH, UDP, unprivileged dual-stack ICMP/ICMPv6, and host resources (CPU, memory, swap, load, multi-disk & inodes, Linux systemd units and cgroup v2 limits), through multi-hop proxy chains. Read-only adapters cover Mihomo, sing-box, Xray/V2Ray, Tailscale, WireGuard, cloudflared, the Cloudflare API, Prometheus/OpenMetrics, Beszel, Komari, CF-Server-Monitor, Nezha and public Uptime Kuma status pages — and an answer from an edge such as Cloudflare, Vercel or Supabase is never taken for the origin behind it.
+- **Reliable alerting and dual-collector HA.** Notify via Telegram, Bark, Feishu, WeCom, DingTalk, Slack, Discord, ntfy, Gotify, Pushover, PagerDuty, SMTP or custom JSON templates (with env secrets, private CAs, outbound proxies and HMAC signing). Route by severity, application, environment or node; group multi-observer outages, inhibit dependent symptoms, suppress during recurring maintenance windows, and fail over automatically from a health-checked standby collector.
+- **Made to be looked at.** A braille world map, a schematic map and a network graph, and a card for every server and service, in any terminal, mouse included — with scrollable evidence, OSC-52 copy, saved views and English/Chinese/Japanese terminal localization.
+- **Products mode and scoped status.** For people who ship apps and sites: a row for each part a user reaches and everything it rests on, plus scoped, expiring `status` tokens for `GET /v1/status` that expose product availability without leaking internal hosts or topology.
+- **This machine, scripts and widgets.** Watch local websites, ports, DNS, host metrics and local daemons with `topo local` and `topo --source local` (no collector needed); read collectors from scripts and agents with `topo status`, `topo show`, `topo history`, `/metrics` and `topo monitor`.
+- **One binary, native operations.** No CGO, no database daemon, no Node.js and zero external Go modules — with live backups, replica history backfill, hot TLS/auth/alert reload, multi-arch OCI container images, systemd units, native Windows SCM services and FreeBSD/OpenBSD support.
 
 <p align="center">
   <img src="docs/assets/overview.en.png" alt="The Overview during a simulated outage: the virtual geo map, its places as cards from Tokyo to Frankfurt with the failing route drawn in amber, a status card reading 5 incidents, the list of what needs attention, and the services grouped by application with the proxy chain marked for attention" width="100%">
@@ -50,7 +49,7 @@ Native operations: [English](docs/OPERATIONS.md) · [简体中文](docs/OPERATIO
 
 ## Quick start
 
-Download a build from the [releases page](https://github.com/WhitenWhiten/topophany/releases) (Linux, macOS and Windows on amd64 and arm64), or install it with Go 1.26.11 or newer:
+Download a build from the [releases page](https://github.com/WhitenWhiten/topophany/releases) (Linux, macOS and Windows on amd64 and arm64), pull the multi-arch container image (`ghcr.io/whitenwhiten/topophany`), or install it with Go 1.26.11 or newer:
 
 ```sh
 go install github.com/WhitenWhiten/topophany/cmd/topo@latest
@@ -62,7 +61,7 @@ See the whole UI on synthetic evidence, with nothing to set up, and press `x` to
 topo preview
 ```
 
-To monitor your own network, follow the [user guide](docs/GUIDE.md) and start from a topology in [`examples/`](examples/). Every configuration field is in the [reference](docs/REFERENCE.md). Upgrading? Read the [1.7.0 release notes](docs/releases/v1.7.0.md).
+To monitor your own network, follow the [user guide](docs/GUIDE.md) and start from a topology in [`examples/`](examples/). Every configuration field is in the [reference](docs/REFERENCE.md). Upgrading? Read the [1.7.1 release notes](docs/releases/v1.7.1.md).
 
 ## How it works
 
@@ -106,7 +105,7 @@ Nine tabs, from the Overview to the incidents, with services folded into the app
 | [Configuration and API reference](docs/REFERENCE.md) | Every entity, probe parameter and API endpoint |
 | [Products mode](docs/PRODUCTS.md) | The Overview for people who ship apps and sites |
 | [Cloudflare](docs/CLOUDFLARE.md) · [Direct mode](docs/DIRECT.md) | From edge to origin; resource sources read without a collector |
-| [Operations](docs/OPERATIONS.md) · [Memory](docs/MEMORY.md) | Dual collectors, systemd units, storage, recovery and memory budgets |
+| [Operations](docs/OPERATIONS.md) · [Chinese operations](docs/OPERATIONS.zh.md) · [Japanese operations](docs/OPERATIONS.ja.md) · [Memory](docs/MEMORY.md) | Dual collectors, containers, systemd, Windows SCM, alerts, backups, sync and memory budgets |
 | [Security model](docs/SECURITY.md) · [Remote management](docs/MANAGEMENT.md) | Credentials, transport, and opt-in configuration delivery and updates |
 | [Scenarios](docs/SCENARIOS.md) · [Acceptance](docs/ACCEPTANCE.md) | What the tests prove, and what needs checking on real hardware |
 | [Examples](examples/) | Sample topologies to start from |

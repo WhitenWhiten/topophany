@@ -2,8 +2,6 @@
   <img src="docs/assets/banner.png" alt="Topophany — 場所の顕現" width="100%">
 </h1>
 
-ネイティブ運用（デプロイ、通知、復旧、同期、Windows SCM）：[English](docs/OPERATIONS.md) · [简体中文](docs/OPERATIONS.zh.md) · [日本語](docs/OPERATIONS.ja.md)。
-
 <p align="center"><b>どこから、どの経路で、何に届いたのか — そして、何を根拠に。</b></p>
 
 <p align="center">
@@ -36,12 +34,13 @@
 
 - **壊れたことだけでなく、どこで壊れたのかを。** チェックはすべて、名前を付けた観測点から行います。大阪からは届かないのにニューヨークからは届くなら、それはサーバーダウンではなく、大阪からの経路の障害です。
 - **色ではなく根拠を。** 健全性、根拠の出どころ、鮮度はそれぞれ別に扱います。成功したチェックがなければ緑にはならず、誰もチェックしていないサービスは `unknown` のままです。
-- **ネットワークをファイル 1 つに。** 何がどこで動き、各マシンにどうたどり着き、何をチェックするのか。レビュー済みの JSON のトポロジーに、メモと一緒にまとまります。コーディングエージェントに書かせることもでき、`topo validate` で検証します。
-- **通信が通る道のままにチェック。** HTTP、TLS、TCP、DNS (DoT・DoH を含む)、SSH、UDP、ICMP、ホストのリソースを、複数段のプロキシチェーン越しにも。読み取り専用のアダプターで Mihomo、Tailscale、WireGuard、cloudflared、Cloudflare API、Beszel、Komari、CF-Server-Monitor、Nezha と Uptime Kuma の公開ステータスページを読み取れます。Cloudflare、Vercel、Supabase などのエッジからの応答を、その後ろのオリジンの応答と取り違えることはありません。
-- **眺めていたくなる画面。** 点字で描く世界地図、模式図、ネットワークグラフ、サーバーとサービスごとのカード。どのターミナルでも動き、マウスも使えます。
-- **プロダクトモード。** アプリやサイトを運営する人のために、ユーザーが触れる部分ごとに 1 行、それが載っているものすべてと一緒に並べます。
-- **スクリプトやエージェントからも。** `topo status`、`topo show`、`topo history` が 1 行か JSON で答え、`topo monitor` はメニューバーやデスクトップウィジェットに状態を届けます。
-- **バイナリ 1 つ、ほかには何も要らない。** CGO も、データベースのデーモンも、Node.js も不要で、外部の Go モジュールにも一切依存しません。
+- **ネットワークをファイル 1 つに、必要に応じて分割も。** 何がどこで動き、各マシンにどうたどり着き、何をチェックするのか。コメント、再利用可能な `${address}` 参照、上限付きのローカル分割フラグメントを備えたレビュー済みの JSON トポロジーにまとまります。`topo edit` で編集したり、SSH・Compose YAML・Tailscale から候補を取り込んだり、コーディングエージェントに書かせて `topo validate` で検証できます。
+- **通信が通る道のままにチェック。** HTTP/1.1・HTTP/2、gRPC ヘルスチェック、WebSocket、mTLS、Basic 認証、TLS、TCP、DNS (`A`/`AAAA`/`CNAME`/`TXT`/`MX`/`NS`/`SRV`、UDP・TCP・DoT・DoH およびプロキシ経路対応)、SSH、UDP、非特権デュアルスタック ICMP/ICMPv6、ホストリソース (CPU、メモリ、スワップ、ロード、複数ディスクと inode、Linux systemd ユニット、cgroup v2 上限) を複数段のプロキシチェーン越しにも計測します。読み取り専用のアダプターで Mihomo、sing-box、Xray/V2Ray、Tailscale、WireGuard、cloudflared、Cloudflare API、Prometheus/OpenMetrics、Beszel、Komari、CF-Server-Monitor、Nezha、Uptime Kuma 公開ステータスページを読み取れ、Cloudflare・Vercel・Supabase などのエッジ応答をオリジン応答と取り違えることはありません。
+- **信頼できるアラートとデュアルコレクター HA。** Telegram、Bark、Feishu、WeCom、DingTalk、Slack、Discord、ntfy、Gotify、Pushover、PagerDuty、SMTP、カスタム JSON テンプレート（環境変数シークレット、プライベート CA、アウトバウンドプロキシ、HMAC 署名対応）で通知します。深刻度・アプリケーション・環境・ノードでのルーティング、複数観測点の集約、依存関係による抑制、定期メンテナンス抑制、ヘルスチェック付きスタンバイへの自動フェイルオーバーに対応します。
+- **眺めていたくなる画面。** 点字で描く世界地図、模式図、ネットワークグラフ、サーバーとサービスごとのカード。どのターミナルでも動き、マウス操作、分割ペインの証拠スクロール、OSC-52 コピー、保存済みビュー、英語・中国語・日本語の端末表示に対応します。
+- **プロダクトモードとスコープ付きステータス API。** アプリやサイトを運営する人のために、ユーザーが触れる部分ごとに 1 行、それが載っているものすべてと一緒に並べます。さらに期限と製品スコープ付きの `status` トークンで `GET /v1/status` を公開し、内部ホストやトポロジーを出さずに稼働状況を共有できます。
+- **このマシン単体でも、スクリプトやウィジェットからも。** コレクター不要で Web サイト、ポート、DNS、ホスト指標、ローカルデーモンを監視できる `topo local` / `topo --source local` に加え、`topo status`、`topo show`、`topo history`、`/metrics`、`topo monitor` でスクリプトやエージェント、メニューバーに連携できます。
+- **バイナリ 1 つ、ネイティブ運用まで完結。** CGO もデータベースデーモンも Node.js も不要で外部 Go モジュール依存ゼロ。無停止のライブバックアップ、レプリカ履歴バックフィル、TLS・認証・通知設定のホットリロード、マルチアーキテクチャ OCI コンテナイメージ、systemd ユニット、Windows ネイティブ SCM サービス、FreeBSD/OpenBSD に対応します。
 
 <p align="center">
   <img src="docs/assets/overview.ja.png" alt="障害をシミュレートしている Overview：仮想地図には東京からフランクフルトまでの場所がカードで並び、失敗している経路が琥珀色で描かれている。ステータスカードには 5 件のインシデント、その横に対処が必要な項目の一覧と、アプリケーションごとにまとまったサービスがあり、プロキシ経路に対処が必要と表示されている" width="100%">
@@ -50,7 +49,7 @@
 
 ## すぐに試す
 
-[リリースページ](https://github.com/WhitenWhiten/topophany/releases) (Linux、macOS、Windows · amd64、arm64) からダウンロードするか、Go 1.26.11 以降でインストールします。
+[リリースページ](https://github.com/WhitenWhiten/topophany/releases) (Linux、macOS、Windows · amd64、arm64) からダウンロードするか、マルチアーキテクチャのコンテナイメージ (`ghcr.io/whitenwhiten/topophany`) を使うか、Go 1.26.11 以降でインストールします。
 
 ```sh
 go install github.com/WhitenWhiten/topophany/cmd/topo@latest
@@ -62,7 +61,7 @@ go install github.com/WhitenWhiten/topophany/cmd/topo@latest
 topo preview
 ```
 
-自分のネットワークを監視するには、[ユーザーガイド](docs/GUIDE.md) (英語) に沿って、[`examples/`](examples/) のトポロジーから始めてください。設定項目はすべて[リファレンス](docs/REFERENCE.md) (英語) にあります。アップグレードする場合は [1.7.0 のリリースノート](docs/releases/v1.7.0.md) (英語) を読んでください。
+自分のネットワークを監視するには、[日本語ユーザーガイド](docs/GUIDE.ja.md)（詳細は[英語ガイド](docs/GUIDE.md)）に沿って、[`examples/`](examples/) のトポロジーから始めてください。設定項目はすべて[リファレンス](docs/REFERENCE.md) (英語) にあります。アップグレードする場合は [1.7.1 のリリースノート](docs/releases/v1.7.1.md) (英語) を読んでください。
 
 ## しくみ
 
@@ -106,7 +105,7 @@ Overview から Incidents まで 9 つのタブがあり、サービスは属す
 | [設定と API のリファレンス](docs/REFERENCE.md) | すべてのエンティティ、プローブのパラメーター、API エンドポイント |
 | [プロダクトモード](docs/PRODUCTS.md) | アプリやサイトを出す人のための Overview |
 | [Cloudflare](docs/CLOUDFLARE.md) · [直接接続モード](docs/DIRECT.md) | エッジからオリジンまで。コレクターなしで読むリソースのソース |
-| [運用](docs/OPERATIONS.md) · [メモリ](docs/MEMORY.md) | デュアルコレクター、systemd ユニット、ストレージ、復旧、メモリ予算 |
+| [日本語運用ガイド](docs/OPERATIONS.ja.md) · [英語運用ガイド](docs/OPERATIONS.md) · [中国語運用ガイド](docs/OPERATIONS.zh.md) · [メモリ](docs/MEMORY.md) | デュアルコレクター、コンテナ、systemd、Windows SCM、通知、バックアップ、同期、メモリ予算 |
 | [セキュリティモデル](docs/SECURITY.md) · [リモート管理](docs/MANAGEMENT.md) | 認証情報、通信、オプトインの設定配信と更新 |
 | [シナリオ](docs/SCENARIOS.md) · [受け入れ](docs/ACCEPTANCE.md) | テストで証明できること、実機で確かめる必要があること |
 | [サンプル](examples/) | 出発点になるトポロジーの例 |

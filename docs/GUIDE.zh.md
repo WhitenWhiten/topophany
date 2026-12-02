@@ -157,7 +157,7 @@ topo recovery --data BACKUP_DATA --config topology.json --auth auth.json
 
 停止副采集器后，可以用 `topo sync --from BACKUP_DATA --to REPLICA_DATA`
 回填仍在保留期内、与当前拓扑契约匹配的原始样本。
-[采集器备份与恢复](OPERATIONS.md#storage-and-disaster-recovery)
+[采集器备份与恢复](OPERATIONS.zh.md)
 
 ## 直连与菜单栏
 
@@ -189,10 +189,18 @@ topo recovery --data BACKUP_DATA --config topology.json --auth auth.json
 
 ## 从本机监控网站、端口和主机
 
-没有采集器、worker 和拓扑文件，也可以把网站、端口、证书或主机保存为本地网络检查：
-`adapter` 为 `http`（URL）、`tcp` 或 `tls`（`host:port`）、`icmp`（IPv4 地址，macOS 上
-无需特权）。`topo local inspect --json-stdin` 执行一次检查并给出结果、HTTP 状态码和
-证书剩余天数；`topo local save --json-stdin` 保存它，不需要密钥。`tls_min_days` 在证书
+没有采集器、worker 和拓扑文件，也可以直接用命令行管理本机检查并在终端查看：
+
+```sh
+topo local add --id blog --kind http --tls-min-days 14 https://example.com/
+topo local status
+topo --source local
+```
+
+面向菜单栏和脚本的 `topo local inspect --json-stdin` / `save --json-stdin`
+接口继续保留。最多可保存 128 条本机检查，覆盖 `http`、`tcp`、`tls`、`icmp`
+（IPv4/IPv6，Linux、macOS 和 Windows 均支持免特权套接字）、`dns`、`host`、
+`mihomo`、`tailscale`、`wireguard` 与 `cloudflared`。`tls_min_days` 在证书
 到期前告警，`max_duration_ms` 在响应过慢时告警。第一次失败记为降级，连续两次记为
 故障；`local` 流同时给出 `topo` 自己对这些检查的总体结论和待处理列表。结果只说明从
 本机看到的情况；需要更多观测点时，请部署 worker 和采集器。字段见
@@ -201,15 +209,15 @@ topo recovery --data BACKUP_DATA --config topology.json --auth auth.json
 ## 导入已有清单，再审阅启用
 
 `topo import --format ssh --input ~/.ssh/config --output candidate.json` 生成
-暂停状态的候选检查，不能直接当作已经发现的健康网络。代理、Include、Match 或
-通配符造成的路由歧义会保留为清单或警告，不会执行 SSH 配置中的命令。
+暂停状态的候选检查，不能直接当作已经发现的健康网络。`Host *` 默认项会被保守处理，
+代理、Include、Match 或通配符造成的路由歧义会保留为清单或警告，不会执行 SSH 配置中的命令。
 
-Compose 输入必须是已渲染的 JSON，并通过 `--host` 指定确认过的部署地址；只为
-可明确解释的已发布 TCP 端口生成暂停检查。Tailscale 输入是保存的状态 JSON，
+Compose 支持直接读取 `compose.yaml` 或已渲染的 JSON，并通过 `--host` 指定确认过的部署地址；
+只为可明确解释的已发布 TCP 端口生成暂停检查。Tailscale 输入是保存的状态 JSON，
 只导入对端身份和地址，不把 Online 当作应用可用，也不猜测服务端口。
 
-先查看输出中的来源 SHA-256、警告和拓扑，再用 `topo edit --apply` 的预览与
-修订校验流程合并。已有文件不会被导入命令覆盖。
+可直接通过 `--into topology.json` 将暂停状态的候选检查合并到已有拓扑，或先查看输出中的来源 SHA-256、
+警告和拓扑，再用 `topo edit --apply` 审阅启用。已有文件不会被无提示覆盖。
 
 ## 证书、延迟和响应字段
 

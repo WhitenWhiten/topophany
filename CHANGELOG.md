@@ -7,24 +7,127 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-01
+
+This release delivers a major reliability, observability and operations upgrade
+across probes, alerting, dual-collector high availability, local checks, CLI/TUI
+ergonomics and native platform deployment. See the
+[release notes](docs/releases/v1.7.1.md) for compatibility and upgrade details.
+
 ### Added
 
-- Local network checks: `topo local` saves a website (`http`), a port (`tcp`),
-  a certificate (`tls`) or a host (`icmp`) to watch from this machine, with
-  no collector, worker, topology or secret, beside the `mihomo` engine check.
-  `tls_min_days` warns before a certificate expires and `max_duration_ms` of
-  a slow answer. `topo local inspect` runs one once and reports its outcome,
-  HTTP status and certificate days. Up to sixteen local checks are saved,
-  where four were.
-  [Local checks](docs/REFERENCE.md#local-checks-this-machine)
-- The `local` stream source offers `summary.verdict` and `attention.list`, so
-  a menu bar or widget shows `topo`'s own conclusion over this machine's
-  checks, with incidents, and needs no collector for it. Capabilities list
-  the local adapters in `local.adapters`.
-- ICMP checks need no privileges on macOS: where a raw socket is refused, the
-  probe uses the unprivileged ICMP socket `ping` uses. The echo, the reply
-  and what a pass proves are unchanged. Other platforms still need a raw
-  socket.
+- **Probes and protocol coverage**:
+  - Unprivileged dual-stack ICMP and ICMPv6 across Linux (`SOCK_DGRAM` where
+    permitted), macOS and Windows.
+  - Opt-in HTTP/2, bounded same-origin redirects, mutual TLS client
+    certificates, HTTP Basic Auth, WebSocket upgrade assertions and standard
+    gRPC health checks over HTTP/2 (`kind: "grpc"`).
+  - DNS `CNAME`, `TXT`, `MX`, `NS` and `SRV` record assertions and stream DNS
+    (`tcp`, `dot`, `doh`) routed through declared proxy paths.
+  - Host resource assertions for inode, swap and load budgets; multiple
+    independent filesystems per host check; Linux systemd unit active-state
+    assertions; and Linux cgroup v2 resource limit reporting.
+- **Read-only adapters**:
+  - `sing-box` Clash API mode and selector/group inspection.
+  - `xray` and `v2ray` local gRPC traffic counter inspection.
+  - Generic `prometheus` / OpenMetrics sample selection and threshold
+    assertions.
+  - External source adapters for Nezha Dashboard agent reports (`nezha`) and
+    public Uptime Kuma status pages (`uptimekuma`).
+- **Alerting and incident lifecycle**:
+  - Nine new notification channels (`telegram`, `bark`, `feishu`, `wecom`,
+    `dingtalk`, `gotify`, `pushover`, `pagerduty`, `smtp`), custom JSON
+    templates, custom headers, HMAC signing, environment-backed credentials,
+    private `ca_file`, outbound `proxy_url`, and per-destination localized
+    titles and labels.
+  - Severity and deployment-scope routing (`applications`, `environments`,
+    `nodes`, `node_groups`), explicit routes, `skip_unconfirmed` filtering,
+    target-based multi-observer grouping (`group_by_target`), dependency
+    inhibition, persistent-outage repeats and delayed escalation routes, and
+    brief-flap coalescing.
+  - Recurring maintenance windows and quiet suppression mode (`--mode suppress`)
+    plus timed check maintenance deadlines that resume automatically.
+  - Health-checked standby alert failover (`failover.standby_instance`) when the
+    primary collector becomes unavailable.
+- **Collector operations, status API and containers**:
+  - Scoped, expiring `status` tokens and `GET /v1/status` for sanitized product
+    availability without exposing internal hosts or topology.
+  - Readiness checks on `/healthz` (storage, incident ledger and alert queue
+    durability), opt-in Prometheus `/metrics`, `AlertHealth` in `/v1/snapshot`,
+    and `401`/`403` authentication denial audit logging.
+  - Zero-downtime live collector backups (`topo backup`), replica history
+    backfill (`topo sync`), and explicit pending-connection budgets for reverse
+    proxies.
+  - Multi-architecture (`linux/amd64`, `linux/arm64`) OCI container image
+    builds and `Dockerfile`, `deploy/compose.example.yaml` and
+    `deploy/Caddyfile.example` templates.
+- **Local checks (`topo local`)**:
+  - Terminal management subcommands (`add`, `remove`, `status`, `list`,
+    `inspect`) and `--source local` support in `topo`, `topo status` and
+    `topo show`.
+  - Expanded limit from 16 to 128 checks, adding `host`, `dns`, `tailscale`,
+    `wireguard` and `cloudflared` alongside `http`, `tcp`, `tls`, `icmp` and
+    `mihomo`, plus `summary.verdict` and `attention.list` on the `local` monitor
+    stream.
+- **CLI, configuration, editor and TUI ergonomics**:
+  - `topo completion` (`bash`/`zsh`/`fish`/`powershell`), `topo profiles`,
+    `topo auth add|list|revoke`, `topo monitor list|remove`, standard config
+    path discovery, `TOPO_*` environment defaults, and `topo init` CA-preserving
+    server certificate renewal plus `--named-worker` multi-worker installs.
+  - JSON comments (`//`, `/* */`), bounded local topology fragments, expanded
+    `${address}` alias types (`host:port`, CIDR, HTTP(S) URLs) across `sources`
+    and adapter fields, and `topo import` support for Compose YAML, SSH
+    defaults and `--into` merging.
+  - Full `topo edit` management for applications (`kind`, edit, delete),
+    sources, external bindings, addresses, path proxies, `tailscale`/`wireguard`/
+    `mihomo` fields, `Link`/`BindIP`/`ResolveIP`/`CAFile`/`BearerEnv`/
+    `JSONEquals`, quick check pause/resume and cascading ID rename.
+  - Scrollable split evidence panes with coordinate-aware mouse wheel, OSC-52
+    evidence copy (`y`), jumping from incidents to related checks/services (`g`),
+    saved view switching (`V`), About return-position preservation, and expanded
+    Chinese/Japanese localization across CLI help, alerts, editor validation,
+    native terminal UI, and `docs/GUIDE.ja.md`, `docs/OPERATIONS.zh.md` and
+    `docs/OPERATIONS.ja.md`.
+- **Platform support**:
+  - Native Windows SCM service lifecycle (`topo install` and IPC), Windows
+    credential file DACL restriction/verification, and unnamed Job Object memory
+    limits.
+  - FreeBSD and OpenBSD compilation for the CLI and terminal viewer.
+
+### Fixed
+
+- Confirmed `kind: "external"` resource policy violations now open incidents in
+  the ledger and trigger alert notifications.
+- Workers now keep sampling and reporting to healthy replicas even when one
+  collector in a dual-collector or managed setup is unavailable at startup.
+- Managed collectors can now reload local TLS certificates (including symlinks
+  confined under `--tls-file-root`), `auth.json` and `alerts.json` via `SIGHUP`
+  without restarting; workers and the management controller also support
+  credential reload without losing state.
+- Scheduler reloads preserve cadence without a thundering herd and track
+  separate proxy routes to the same target independently.
+- Unprivileged `host` checks on macOS (`EPERM`/`ESRCH`) and Windows
+  (`ERROR_ACCESS_DENIED`) retain host counters when another user's process RSS
+  cannot be inspected; Linux host network rates exclude virtual interfaces.
+- Direct and external source reads retry transient connection resets and clock
+  skew instead of latching `upstream_incompatible`.
+- Outbox ACK persistence recovers after interrupted appends and checkpoints
+  without locking across the full backlog.
+- Alert HTTP delivery blocks private, loopback (unless explicitly targeted) and
+  CGNAT addresses at dial time; `topo once` escapes terminal control sequences;
+  TLS handshake failures are counted from typed connection errors; management
+  listeners bound anonymous responses and per-installation connections.
+- Remote updates preserve the last healthy floor after rollback, support
+  `TOPO_RELEASE_GITHUB_TOKEN` and `TOPO_RELEASE_METADATA_MIRROR`, configurable
+  catalog max age (24–168h), and scheduled catalog refresh workflow.
+- Fixed `--help` output across nested subcommands (`local`, `sources`, `alerts`,
+  `views`, `monitor`, `management`, `init`), `topo init --interactive`
+  credential prompts, bundle `README.txt` `--bundle-sha256` instructions,
+  preserving multi-replica addresses on `topo login` and enrolled profiles on
+  client bundle install, `topo init --url` redirect/query handling, `topo edit`
+  stale field cleanup on kind switch, `topo local` dual-stack `localhost`
+  loopback fallback, `preferences set --lang` and `history --lang`, and
+  `AF_NETLINK` in bundled `deploy/*.service` systemd sandboxes.
 
 ## [1.7.0] - 2026-11-14
 
@@ -2282,7 +2385,8 @@ Initial release.
 - Terminal UI with geographic and network topology maps, offline preview
   scenarios and a local topology editor.
 
-[Unreleased]: https://github.com/WhitenWhiten/topophany/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/WhitenWhiten/topophany/compare/v1.7.1...HEAD
+[1.7.1]: https://github.com/WhitenWhiten/topophany/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/WhitenWhiten/topophany/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/WhitenWhiten/topophany/compare/v1.5.4...v1.6.0
 [1.5.4]: https://github.com/WhitenWhiten/topophany/compare/v1.5.3...v1.5.4
