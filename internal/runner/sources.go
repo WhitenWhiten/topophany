@@ -10,7 +10,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/WhitenWhiten/topophany/internal/config"
 	"github.com/WhitenWhiten/topophany/internal/model"
 	"github.com/WhitenWhiten/topophany/internal/report"
 	"github.com/WhitenWhiten/topophany/internal/source"
@@ -111,7 +110,7 @@ func (s *Scheduler) collectSource(ctx context.Context, src model.Source, checks 
 		code := source.Code(err)
 		out := make([]model.Observation, 0, len(checks))
 		for _, x := range checks {
-			out = append(out, s.sourceAttempt(x, src, generation, started, finished, elapsed, code, false, nil))
+			out = append(out, sourceAttempt(x, src, generation, started, finished, elapsed, code, false, nil))
 		}
 		return out, true
 	}
@@ -130,12 +129,12 @@ func (s *Scheduler) collectSource(ctx context.Context, src model.Source, checks 
 			if !gotObject[x.External.Object] {
 				code = "external_object_missing"
 			}
-			out = append(out, s.sourceAttempt(x, src, generation, started, finished, elapsed, code, true, nil))
+			out = append(out, sourceAttempt(x, src, generation, started, finished, elapsed, code, true, nil))
 		case !reportTypeMatches(x, reading.Report):
-			out = append(out, s.sourceAttempt(x, src, generation, started, finished, elapsed, "external_report_type_mismatch", true, nil))
+			out = append(out, sourceAttempt(x, src, generation, started, finished, elapsed, "external_report_type_mismatch", true, nil))
 		default:
 			r := model.CloneExternalReport(reading.Report)
-			out = append(out, s.sourceAttempt(x, src, generation, started, finished, elapsed, "", true, &r))
+			out = append(out, sourceAttempt(x, src, generation, started, finished, elapsed, "", true, &r))
 		}
 	}
 	return out, false
@@ -145,8 +144,8 @@ func reportTypeMatches(x model.Check, r model.ExternalReport) bool {
 	return report.PayloadType(r) == x.External.Report
 }
 
-func (s *Scheduler) sourceAttempt(x model.Check, src model.Source, generation string, started, finished time.Time, elapsed time.Duration, code string, contact bool, r *model.ExternalReport) model.Observation {
-	o := model.Observation{Project: s.Config.Project, Contract: config.Contract(s.Config, x), Check: x.ID, Observer: x.Observer, SampledAt: started, Outcome: "ok", Evidence: "reported", Stage: "external_source", DurationMS: elapsed.Milliseconds(), Connectivity: false, PathEvidence: "external_source"}
+func sourceAttempt(x model.Check, src model.Source, generation string, started, finished time.Time, elapsed time.Duration, code string, contact bool, r *model.ExternalReport) model.Observation {
+	o := model.Observation{Check: x.ID, SampledAt: started, Outcome: "ok", Evidence: "reported", Stage: "external_source", DurationMS: elapsed.Milliseconds(), Connectivity: false, PathEvidence: "external_source"}
 	if r != nil {
 		o.Detail = "source read produced the declared upstream report"
 	} else {

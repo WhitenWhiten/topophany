@@ -171,7 +171,11 @@ func TestSourceOnceFansOutOneHundredBindingsFromOneRead(t *testing.T) {
 		t.Fatalf("fan-out batches = %d %d", len(batches), len(batches[0]))
 	}
 	seen := map[string]bool{}
+	contracts := config.Contracts(c)
 	for _, o := range batches[0] {
+		if o.Project != c.Project || o.Observer != "home" || o.Contract == "" || o.Contract != contracts[o.Check] {
+			t.Fatal("fan-out observation lost its measurement identity", o.Check)
+		}
 		if seen[o.ID] || o.External == nil || o.External.Report == nil || !o.External.Contact || o.Evidence != "reported" || o.Connectivity || o.External.Source != "probe-api" || o.External.SourceGeneration == "" {
 			t.Fatalf("observation = %+v", o)
 		}
