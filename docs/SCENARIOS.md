@@ -990,3 +990,5 @@ require both the target and candidate revisions from review. Named regressions:
   for an invalid lock path. A canceled edit leaves an absent store untouched.
 - `TestBeszelDiscoveryReusesAndClosesHubConnection` completes authentication
   and three discovery pages on one connection, then observes its closure.
+- `TestManagementTrustFollowsOpenedPolicy` checks the open file's permissions
+  and identity across a policy replacement.

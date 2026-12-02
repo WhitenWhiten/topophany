@@ -12,27 +12,42 @@ import (
 // ReadLocal reads only bounded regular files in trusted directory chains.
 // system policy is administrator-owned; user policy trusts the invoking user.
 func ReadLocal(path string, limit int64, system, secret bool) ([]byte, error) {
+	f, err := openLocal(path, system, secret)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return readLimit(f, limit)
+}
+
+func openLocal(path string, system, secret bool) (*os.File, error) {
 	if !filepath.IsAbs(path) {
 		return nil, errors.New("management_path_must_be_absolute")
 	}
 	if err := trustedFile(path, system, secret); err != nil {
 		return nil, err
 	}
-	f, err := os.Open(path)
+	f, err := os.OpenFile(path, localReadFlags, 0)
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	if err := checkOpenedFile(f, system, secret); err != nil {
+		f.Close()
+		return nil, err
+	}
+	return f, nil
+}
+
+func checkOpenedFile(f *os.File, system, secret bool) error {
 	a, err := f.Stat()
 	if err != nil {
-		return nil, err
+		return err
 	}
-	b, err := os.Lstat(path)
+	b, err := os.Lstat(f.Name())
 	if err != nil || !a.Mode().IsRegular() || !os.SameFile(a, b) {
-		return nil, errors.New("management_file_changed")
+		return errors.New("management_file_changed")
 	}
-	// Parents are trusted and not writable by an untrusted identity.
-	return readLimit(f, limit)
+	return checkOwner(a, system, secret)
 }
 func trustedFile(path string, system, secret bool) error {
 	return trustedPath(path, true, system, secret)

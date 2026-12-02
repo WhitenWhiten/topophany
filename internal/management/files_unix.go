@@ -8,6 +8,8 @@ import (
 	"syscall"
 )
 
+const localReadFlags = os.O_RDONLY | syscall.O_NOFOLLOW | syscall.O_NONBLOCK
+
 func checkOwner(s os.FileInfo, system, secret bool) error {
 	st, ok := s.Sys().(*syscall.Stat_t)
 	if !ok {

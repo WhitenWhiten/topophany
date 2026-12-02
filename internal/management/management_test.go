@@ -105,6 +105,37 @@ func TestCommandAuthenticationAndScope(t *testing.T) {
 		t.Fatal("tampering accepted")
 	}
 }
+
+func TestManagementTrustFollowsOpenedPolicy(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "policy.json")
+	if err := os.WriteFile(path, []byte(`{"schema":1}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := openLocal(path, false, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := f.Chmod(0640); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkOpenedFile(f, false, true); err == nil {
+		t.Fatal("shared permissions passed the private-file check")
+	}
+	next := filepath.Join(filepath.Dir(path), "next.json")
+	if err := os.WriteFile(next, []byte(`{"schema":1}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(next, path); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkOpenedFile(f, false, false); err == nil {
+		t.Fatal("replacement verified the previously opened policy")
+	}
+	if _, err := LoadPolicy(path); err != nil {
+		t.Fatal("fresh load of replacement", err)
+	}
+}
 func TestSignatureDomainAndThreshold(t *testing.T) {
 	_, tr, key, c := fixture(t)
 	e := signed(t, key, c)

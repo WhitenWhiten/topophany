@@ -81,10 +81,15 @@ func LoadPolicy(path string) (Policy, error) {
 	if path == "" {
 		return Disabled(), nil
 	}
-	b, e := ReadLocal(path, 64<<10, false, false)
+	f, e := openLocal(path, false, false)
 	if os.IsNotExist(e) {
 		return Disabled(), nil
 	}
+	if e != nil {
+		return Disabled(), e
+	}
+	defer f.Close()
+	b, e := readLimit(f, 64<<10)
 	if e != nil {
 		return Disabled(), e
 	}
@@ -93,7 +98,12 @@ func LoadPolicy(path string) (Policy, error) {
 		return Disabled(), e
 	}
 	if p.System {
-		if _, e = ReadLocal(path, 64<<10, true, false); e != nil {
+		// The administrator-owned directory and file must authorize the
+		// policy bytes decoded above, including during atomic replacement.
+		if e = ValidateDirectory(filepath.Dir(path), true); e != nil {
+			return Disabled(), e
+		}
+		if e = checkOpenedFile(f, true, false); e != nil {
 			return Disabled(), e
 		}
 	}
