@@ -1003,3 +1003,6 @@ require both the target and candidate revisions from review. Named regressions:
   rollups and one request for a supported raw history read.
 - `TestHistoryRejectsConflictingModesBeforeConnection` reports mixed raw
   sample and rollup flags even when the collector has no saved credentials.
+- `TestEnrollmentVerificationChecksTLSProjectAndObserver` verifies the
+  credential and CA bytes captured from the bundle after its payload
+  directory is moved.

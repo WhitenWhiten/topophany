@@ -119,7 +119,12 @@ func checkBundle(dir string, v *verified) (Manifest, error) {
 			return m, errors.New("invalid private payload permissions")
 		}
 		seen[f.Name] = true
-		b, e := secure.ReadBounded(filepath.Join(dir, filepath.FromSlash(f.Source)), 64<<20)
+		path := filepath.Join(dir, filepath.FromSlash(f.Source))
+		if f.Name == "credentials.json" || f.Name == "worker-credentials.json" {
+			b, e = secure.PrivateRead(path)
+		} else {
+			b, e = secure.ReadBounded(path, 64<<20)
+		}
 		if e != nil || secure.Hash(string(b)) != f.SHA256 {
 			return m, errors.New("installation payload checksum mismatch")
 		}

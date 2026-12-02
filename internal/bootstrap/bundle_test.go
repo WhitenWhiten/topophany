@@ -252,8 +252,18 @@ func TestEnrollmentVerificationChecksTLSProjectAndObserver(t *testing.T) {
 	if e := Verify(context.Background(), dir); e != nil {
 		t.Fatal(e)
 	}
+	m, bundle, err := loadBundle(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(dir, "payload"), filepath.Join(dir, "retired")); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyEnrollment(t.Context(), m, bundle); err != nil {
+		t.Fatal("verification reopened payload files after checking them", err)
+	}
 	reportedObserver = "cloud"
-	if e := Verify(context.Background(), dir); e == nil {
+	if e := verifyEnrollment(t.Context(), m, bundle); e == nil {
 		t.Fatal("worker observer mismatch accepted")
 	}
 }

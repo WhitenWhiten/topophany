@@ -1,6 +1,7 @@
 package bootstrap
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -18,6 +19,10 @@ func Verify(ctx context.Context, dir string) error {
 	if e != nil {
 		return e
 	}
+	return verifyEnrollment(ctx, m, bundle)
+}
+
+func verifyEnrollment(ctx context.Context, m Manifest, bundle verified) error {
 	if m.Role == "server" {
 		return errors.New("start server first; verify worker/client enrollment against it")
 	}
@@ -27,19 +32,27 @@ func Verify(ctx context.Context, dir string) error {
 		name = "worker-credentials.json"
 		endpoint = "/v1/worker"
 	}
-	c, e := client.Load(filepath.Join(dir, "payload", name))
-	if e != nil {
-		return e
+	var c client.Credentials
+	if err := secure.Decode(bytes.NewReader(bundle.files[name]), &c, secure.MaxPrivateFileBytes); err != nil {
+		return err
 	}
-	for _, ep := range c.Profiles[c.Active].Servers {
-		if ep.CAFile != "" {
-			name := filepath.Base(ep.CAFile)
-			if _, found := bundle.files[name]; !found || name != "ca.pem" && !clientCAFile(name) {
-				return errors.New("collector CA is missing from the verified bundle")
-			}
-			ep.CAFile = filepath.Join(dir, "payload", name)
+	if err := c.Validate(); err != nil {
+		return err
+	}
+	profile := c.Profiles[c.Active]
+	if profile.Project != m.Project {
+		return errors.New("enrollment credential project differs from manifest")
+	}
+	readCA := func(path string) ([]byte, error) {
+		name := filepath.Base(path)
+		pem, found := bundle.files[name]
+		if !found || name != "ca.pem" && !clientCAFile(name) {
+			return nil, errors.New("collector CA is missing from the verified bundle")
 		}
-		h, e := client.HTTP(ep)
+		return pem, nil
+	}
+	for _, ep := range profile.Servers {
+		h, e := client.HTTPWithCAReader(ep, readCA)
 		if e != nil {
 			return e
 		}

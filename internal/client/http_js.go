@@ -15,7 +15,7 @@ import (
 
 // A browser supplies TLS trust and network access through Fetch. Custom
 // DialContext functions disable Go's Fetch transport, so none may be set here.
-func HTTP(ep Endpoint) (*http.Client, error) {
+func HTTPWithCAReader(ep Endpoint, _ func(string) ([]byte, error)) (*http.Client, error) {
 	if err := secure.URL(ep.URL, false); err != nil {
 		return nil, err
 	}

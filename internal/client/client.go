@@ -41,6 +41,16 @@ type Credentials struct {
 	Profiles map[string]Profile `json:"profiles"`
 }
 
+func HTTP(ep Endpoint) (*http.Client, error) {
+	return HTTPWithCAReader(ep, func(path string) ([]byte, error) {
+		b, err := secure.ReadBounded(path, 1<<20)
+		if err != nil {
+			return nil, errors.New("collector CA file unreadable")
+		}
+		return b, nil
+	})
+}
+
 func DefaultPath() (string, error) {
 	if path := os.Getenv("TOPO_CREDENTIALS"); path != "" {
 		return path, nil

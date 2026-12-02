@@ -12,15 +12,20 @@ import (
 	"time"
 )
 
-func HTTP(ep Endpoint) (*http.Client, error) {
+// HTTPWithCAReader accepts a CA from a verified bundle or the filesystem.
+// Both paths use the same collector URL, TLS and redirect policy.
+func HTTPWithCAReader(ep Endpoint, readCA func(string) ([]byte, error)) (*http.Client, error) {
 	if e := secure.URL(ep.URL, ep.AllowInsecure); e != nil {
 		return nil, e
 	}
 	tc := &tls.Config{MinVersion: tls.VersionTLS12}
 	if ep.CAFile != "" {
-		b, e := secure.ReadBounded(ep.CAFile, 1<<20)
+		if readCA == nil {
+			return nil, errors.New("collector CA reader required")
+		}
+		b, e := readCA(ep.CAFile)
 		if e != nil {
-			return nil, errors.New("collector CA file unreadable")
+			return nil, e
 		}
 		roots, e := x509.SystemCertPool()
 		if e != nil {
