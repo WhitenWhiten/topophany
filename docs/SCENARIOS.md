@@ -966,3 +966,5 @@ require both the target and candidate revisions from review. Named regressions:
   excessive sizes and shared permissions.
 - `test_bridge_directory_indexes_stay_in_the_site_root` applies the local
   bridge's static file boundary to both supported directory index names.
+- `test_static_head_sends_headers_without_copying_the_asset` keeps static
+  asset size information on bridge HEAD responses and skips body transfer.

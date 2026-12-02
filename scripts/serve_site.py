@@ -330,7 +330,10 @@ class SiteHandler(SimpleHTTPRequestHandler):
             html = file.read_text().replace("</head>", script + "\n</head>")
             self.reply(200, html.encode(), "text/html; charset=utf-8")
             return
-        super().do_GET()
+        if self.command == "HEAD":
+            super().do_HEAD()
+        else:
+            super().do_GET()
 
     def list_directory(self, _):
         self.reply(404, b'{}')

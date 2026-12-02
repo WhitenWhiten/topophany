@@ -335,6 +335,14 @@ class LocalViewerTests(unittest.TestCase):
                         self.assertNotIn(self.saved_token.encode(), body)
                     index.unlink()
 
+    def test_static_head_sends_headers_without_copying_the_asset(self):
+        worker = next((site.ROOT / "site/public/js").glob("collector-worker.*.js"))
+        with patch.object(site.SiteHandler, "copyfile") as copy:
+            status, headers, _ = self.request("/js/" + worker.name, "HEAD")
+            self.assertEqual(status, 200)
+            self.assertEqual(int(headers["Content-Length"]), worker.stat().st_size)
+            copy.assert_not_called()
+
 
 class SocketDeadlineTests(unittest.TestCase):
     def test_callback_started_before_cancel_cannot_close_completed_read(self):
