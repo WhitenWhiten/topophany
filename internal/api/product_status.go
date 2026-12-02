@@ -23,6 +23,9 @@ func (s *Server) productStatus(w http.ResponseWriter, r *http.Request, a authori
 		writeError(w, http.StatusServiceUnavailable, "storage_unavailable")
 		return
 	}
+	if !s.lockReadGeneration(w, a.gen) {
+		return
+	}
 	now := s.Now().UTC()
 	// Build from the same evidence as the viewer and project only the
 	// public status fields. The product board's lines contain infrastructure.
@@ -30,6 +33,7 @@ func (s *Server) productStatus(w http.ResponseWriter, r *http.Request, a authori
 	if s.Ledger != nil {
 		snapshot.Ledger = s.Ledger.Recent("", now)
 	}
+	s.reloadMu.RUnlock()
 	services := make([]model.Service, 0, len(snapshot.Topology.Services))
 	for _, service := range snapshot.Topology.Services {
 		if slices.Contains(a.Products, service.Application) {

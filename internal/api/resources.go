@@ -77,11 +77,10 @@ func (s *Server) snapshotRepresentation(g *generation, view, principal string, c
 	// Reload takes this lock before changing any snapshot dependency. Refuse
 	// an old authority before reading storage or ledger metadata, even on a
 	// cache hit, and keep the generation stable until capture is complete.
-	s.reloadMu.RLock()
-	defer s.reloadMu.RUnlock()
-	if g != s.generation() {
+	if !s.lockGeneration(g) {
 		return snapshotBody{}, http.StatusServiceUnavailable, "topology_reloaded"
 	}
+	defer s.reloadMu.RUnlock()
 	// Capture bounded store tails once per second. Cache at most eight observer
 	// projections (32 MiB total) so switching views cannot amplify store reads.
 	// Waiting readers never queue expensive work, and writes use a separate mutex.

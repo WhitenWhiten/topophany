@@ -1,6 +1,7 @@
 package api
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
@@ -13,6 +14,37 @@ import (
 	"github.com/WhitenWhiten/topophany/internal/secure"
 	"github.com/WhitenWhiten/topophany/internal/testkit"
 )
+
+func TestReloadRejectsOldAuthorityForEvidenceReads(t *testing.T) {
+	s, _, _ := fixture(t)
+	c := config.Clone(s.Config)
+	c.Applications = []model.Application{{ID: "status-app", Name: "Current product"}}
+	c.Services[0].Application = "status-app"
+	viewer := s.Auth.Tokens[0]
+	status := Principal{Role: "status", Products: []string{"status-app"}, TokenSHA256: secure.Hash(strings.Repeat("f", 64))}
+	if err := s.Reload(c, Auth{Schema: 1, Tokens: []Principal{viewer, status}}); err != nil {
+		t.Fatal(err)
+	}
+	admitted := s.generation()
+	if err := s.Reload(c, Auth{Schema: 1, Tokens: []Principal{{Role: "viewer", TokenSHA256: secure.Hash(strings.Repeat("d", 64))}}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		path      string
+		principal Principal
+		read      func(http.ResponseWriter, *http.Request, authority)
+	}{
+		{"/v1/history?check=" + c.Checks[0].ID, viewer, s.history},
+		{"/v1/rollups?check=" + c.Checks[0].ID, viewer, s.rollups},
+		{"/v1/status", status, s.productStatus},
+	} {
+		w := httptest.NewRecorder()
+		tc.read(w, httptest.NewRequest("GET", tc.path, nil), authority{tc.principal, admitted})
+		if w.Code != http.StatusServiceUnavailable || w.Header().Get("Retry-After") != "1" || w.Body.String() != "{\"error\":\"topology_reloaded\"}\n" {
+			t.Fatalf("%s returned %d %s", tc.path, w.Code, w.Body)
+		}
+	}
+}
 
 func TestReloadCannotExposeNewMetadataToOldViewer(t *testing.T) {
 	srv, h, _ := fixture(t)

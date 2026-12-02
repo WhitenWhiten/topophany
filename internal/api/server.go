@@ -256,6 +256,26 @@ func (s *Server) generation() *generation {
 	return s.gen
 }
 
+// A successful capture holds reloadMu for reading until the caller has
+// collected the evidence. Release it before writing to a slow client.
+func (s *Server) lockGeneration(g *generation) bool {
+	s.reloadMu.RLock()
+	if s.generation() == g {
+		return true
+	}
+	s.reloadMu.RUnlock()
+	return false
+}
+
+func (s *Server) lockReadGeneration(w http.ResponseWriter, g *generation) bool {
+	if s.lockGeneration(g) {
+		return true
+	}
+	w.Header().Set("Retry-After", "1")
+	writeError(w, http.StatusServiceUnavailable, "topology_reloaded")
+	return false
+}
+
 // Reload makes c and a the collector's topology and tokens, as on SIGHUP.
 // Requests already past authorization retain the old topology. A snapshot
 // or batch admitted under it is refused for the caller to send again, unless
@@ -568,7 +588,11 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request, a authority) {
 		n = v
 	}
 	contract := g.publicContracts[id]
+	if !s.lockReadGeneration(w, g) {
+		return
+	}
 	entries := s.Store.History(id, map[string]string{id: g.contracts[id]}, g.revision, n)
+	s.reloadMu.RUnlock()
 	for i := range entries {
 		entries[i].Contract, entries[i].Revision = contract, ""
 		config.RedactObservation(x, &entries[i])
@@ -623,7 +647,11 @@ func (s *Server) rollups(w http.ResponseWriter, r *http.Request, a authority) {
 			return
 		}
 	}
+	if !s.lockReadGeneration(w, g) {
+		return
+	}
 	total, slots, since := s.Store.RollupsWindow(id, g.contracts[id], until.Add(-span).Truncate(step), until, step, now)
+	s.reloadMu.RUnlock()
 	writeJSON(w, 200, struct {
 		WindowEnd   time.Time      `json:"window_end"`
 		Project     string         `json:"project"`
@@ -675,11 +703,10 @@ func (s *Server) ingest(w http.ResponseWriter, r *http.Request, a authority) {
 // that admitted it, so the worker sends it again and is admitted, or not,
 // afresh.
 func (s *Server) put(a authority, b model.Batch) (int, string) {
-	s.reloadMu.RLock()
-	defer s.reloadMu.RUnlock()
-	if s.generation() != a.gen {
+	if !s.lockGeneration(a.gen) {
 		return 503, "topology_reloaded"
 	}
+	defer s.reloadMu.RUnlock()
 	now, future := s.admissionTimes()
 	if code, status := a.gen.validateBatch(b, a.Observer, now, future, s.MaxSampleAge); code != "" {
 		return status, code

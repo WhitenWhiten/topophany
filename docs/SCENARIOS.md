@@ -943,3 +943,6 @@ require both the target and candidate revisions from review. Named regressions:
 - `TestWeightedPruningKeepsNewestRowsInOrder` expires old samples while
   reducing one observer's share. Interleaved rows of other observers retain
   their order, counts and storage accounting.
+- `TestReloadRejectsOldAuthorityForEvidenceReads` checks that history,
+  rollups and product status require fresh authorization when a reload
+  occurs between request admission and evidence capture.
