@@ -136,6 +136,26 @@ func TestManagementTrustFollowsOpenedPolicy(t *testing.T) {
 		t.Fatal("fresh load of replacement", err)
 	}
 }
+
+func TestManagementPathsCheckEveryNamedDirectory(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "nested"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	base := dir + "/nested/../"
+	if err := WriteLocal(filepath.Join(dir, "policy.json"), []byte(`{"schema":1}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadLocal(base+"policy.json", 128, false, true); err == nil {
+		t.Fatal("accepted a skipped directory on read")
+	}
+	if err := WriteLocal(base+"new.json", []byte("{}")); err == nil {
+		t.Fatal("accepted a skipped directory on write")
+	}
+	if err := MakePrivateDirectory(base+"state", false); err == nil {
+		t.Fatal("accepted a skipped directory on creation")
+	}
+}
 func TestSignatureDomainAndThreshold(t *testing.T) {
 	_, tr, key, c := fixture(t)
 	e := signed(t, key, c)

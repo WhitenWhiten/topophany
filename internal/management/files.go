@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	"github.com/WhitenWhiten/topophany/internal/secure"
 )
@@ -21,9 +22,6 @@ func ReadLocal(path string, limit int64, system, secret bool) ([]byte, error) {
 }
 
 func openLocal(path string, system, secret bool) (*os.File, error) {
-	if !filepath.IsAbs(path) {
-		return nil, errors.New("management_path_must_be_absolute")
-	}
 	if err := trustedFile(path, system, secret); err != nil {
 		return nil, err
 	}
@@ -52,7 +50,25 @@ func checkOpenedFile(f *os.File, system, secret bool) error {
 func trustedFile(path string, system, secret bool) error {
 	return trustedPath(path, true, system, secret)
 }
+
+func validateLocalPath(path string) error {
+	if !filepath.IsAbs(path) {
+		return errors.New("management_path_must_be_absolute")
+	}
+	// The directory walk uses Clean. A parent component could remove a
+	// directory whose actual filesystem resolution the walk must inspect.
+	for part := range strings.SplitSeq(filepath.ToSlash(path), "/") {
+		if part == ".." {
+			return errors.New("management_parent_reference_refused")
+		}
+	}
+	return nil
+}
+
 func trustedPath(path string, file, system, secret bool) error {
+	if err := validateLocalPath(path); err != nil {
+		return err
+	}
 	for p := filepath.Clean(path); ; p = filepath.Dir(p) {
 		st, err := os.Lstat(p)
 		if err != nil {
@@ -97,8 +113,8 @@ func trustedPath(path string, file, system, secret bool) error {
 	return nil
 }
 func WriteLocal(path string, b []byte) error {
-	if !filepath.IsAbs(path) {
-		return errors.New("management_path_must_be_absolute")
+	if err := validateLocalPath(path); err != nil {
+		return err
 	}
 	// The parent must already have been explicitly created/enrolled locally.
 	marker := filepath.Dir(path)
@@ -128,8 +144,8 @@ func ValidateDirectory(path string, system bool) error {
 	return trustedPath(path, false, system, false)
 }
 func MakePrivateDirectory(path string, system bool) error {
-	if !filepath.IsAbs(path) {
-		return errors.New("management_path_must_be_absolute")
+	if err := validateLocalPath(path); err != nil {
+		return err
 	}
 	existing := filepath.Clean(path)
 	missing := []string{}

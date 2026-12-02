@@ -992,3 +992,5 @@ require both the target and candidate revisions from review. Named regressions:
   and three discovery pages on one connection, then observes its closure.
 - `TestManagementTrustFollowsOpenedPolicy` checks the open file's permissions
   and identity across a policy replacement.
+- `TestManagementPathsCheckEveryNamedDirectory` covers parent components in
+  paths supplied to management reads, writes and directory creation.
