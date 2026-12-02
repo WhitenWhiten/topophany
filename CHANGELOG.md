@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Direct setup discovers and numbers selectable objects, supports per-source
   HTTP consent and private CAs, and shows the first upstream samples. Use
   `topo setup --task direct --reauth` to update a saved source's credentials.
+- Nezha resource cards show agent-reported network rates, swap and load.
+  Kuma monitors show reported status, latency and heartbeat time in Checks
+  and CLI status, with live upstream acceptance against Uptime Kuma 2.0.2.
 
 ## [1.7.1] - 2026-12-01
 

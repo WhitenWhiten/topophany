@@ -96,3 +96,18 @@ up, use the unique project name from its private `runner.log` with
 `docker --context orbstack compose -p NAME -f deploy/adapter-lab/compose.yaml down --volumes`,
 setting `LAB_ROOT` and `LAB_DEPLOY` to that run's work directory and this
 directory. Never use an unrelated project's name or a global prune command.
+
+## Uptime Kuma status-page acceptance
+
+Run `python3 scripts/accept_uptime_kuma.py` with Docker and Go. This command
+uses the selected Docker context and a digest-pinned Uptime Kuma 2.0.2 image.
+It configures a published page and a TCP monitor through Kuma's setup and
+admin APIs. The app and TCP target run on loopback in a disposable container
+with network mode `none`. The production Topophany CLI reads the page through
+its public status and heartbeat APIs.
+
+The test checks the reported status, latency and heartbeat time while the
+TCP target is up, then closes it and waits for the cached public API to expose
+the down heartbeat. It also checks that an expired heartbeat keeps its original
+timestamp and loses current status and latency. The container and its temporary
+SQLite database are removed at the end.

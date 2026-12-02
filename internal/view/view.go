@@ -84,6 +84,19 @@ func Columns(tab int) []string {
 	return nil
 }
 
+// ColumnsForRows includes the heartbeat column when the list has Kuma rows.
+func ColumnsForRows(tab int, rows []Row) []string {
+	columns := Columns(tab)
+	if tab == Checks {
+		for _, row := range rows {
+			if len(row.Cols)+1 > len(columns) {
+				return append(columns, "LAST HEARTBEAT")
+			}
+		}
+	}
+	return columns
+}
+
 // List is a tab as shown: the rows that match search, case-insensitively
 // over their ID, title, meta and columns, each marked when the view is
 // cached or a local draft.

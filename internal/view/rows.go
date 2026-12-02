@@ -273,6 +273,10 @@ func (rb *rowBuilder) checksRows(attentionOnly bool) []Row {
 	rows := []Row{}
 	v := rb.view
 	s := rb.view.Snapshot
+	kuma := map[string]KumaMonitor{}
+	for _, monitor := range v.KumaMonitors() {
+		kuma[monitor.Check] = monitor
+	}
 	for _, e := range s.Checks {
 		if attentionOnly && (e.Health != "unknown" || e.Freshness == "paused" || e.Freshness == "maintenance") {
 			continue
@@ -311,6 +315,32 @@ func (rb *rowBuilder) checksRows(attentionOnly bool) []Row {
 			}
 		}
 		r := Row{Kind: "check", ID: e.ID, Title: title, Health: e.Health, Meta: meta, Cols: []string{rb.observerNames[d.Observer], d.Kind, took, e.Freshness, Up24h(e.Availability)}, Details: details}
+		if monitor, ok := kuma[e.ID]; ok {
+			reported := "Kuma · " + Text(v.Language, monitor.Status)
+			latency := "—"
+			if monitor.LatencyMS != nil {
+				latency = fmt.Sprintf("%d ms", *monitor.LatencyMS)
+			}
+			heartbeat := Text(v.Language, "never")
+			if !monitor.HeartbeatAt.IsZero() {
+				heartbeat = monitor.HeartbeatAt.Local().Format(StampLayout)
+			}
+			r.Cols[1], r.Cols[2], r.Cols[3] = reported, latency, Text(v.Language, monitor.Freshness)
+			if monitor.LatencyMS != nil {
+				r.Cols[2] += " " + Text(v.Language, "reported")
+			}
+			r.Cols[4] = ""
+			r.Cols = append(r.Cols, heartbeat)
+			r.Meta = strings.Join([]string{reported, latency, heartbeat, r.Cols[3]}, " · ")
+			r.Details = append([]string{
+				"Upstream status: " + monitor.Status,
+				"Reported latency: " + latency,
+				"Last heartbeat: " + heartbeat,
+			}, r.Details...)
+			if monitor.Freshness != "fresh" {
+				r.Health = "unknown"
+			}
+		}
 		if e.Freshness == "paused" || e.Freshness == "maintenance" {
 			r.Note = e.Freshness
 		}

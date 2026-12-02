@@ -197,11 +197,11 @@ func (m *Model) tabRows(tab int) []Row { return m.view().Rows(tab) }
 
 // tabColumns heads the list columns of the current tab: the title column
 // first, then one heading per Row.Cols entry.
-func (m *Model) tabColumns() []string {
+func (m *Model) tabColumns(rows []Row) []string {
 	if m.Tab == tabIncidents && m.RelatedIncidents {
 		return []string{m.ui("DECLARED TARGET"), m.ui("INCIDENTS"), m.ui("OBSERVERS")}
 	}
-	columns := slices.Clone(view.Columns(m.Tab))
+	columns := view.ColumnsForRows(m.Tab, rows)
 	for i, key := range columns {
 		columns[i] = m.ui(key)
 	}

@@ -222,8 +222,52 @@ func resource(record object, id string) (*model.ExternalReport, error) {
 		},
 		Resource: &model.ResourceReport{
 			CPU: &model.CPUReport{Percent: cpu, Basis: "nezha_agent_percent"}, Memory: memory, Disks: []model.DiskReport{disk},
+			ResourceMetrics: resourceMetrics(fields, host, state),
 		},
 	}, nil
+}
+
+func resourceMetrics(fields map[string]string, host, state object) model.ResourceMetrics {
+	bytes := func(raw json.RawMessage, field string) *uint64 {
+		value, availability := byteCount(raw)
+		if availability != model.FieldKnown {
+			fields[field] = availability
+		}
+		return value
+	}
+	rate := func(key, field string) *float64 {
+		if value := bytes(state[key], field); value != nil {
+			return new(float64(*value))
+		}
+		return nil
+	}
+	load := func(key, field string) *float64 {
+		value, availability := sourceutil.ResourceNumber(state[key])
+		if availability != model.FieldKnown {
+			fields[field] = availability
+		}
+		return value
+	}
+	swap := model.SwapReport{
+		TotalBytes: bytes(host["swap_total"], "swap.total_bytes"),
+		UsedBytes:  bytes(state["swap_used"], "swap.used_bytes"),
+	}
+	if swap.TotalBytes != nil && swap.UsedBytes != nil && *swap.UsedBytes > *swap.TotalBytes {
+		swap.UsedBytes = nil
+		fields["swap.used_bytes"] = model.FieldInvalid
+	}
+	return model.ResourceMetrics{
+		Network: model.NetworkReport{
+			RXBytesPerSecond: rate("net_in_speed", "network.rx_bytes_per_second"),
+			TXBytesPerSecond: rate("net_out_speed", "network.tx_bytes_per_second"),
+		},
+		Swap: swap,
+		Load: model.LoadReport{
+			Avg1m:  load("load_1", "load.avg_1m"),
+			Avg5m:  load("load_5", "load.avg_5m"),
+			Avg15m: load("load_15", "load.avg_15m"),
+		},
+	}
 }
 
 func capacity(fields map[string]string, prefix string, rawTotal, rawUsed json.RawMessage) (*uint64, *uint64, *float64) {

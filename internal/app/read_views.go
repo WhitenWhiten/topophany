@@ -170,6 +170,23 @@ func (a *App) status(v view.View, h header, asJSON bool) error {
 	if s.Alerts != nil {
 		t.kv(view.Text(v.Language, "Notifications"), view.AlertSummary(v.Language, *s.Alerts))
 	}
+	if monitors := v.KumaMonitors(); len(monitors) > 0 {
+		t.line()
+		t.line(view.Text(v.Language, "Uptime Kuma monitors"))
+		cells := [][]string{{"MONITOR", "SOURCE", "REPORTED STATUS", "LATENCY", "LAST HEARTBEAT", "FRESHNESS"}}
+		for _, m := range monitors {
+			latency, heartbeat := "—", view.Text(v.Language, "never")
+			if m.LatencyMS != nil {
+				latency = fmt.Sprintf("%d ms", *m.LatencyMS)
+			}
+			if !m.HeartbeatAt.IsZero() {
+				heartbeat = m.HeartbeatAt.Local().Format(view.StampLayout)
+			}
+			cells = append(cells, []string{m.Name, m.Source, view.Text(v.Language, m.Status), latency, heartbeat, view.Text(v.Language, m.Freshness)})
+		}
+		t.table(cells)
+		t.line()
+	}
 	if in := s.Ingress; in != nil {
 		// A snapshot from before source_count existed still has its listed
 		// sources; do not print "from 0 sources" for it.
@@ -262,7 +279,7 @@ type tabJSON struct {
 func (a *App) showTab(v view.View, h header, tab int, asJSON bool) error {
 	rows := v.List(tab, "")
 	if asJSON {
-		return printJSON(a.Out, tabJSON{h, tabNames[tab], view.Columns(tab), withCards(v, tab, rows)})
+		return printJSON(a.Out, tabJSON{h, tabNames[tab], view.ColumnsForRows(tab, rows), withCards(v, tab, rows)})
 	}
 	t := &text{w: a.Out}
 	h.print(t, v.Now)

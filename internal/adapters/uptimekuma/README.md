@@ -33,5 +33,7 @@ imported into reports. This is reported evidence, not a Topophany probe.
 
 Wire mapping was checked against Uptime Kuma 2.0.2 in the upstream [public status-page router](https://github.com/louislam/uptime-kuma/blob/2.0.2/server/routers/status-page-router.js)
 and [public heartbeat model](https://github.com/louislam/uptime-kuma/blob/2.0.2/server/model/heartbeat.js).
+Run `python3 scripts/accept_uptime_kuma.py` to verify the production CLI against
+an isolated Uptime Kuma 2.0.2 container with real up, down and stale heartbeats.
 Authentication/private Socket.IO APIs and historical uptime percentages are outside
 this adapter's contract.

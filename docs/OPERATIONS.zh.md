@@ -200,6 +200,9 @@ Kuma 读取公开页面元数据和 heartbeat，每轮至少需要两页请求�
 配置 `max_pages:2`，直连自动设置。`external.object` 是监控项的数字 ID，
 `external.report` 使用 `status`。状态 0 为 down、1 为 up、2/3 为 unknown，
 原始心跳时间决定时效；缺失、陈旧或错误响应不会被当作新鲜正常。
+在直连总览按 `6` 打开检查列表，查看每个 Kuma 监控项的状态、延迟和最后心跳。
+`topo status --source direct --profile PROFILE_ID` 也会列出这些读数。
+心跳过期后，当前状态显示未知，并保留最后一次心跳的时间。
 Kuma 状态代表其上游监控结果，不是当前 Topophany 观测点的主动测量，也不是
 Beszel 类 CPU/磁盘资源读数。需要应用可用性判断时另配 HTTP 应用检查。
 

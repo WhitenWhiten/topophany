@@ -370,7 +370,8 @@ Pass that object to `topo sources inspect --json-stdin`. To save it, add
 `"base_revision":""` and `"selected_objects":["42"]`, then use
 `topo sources save --json-stdin`. Subsequent changes use the returned revision.
 CPU, memory and aggregate disk keep `last_active` as their upstream sample time;
-missing fields remain unknown. Ordinary collector topology bindings can add
+network rates, swap and load averages use the same sample time. Missing fields
+remain unknown. Ordinary collector topology bindings can add
 resource assertions; direct setup keeps its existing resource-only selection
 contract and does not infer service availability.
 
@@ -396,10 +397,11 @@ pending and maintenance map to unknown. Missing or malformed sample times never
 become a current report using the fetch time. A removed monitor or unpublished
 page cannot provide a fresh replacement sample.
 
-These are reported status bindings in `snapshot.external`, visible through
-checks/evidence and the direct source status. They are not CPU/memory/disk cards
-and do not manufacture native HTTP probes or measured uptime. Direct profiles
-can mix Kuma status with the resource adapters; `servers.list` and `resource.*`
-retain their resource meanings. For ordinary collector sources, use
+The direct Overview links to **Uptime Kuma monitors** with the `6` key. The
+Checks list and `topo status --source direct --profile PROFILE` show each
+monitor's reported status, latency and last heartbeat. As a heartbeat expires,
+the current status becomes unknown and the last heartbeat time remains visible.
+The JSON snapshot carries these reports in `snapshot.external`.
+For ordinary collector sources, use
 `max_pages: 2` (metadata plus heartbeat), no `credential_env`, `report: "status"`,
 and the same numeric monitor ID. See the [Kuma mapping](../internal/adapters/uptimekuma/README.md).

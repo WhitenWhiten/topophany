@@ -176,6 +176,15 @@ func (m *Model) statusCard(cv *Canvas, x, y, w, h int) {
 		row++
 	}
 	if row < y+h {
+		if m.Snapshot.Direct != nil {
+			for _, src := range m.Snapshot.Direct.Sources {
+				if src.Adapter == "uptime-kuma" {
+					label := "6 " + m.ui("Uptime Kuma monitors")
+					m.hit(x, row, cv.Text(x, row, label, fg(cAccent2), w), "6")
+					return
+				}
+			}
+		}
 		inc := len(m.Snapshot.Incidents)
 		cx := x
 		ic := cFaint

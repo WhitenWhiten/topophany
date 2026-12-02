@@ -23,6 +23,13 @@ func Text(language, text string) string {
 }
 
 var uiWords = map[string][2]string{
+	"Uptime Kuma monitors":      {"Uptime Kuma 监控项", "Uptime Kuma の監視項目"},
+	"MONITOR":                   {"监控项", "監視項目"},
+	"SOURCE":                    {"来源", "ソース"},
+	"REPORTED STATUS":           {"上游状态", "上流ステータス"},
+	"LATENCY":                   {"延迟", "遅延"},
+	"LAST HEARTBEAT":            {"最后心跳", "最終ハートビート"},
+	"FRESHNESS":                 {"时效", "鮮度"},
 	"REPORTED DATA CURRENT":     {"上游报告有效", "上流レポートは有効"},
 	"LOADING REPORTED DATA":     {"正在读取上游报告", "上流レポート読込中"},
 	"REPORTED DATA PARTIAL":     {"部分上游报告缺失", "一部の上流レポートが不足"},

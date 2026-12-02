@@ -222,7 +222,7 @@ func (m *Model) drawList(cv *Canvas, x, y, w, h int, rows []Row) {
 		return
 	}
 	rows = m.logoRows(rows)
-	heads := m.tabColumns()
+	heads := m.tabColumns(rows)
 	lay := layoutTable(rows, heads, w)
 	if len(heads) > 0 && h >= 6 {
 		hs := fg(cFaint).bold()

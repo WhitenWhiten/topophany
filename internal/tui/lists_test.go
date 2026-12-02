@@ -28,9 +28,11 @@ func TestListsSayWhyEmptyAndLightTheFilter(t *testing.T) {
 	}
 	// A table drops a column in which every row says the same word.
 	m.Search = ""
-	lay := layoutTable(m.Rows(), m.tabColumns(), 120)
+	rows := m.Rows()
+	columns := m.tabColumns(rows)
+	lay := layoutTable(rows, columns, 120)
 	for _, i := range lay.idx {
-		if m.tabColumns()[i+1] == "FRESHNESS" {
+		if columns[i+1] == "FRESHNESS" {
 			t.Fatal("a column of the same word on every row kept")
 		}
 	}

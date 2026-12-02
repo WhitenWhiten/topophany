@@ -81,7 +81,7 @@ func (t *text) rows(title string, tab int, rows []view.Row) {
 		t.line(view.Text(t.language, "none"))
 		return
 	}
-	cells := [][]string{append([]string{"STATE", "ID"}, view.Columns(tab)...)}
+	cells := [][]string{append([]string{"STATE", "ID"}, view.ColumnsForRows(tab, rows)...)}
 	for _, r := range rows {
 		cells = append(cells, append([]string{word(r), r.ID, r.Tree + r.Title}, r.Cols...))
 	}

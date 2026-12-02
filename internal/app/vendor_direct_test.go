@@ -14,6 +14,7 @@ import (
 
 	"github.com/WhitenWhiten/topophany/internal/model"
 	"github.com/WhitenWhiten/topophany/internal/tui"
+	"github.com/WhitenWhiten/topophany/internal/view"
 )
 
 func TestNezhaKumaDirectCommandLifecycle(t *testing.T) {
@@ -34,7 +35,7 @@ func TestNezhaKumaDirectCommandLifecycle(t *testing.T) {
 						w.WriteHeader(401)
 						return
 					}
-					fmt.Fprintf(w, `{"success":true,"data":[{"id":42,"name":"Fixture Nezha","last_active":%q,"host":{"mem_total":1000,"disk_total":1000},"state":{"cpu":25,"mem_used":500,"disk_used":250}}]}`, now.Format(time.RFC3339))
+					fmt.Fprintf(w, `{"success":true,"data":[{"id":42,"name":"Fixture Nezha","last_active":%q,"host":{"mem_total":1000,"disk_total":1000,"swap_total":1024},"state":{"cpu":25,"mem_used":500,"disk_used":250,"swap_used":128,"net_in_speed":5120,"net_out_speed":2048,"load_1":0.75,"load_5":0.5,"load_15":0.25}}]}`, now.Format(time.RFC3339))
 				case "/api/status-page/public":
 					fmt.Fprint(w, `{"config":{"published":true},"publicGroupList":[{"monitorList":[{"id":42,"name":"Fixture Kuma"}]}]}`)
 				case "/api/status-page/heartbeat/public":
@@ -79,8 +80,9 @@ func TestNezhaKumaDirectCommandLifecycle(t *testing.T) {
 			if err := json.Unmarshal(run("--source", "direct", "--profile", "desktop", "--json"), &snap); err != nil || len(snap.External) != 1 || snap.External[0].Freshness != "fresh" {
 				t.Fatal("no current selected evidence", snap.External, err)
 			}
-			if out := run("status", "--source", "direct", "--profile", "desktop"); !bytes.Contains(out, []byte(label)) {
-				t.Fatalf("source mislabeled: %s", out)
+			status := run("status", "--source", "direct", "--profile", "desktop")
+			if !bytes.Contains(status, []byte(label)) {
+				t.Fatalf("source mislabeled: %s", status)
 			}
 			reportKind := "resource"
 			if adapter == "uptime-kuma" {
@@ -90,9 +92,34 @@ func TestNezhaKumaDirectCommandLifecycle(t *testing.T) {
 			if !bytes.Contains(detail, []byte("reported")) {
 				t.Fatalf("reported evidence missing from check detail: %s", detail)
 			}
-			m := tui.Model{Snapshot: snap, Direct: true, Now: now, Width: 140, Height: 40, NoColor: true}
-			if out := strings.Join(m.Render(), "\n"); !strings.Contains(out, label) {
-				t.Fatalf("TUI source mislabeled: %s", out)
+			m := tui.Model{Snapshot: snap, Direct: true, Now: now, Width: 164, Height: 40, NoColor: true}
+			overview := strings.Join(m.Render(), "\n")
+			if !strings.Contains(overview, label) {
+				t.Fatalf("TUI source mislabeled: %s", overview)
+			}
+			if adapter == "uptime-kuma" {
+				if !strings.Contains(overview, "6 Uptime Kuma monitors") {
+					t.Fatal("the Overview has no way to find Kuma checks")
+				}
+				m.Key("6")
+				list := strings.Join(m.Render(), "\n")
+				for _, field := range []string{"Fixture Kuma", "Kuma · up", "11 ms reported", "LAST HEARTBEAT", now.Local().Format(view.StampLayout)} {
+					if !strings.Contains(list, field) {
+						t.Errorf("Kuma checks list omitted %q\n%s", field, list)
+					}
+				}
+				if !bytes.Contains(status, []byte("Uptime Kuma monitors")) ||
+					!bytes.Contains(status, []byte("Fixture Kuma")) || !bytes.Contains(status, []byte(now.Local().Format(view.StampLayout))) {
+					t.Fatalf("status omitted the Kuma monitor: %s", status)
+				}
+			} else {
+				m.Tab = view.Servers
+				list := strings.Join(m.Render(), "\n")
+				for _, field := range []string{"↓5.0K", "↑2.0K", "swap", "12%", "load", "0.75"} {
+					if !strings.Contains(list, field) {
+						t.Errorf("Nezha servers list omitted %q\n%s", field, list)
+					}
+				}
 			}
 		})
 	}
