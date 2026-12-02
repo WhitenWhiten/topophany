@@ -52,16 +52,9 @@ func NewEditor(path string, c model.Config) (*Editor, error) {
 	return &Editor{Path: path, Config: c, base: base, tracked: true}, nil
 }
 
-func clone(c model.Config) model.Config {
-	b, _ := json.Marshal(c)
-	var out model.Config
-	_ = json.Unmarshal(b, &out)
-	return out
-}
-
 // Apply mutates a copy, normalizes and validates it, then commits it.
 func (e *Editor) Apply(f func(*model.Config) error) error {
-	next := clone(e.Config)
+	next := config.Clone(e.Config)
 	if err := f(&next); err != nil {
 		return err
 	}
