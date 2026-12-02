@@ -971,3 +971,5 @@ require both the target and candidate revisions from review. Named regressions:
 - `TestHistoryAndRollupsShareDeadlineAcrossReplicas` completes an unpinned
   history or rollup read from a healthy replica when the primary stalls
   after sending response headers.
+- `TestHTTPRedirectKeepsConfiguredVirtualHost` keeps a credentialed check's
+  Host override on an allowed absolute redirect to the same transport origin.

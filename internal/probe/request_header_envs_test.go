@@ -123,6 +123,31 @@ func TestHTTPRequestHeaderEnvSetsHost(t *testing.T) {
 	}
 }
 
+func TestHTTPRedirectKeepsConfiguredVirtualHost(t *testing.T) {
+	const host = "app.example.test"
+	t.Setenv("TOPH_VIRTUAL_HOST", host)
+	var requests atomic.Int32
+	server := httptest.NewUnstartedServer(nil)
+	server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		if r.Host != host || r.Header.Get("X-Client") != "fixture" {
+			t.Error("request left its configured virtual host or lost its header", r.URL.Path)
+		}
+		if r.URL.Path == "/" {
+			http.Redirect(w, r, server.URL+"/ready", http.StatusFound)
+		}
+	})
+	server.Start()
+	defer server.Close()
+	x := httpCheck(server.URL)
+	x.HTTP.FollowRedirects = 1
+	x.HTTP.RequestHeaderEnvs = map[string]string{"Host": "TOPH_VIRTUAL_HOST"}
+	x.HTTP.RequestHeaders = map[string]string{"X-Client": "fixture"}
+	if o := (Runner{}).Run(t.Context(), testkit.Config(), x); o.Outcome != "ok" || requests.Load() != 2 {
+		t.Fatal(o.Code, requests.Load())
+	}
+}
+
 // A peer sent an environment-backed header can reflect it through the edge
 // labels, the Server-Timing entry, a trace body and the Location it answers
 // with. Closed words and numbers survive a secret request; the secret itself

@@ -408,6 +408,9 @@ func (r Runner) http(ctx context.Context, c model.Config, d Dialer, x model.Chec
 			}
 			secret = true
 		}
+		// Absolute redirects otherwise reset a configured Host while copying
+		// the request headers, which can select a different virtual host.
+		next.Host = req.Host
 		next.Header.Del("Referer")
 		return nil
 	}
