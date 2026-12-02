@@ -968,3 +968,6 @@ require both the target and candidate revisions from review. Named regressions:
   bridge's static file boundary to both supported directory index names.
 - `test_static_head_sends_headers_without_copying_the_asset` keeps static
   asset size information on bridge HEAD responses and skips body transfer.
+- `TestHistoryAndRollupsShareDeadlineAcrossReplicas` completes an unpinned
+  history or rollup read from a healthy replica when the primary stalls
+  after sending response headers.

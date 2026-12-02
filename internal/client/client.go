@@ -246,45 +246,37 @@ func (c *Client) snapshot(ctx context.Context, observer string, retryBusy bool) 
 		if e = authorize(req, ep); e != nil {
 			return empty, "", e
 		}
-		attempt, cancel := endpointContext(ctx, len(c.profile.Servers)-i)
-		resp, e := c.transports[i].Do(req.WithContext(attempt))
-		if e != nil {
-			cancel()
+		status, b, miss := c.readEndpoint(req, i, false, model.MaxSnapshotBytes)
+		if miss != "" {
 			if ctx.Err() != nil {
 				return empty, "", ctx.Err()
 			}
-			missed.add(ep, unreachable(e))
+			missed.add(ep, miss)
 			continue
 		}
-		b, e := readViewerBody(resp, model.MaxSnapshotBytes)
-		cancel()
-		if e != nil {
-			missed.add(ep, "answer cut off")
-			continue
-		}
-		if resp.StatusCode == 401 || resp.StatusCode == 403 {
+		if status == 401 || status == 403 {
 			return empty, "", errors.New("collector authentication/authorization rejected; not falling through silently")
 		}
-		if resp.StatusCode >= 500 || resp.StatusCode == 429 {
+		if status >= 500 || status == 429 {
 			// Concurrent readers can meet the collector while it builds a
 			// snapshot. Both LAN and overlay addresses may be that same
 			// collector, so immediate failover alone cannot clear the lock.
 			// Explicit snapshot contention or connection rotation earns one
 			// delayed retry, after trying the other configured collectors first.
-			if (resp.StatusCode == 429 || resp.StatusCode == 503) && len(b) <= 1024 {
+			if (status == 429 || status == 503) && len(b) <= 1024 {
 				var reason struct {
 					Error string `json:"error"`
 				}
-				if json.Unmarshal(b, &reason) == nil && (resp.StatusCode == 429 && reason.Error == "snapshot_busy" ||
-					resp.StatusCode == 503 && reason.Error == "connection_rotating") {
+				if json.Unmarshal(b, &reason) == nil && (status == 429 && reason.Error == "snapshot_busy" ||
+					status == 503 && reason.Error == "connection_rotating") {
 					busy = true
 				}
 			}
-			missed.add(ep, unavailable(resp.StatusCode))
+			missed.add(ep, unavailable(status))
 			continue
 		}
-		if resp.StatusCode != 200 {
-			return empty, "", fmt.Errorf("collector rejected read (HTTP %d)", resp.StatusCode)
+		if status != 200 {
+			return empty, "", fmt.Errorf("collector rejected read (HTTP %d)", status)
 		}
 		if len(b) > model.MaxSnapshotBytes {
 			return empty, "", errors.New("snapshot budget exceeded")
@@ -398,29 +390,24 @@ func (c *Client) history(ctx context.Context, check string, limit int, snapshot 
 		if e = authorize(req, ep); e != nil {
 			return empty, "", e
 		}
-		resp, e := c.transports[i].Do(req)
-		if e != nil {
+		status, b, miss := c.readEndpoint(req, i, snapshot != nil, maxHistoryBytes)
+		if miss != "" {
 			if ctx.Err() != nil {
 				return empty, "", ctx.Err()
 			}
-			missed.add(ep, unreachable(e))
-			continue
-		}
-		b, e := readViewerBody(resp, maxHistoryBytes)
-		if e != nil {
-			missed.add(ep, "answer cut off")
+			missed.add(ep, miss)
 			continue
 		}
 		switch {
-		case resp.StatusCode == 401 || resp.StatusCode == 403:
+		case status == 401 || status == 403:
 			return empty, "", errors.New("collector authentication/authorization rejected; not falling through silently")
-		case resp.StatusCode == 404:
+		case status == 404:
 			return empty, "", fmt.Errorf("collector has no check %q", check)
-		case resp.StatusCode >= 500 || resp.StatusCode == 429:
-			missed.add(ep, unavailable(resp.StatusCode))
+		case status >= 500 || status == 429:
+			missed.add(ep, unavailable(status))
 			continue
-		case resp.StatusCode != 200:
-			return empty, "", fmt.Errorf("collector rejected read (HTTP %d)", resp.StatusCode)
+		case status != 200:
+			return empty, "", fmt.Errorf("collector rejected read (HTTP %d)", status)
 		case len(b) > maxHistoryBytes:
 			return empty, "", errors.New("history budget exceeded")
 		}
@@ -510,31 +497,26 @@ func (c *Client) rollups(ctx context.Context, check, step, span string, until ti
 		if e = authorize(req, ep); e != nil {
 			return empty, "", e
 		}
-		resp, e := c.transports[i].Do(req)
-		if e != nil {
+		status, b, miss := c.readEndpoint(req, i, binding != nil, maxRollupBytes)
+		if miss != "" {
 			if ctx.Err() != nil {
 				return empty, "", ctx.Err()
 			}
-			missed.add(ep, unreachable(e))
-			continue
-		}
-		b, e := readViewerBody(resp, maxRollupBytes)
-		if e != nil {
-			missed.add(ep, "answer cut off")
+			missed.add(ep, miss)
 			continue
 		}
 		switch {
-		case resp.StatusCode == 401 || resp.StatusCode == 403:
+		case status == 401 || status == 403:
 			return empty, "", errors.New("collector authentication/authorization rejected; not falling through silently")
-		case resp.StatusCode == 404:
+		case status == 404:
 			return empty, "", fmt.Errorf("collector has no check %q", check)
-		case resp.StatusCode == 400:
+		case status == 400:
 			return empty, "", errors.New("collector refused the step or span; steps are 5m, 1h and 1d, spans up to 800d and 999 steps")
-		case resp.StatusCode >= 500 || resp.StatusCode == 429:
-			missed.add(ep, unavailable(resp.StatusCode))
+		case status >= 500 || status == 429:
+			missed.add(ep, unavailable(status))
 			continue
-		case resp.StatusCode != 200:
-			return empty, "", fmt.Errorf("collector rejected read (HTTP %d)", resp.StatusCode)
+		case status != 200:
+			return empty, "", fmt.Errorf("collector rejected read (HTTP %d)", status)
 		case len(b) > maxRollupBytes:
 			return empty, "", errors.New("rollups budget exceeded")
 		}
