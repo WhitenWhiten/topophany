@@ -3,6 +3,7 @@ package probe
 import (
 	"context"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -142,5 +143,37 @@ func TestSourceIOCredentialMissingAndInvalidTarget(t *testing.T) {
 	}
 	if _, err := newSourceIO(model.Config{}, model.Source{ID: "bad", Adapter: "synthetic-list", Observer: "home", Target: "ftp://probe.invalid/file"}); err == nil {
 		t.Fatal("non-HTTP source target accepted")
+	}
+}
+
+func TestSourcePagesReuseConnectionsOnlyWithinOneCollection(t *testing.T) {
+	var connections atomic.Int32
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, "page")
+	}))
+	server.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			connections.Add(1)
+		}
+	}
+	server.Start()
+	defer server.Close()
+	src := model.Source{ID: "inventory", Target: server.URL, MaxResponseBytes: 16, MaxPages: 2, TimeoutSeconds: 5}
+	for round := int32(1); round <= 2; round++ {
+		sio, err := newSourceIO(model.Config{}, src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, page := range []string{"/one", "/two"} {
+			resp, err := sio.Get(t.Context(), src, page, nil, 16)
+			if err != nil || string(resp.Body) != "page" {
+				sio.Close()
+				t.Fatal(resp, err)
+			}
+		}
+		sio.Close()
+		if connections.Load() != round {
+			t.Fatalf("%d collections opened %d connections", round, connections.Load())
+		}
 	}
 }

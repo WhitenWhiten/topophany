@@ -956,3 +956,5 @@ require both the target and candidate revisions from review. Named regressions:
 - `TestSourceRejectionsPreserveStatusWithoutReadingErrorPages` keeps the
   upstream status and retry delay when an external source's error body
   cannot be read.
+- `TestSourcePagesReuseConnectionsOnlyWithinOneCollection` reads two
+  pages per collection and counts one connection for each collection.

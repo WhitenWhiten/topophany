@@ -59,9 +59,15 @@ func newSourceIO(c model.Config, s model.Source) (source.IO, error) {
 	proxies := config.Path(c, s.Path).Proxies
 	d := Dialer{Proxies: proxies, BindIP: s.BindIP}
 	tr := restrictedTransport(tc, 0)
-	tr.TLSHandshakeTimeout = time.Duration(max(1, s.TimeoutSeconds)) * time.Second
+	// Resource pages within one collection share an origin, route and TLS
+	// policy. The attempt owns the transport and closes it after its last page.
+	timeout := time.Duration(max(1, s.TimeoutSeconds)) * time.Second
+	tr.DisableKeepAlives = false
+	tr.MaxIdleConns = 1
+	tr.IdleConnTimeout = timeout
+	tr.TLSHandshakeTimeout = timeout
 	tr.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
-		dialCtx, cancel := context.WithTimeout(ctx, time.Duration(max(1, s.TimeoutSeconds))*time.Second)
+		dialCtx, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
 		return d.DialContext(dialCtx, network, pinned(address, s.ResolveIP))
 	}
