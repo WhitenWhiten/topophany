@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/WhitenWhiten/topophany/internal/client"
 	"github.com/WhitenWhiten/topophany/internal/secure"
 	"io"
@@ -73,9 +74,13 @@ func verifyEnrollment(ctx context.Context, m Manifest, bundle verified) error {
 		if e != nil {
 			return errors.New("collector TLS or connection verification failed")
 		}
+		if response.StatusCode != http.StatusOK {
+			response.Body.Close()
+			return fmt.Errorf("collector enrollment verification failed (HTTP %d)", response.StatusCode)
+		}
 		b, e := io.ReadAll(io.LimitReader(response.Body, 8<<20+1))
 		response.Body.Close()
-		if e != nil || len(b) > 8<<20 || response.StatusCode != 200 {
+		if e != nil || len(b) > 8<<20 {
 			return errors.New("collector enrollment verification failed")
 		}
 		var result struct {

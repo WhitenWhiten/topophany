@@ -45,6 +45,21 @@ func TestIdlePollsReuseConnection(t *testing.T) {
 	}
 }
 
+func TestManagementRefusalDoesNotWaitForErrorBody(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	b, status, err := Exchange(ctx, server.Client(), "fixture", http.MethodGet, server.URL, nil, 1<<20)
+	if err == nil || err.Error() != "management_request_refused" || status != http.StatusForbidden || len(b) != 0 || ctx.Err() != nil {
+		t.Fatal("management refusal lost its status or waited for a body", status, err)
+	}
+}
+
 func TestSlowReleaseVerificationAllowsOtherRequests(t *testing.T) {
 	_, trust, key, cmd := fixture(t)
 	publisherToken, agentToken := Digest([]byte("review publisher")), Digest([]byte("review agent"))

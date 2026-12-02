@@ -15,7 +15,9 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func options(t *testing.T, role string) Options {
@@ -235,7 +237,14 @@ func TestEnrollmentVerificationChecksTLSProjectAndObserver(t *testing.T) {
 	o := options(t, "worker")
 	o.Observer = "home"
 	reportedObserver := "home"
+	var refuse atomic.Bool
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if refuse.Load() {
+			w.WriteHeader(http.StatusUnauthorized)
+			w.(http.Flusher).Flush()
+			<-r.Context().Done()
+			return
+		}
 		if r.Method != "GET" || r.URL.Path != "/v1/worker" || r.Header.Get("Authorization") != "Bearer "+strings.Repeat("a", 64) {
 			w.WriteHeader(403)
 			return
@@ -265,5 +274,11 @@ func TestEnrollmentVerificationChecksTLSProjectAndObserver(t *testing.T) {
 	reportedObserver = "cloud"
 	if e := verifyEnrollment(t.Context(), m, bundle); e == nil {
 		t.Fatal("worker observer mismatch accepted")
+	}
+	refuse.Store(true)
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	if err := verifyEnrollment(ctx, m, bundle); err == nil || !strings.Contains(err.Error(), "HTTP 401") || ctx.Err() != nil {
+		t.Fatal("enrollment refusal lost its status or waited for an error body", err)
 	}
 }

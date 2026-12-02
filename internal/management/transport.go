@@ -53,12 +53,12 @@ func Exchange(ctx context.Context, h *http.Client, token, method, url string, bo
 		return nil, 0, errors.New("management_transport_failed")
 	}
 	defer r.Body.Close()
+	if r.StatusCode < 200 || r.StatusCode >= 300 {
+		return nil, r.StatusCode, errors.New("management_request_refused")
+	}
 	b, e := readLimit(r.Body, limit)
 	if e != nil {
 		return nil, r.StatusCode, e
-	}
-	if r.StatusCode < 200 || r.StatusCode >= 300 {
-		return nil, r.StatusCode, errors.New("management_request_refused")
 	}
 	return b, r.StatusCode, nil
 }

@@ -1005,4 +1005,5 @@ require both the target and candidate revisions from review. Named regressions:
   sample and rollup flags even when the collector has no saved credentials.
 - `TestEnrollmentVerificationChecksTLSProjectAndObserver` verifies the
   credential and CA bytes captured from the bundle after its payload
-  directory is moved.
+  directory is moved. It and `TestManagementRefusalDoesNotWaitForErrorBody`
+  also cover a peer that sends refusal headers while holding the body open.
