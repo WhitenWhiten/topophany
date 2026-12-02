@@ -18,6 +18,9 @@ func TestConfigCloneDetachesEveryMutableField(t *testing.T) {
 	c.Paths[0].DependsOn = []string{"backup"}
 	c.Paths[0].Proxies = []model.Proxy{{Address: "127.0.0.1:8080"}}
 	x := &c.Checks[0]
+	x.External = &model.ExternalBinding{Assertions: &model.ResourceAssertions{
+		CPUPercentMax: new(85.0), MemoryPercentMax: new(90.0), DiskPercentMax: new(95.0),
+	}}
 	x.HTTP.Status = []int{200}
 	x.HTTP.Headers = map[string]string{"Response": "yes"}
 	x.HTTP.RequestHeaders = map[string]string{"X-Key": "private"}

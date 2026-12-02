@@ -47,6 +47,11 @@ func cloneCheckOptions(x model.Check) model.Check {
 		b := *x.External
 		if x.External.Assertions != nil {
 			a := *x.External.Assertions
+			for _, limit := range []**float64{&a.CPUPercentMax, &a.MemoryPercentMax, &a.DiskPercentMax} {
+				if *limit != nil {
+					*limit = new(**limit)
+				}
+			}
 			b.Assertions = &a
 		}
 		x.External = &b

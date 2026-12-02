@@ -938,3 +938,5 @@ require both the target and candidate revisions from review. Named regressions:
 - `TestSecretTopologyChecksAccessOnRootAndFragments` loads a private topology,
   then grants another user read access. Both a standalone file and an included
   fragment must pass the private-file permission or Windows DACL check.
+- `TestConfigCloneDetachesEveryMutableField` changes the CPU, memory and disk
+  thresholds in a topology copy and verifies the original values survive.
