@@ -146,6 +146,44 @@ func TestSourceIOCredentialMissingAndInvalidTarget(t *testing.T) {
 	}
 }
 
+func TestSourceIOUsesBoundCredentialAndResponseBudget(t *testing.T) {
+	src := model.Source{ID: "inventory", Target: "https://inventory.invalid", CredentialEnv: "TOPO_INVENTORY_TEST", MaxResponseBytes: 16, MaxPages: 1}
+	t.Setenv(src.CredentialEnv, "fixture-token")
+	for _, custom := range []bool{false, true} {
+		var sio source.IO
+		var err error
+		calls := 0
+		if custom {
+			sio, err = SourceIO(model.Config{}, src, func(_ context.Context, actual model.Source) (string, error) {
+				calls++
+				if actual != src {
+					t.Fatal("resolver received a different source")
+				}
+				return "fixture-token", nil
+			})
+		} else {
+			sio, err = newSourceIO(model.Config{}, src)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(sio.Close)
+		page := src
+		page.CredentialEnv = ""
+		page.MaxResponseBytes++
+		if token, err := sio.Credential(t.Context(), page); err != nil || token != "fixture-token" {
+			t.Fatal("credential selection changed", err)
+		}
+		if _, err := sio.Get(t.Context(), page, "", nil, page.MaxResponseBytes); source.Code(err) != "response_budget" || sio.Pages() != 0 {
+			t.Fatal("request escaped the configured byte limit", err)
+		}
+		page.ID = "different"
+		if _, err := sio.Credential(t.Context(), page); source.Code(err) != "wrong_source" || custom && calls != 1 {
+			t.Fatal("unexpected resolver access for a different source", err)
+		}
+	}
+}
+
 func TestSourcePagesReuseConnectionsOnlyWithinOneCollection(t *testing.T) {
 	var connections atomic.Int32
 	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

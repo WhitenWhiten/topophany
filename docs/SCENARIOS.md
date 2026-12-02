@@ -975,3 +975,5 @@ require both the target and candidate revisions from review. Named regressions:
   Host override on an allowed absolute redirect to the same transport origin.
 - The homepage visibility regression in `site/tests/browser.mjs` keeps one
   pending globe animation frame across repeated visibility notifications.
+- `TestSourceIOUsesBoundCredentialAndResponseBudget` checks that a source's
+  configured credential and response limit govern every adapter page read.

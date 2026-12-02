@@ -32,14 +32,29 @@ func NewSourceRuntime(adapters map[string]source.Adapter) source.Runtime {
 // configured origin over the source's explicit route and TLS policy, with no
 // ambient proxy, redirect following, compression or unbounded body.
 type sourceIO struct {
-	client   *http.Client
-	source   model.Source
-	origin   *url.URL
-	pages    int
-	maxPages int
+	client  *http.Client
+	source  model.Source
+	origin  *url.URL
+	pages   int
+	resolve func(context.Context, model.Source) (string, error)
 }
 
 func newSourceIO(c model.Config, s model.Source) (source.IO, error) {
+	return SourceIO(c, s, func(_ context.Context, bound model.Source) (string, error) {
+		value, err := secure.SecretEnv(bound.CredentialEnv)
+		if err != nil {
+			return "", source.NewError("credential_unavailable", "the source credential is missing")
+		}
+		return value, nil
+	})
+}
+
+// SourceIO binds the credential resolver and transport limits to the configured
+// source for the entire collection. Adapters can request smaller page reads.
+func SourceIO(c model.Config, s model.Source, resolve func(context.Context, model.Source) (string, error)) (source.IO, error) {
+	if resolve == nil {
+		return nil, source.NewError("credential_unavailable", "the source credential resolver is missing")
+	}
 	s, err := config.ResolveSource(c, s)
 	if err != nil {
 		return nil, source.NewError("invalid_address_reference", "source address could not be resolved")
@@ -72,21 +87,14 @@ func newSourceIO(c model.Config, s model.Source) (source.IO, error) {
 		return d.DialContext(dialCtx, network, pinned(address, s.ResolveIP))
 	}
 	client := &http.Client{Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	return &sourceIO{client: client, source: s, origin: u, maxPages: s.MaxPages}, nil
+	return &sourceIO{client: client, source: s, origin: u, resolve: resolve}, nil
 }
 
 func (io *sourceIO) Credential(ctx context.Context, s model.Source) (string, error) {
 	if s.ID != io.source.ID {
 		return "", source.NewError("wrong_source", "credential requested for another source")
 	}
-	if s.CredentialEnv == "" {
-		return "", nil
-	}
-	value, err := secure.SecretEnv(s.CredentialEnv)
-	if err != nil {
-		return "", source.NewError("credential_unavailable", "the source credential is missing")
-	}
-	return value, nil
+	return io.resolve(ctx, io.source)
 }
 
 func (io *sourceIO) Pages() int { return io.pages }
@@ -96,10 +104,10 @@ func (io *sourceIO) Get(ctx context.Context, s model.Source, page string, header
 	if s.ID != io.source.ID {
 		return source.Response{}, source.NewError("wrong_source", "request for another source")
 	}
-	if io.pages >= io.maxPages {
+	if io.pages >= io.source.MaxPages {
 		return source.Response{}, source.NewError("page_budget", "source page budget exhausted")
 	}
-	if maxBytes < 1 || maxBytes > s.MaxResponseBytes {
+	if maxBytes < 1 || maxBytes > io.source.MaxResponseBytes {
 		return source.Response{}, source.NewError("response_budget", "requested response budget is outside the source budget")
 	}
 	u, err := io.sameOrigin(page)
@@ -228,23 +236,4 @@ func ProductionSourceAdapters() map[string]source.Adapter {
 		"nezha":              nezha.Adapter{},
 		uptimekuma.Name:      uptimekuma.Adapter{},
 	}
-}
-
-// SourceIO supplies the same controlled GET transport with an explicit resolver.
-// The resolver's references stay outside public topology and snapshots.
-func SourceIO(c model.Config, s model.Source, resolve func(context.Context, model.Source) (string, error)) (source.IO, error) {
-	io, err := newSourceIO(c, s)
-	if err != nil {
-		return nil, err
-	}
-	return &resolvedSourceIO{IO: io, resolve: resolve}, nil
-}
-
-type resolvedSourceIO struct {
-	source.IO
-	resolve func(context.Context, model.Source) (string, error)
-}
-
-func (io *resolvedSourceIO) Credential(ctx context.Context, s model.Source) (string, error) {
-	return io.resolve(ctx, s)
 }
