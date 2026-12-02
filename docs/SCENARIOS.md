@@ -982,3 +982,5 @@ require both the target and candidate revisions from review. Named regressions:
 - `TestCollectorReadFailureRecoveryAndOwnership` verifies that a monitor stream
   stays unavailable through an outage following a denied read. A fresh
   authorized snapshot restores its evidence.
+- `TestClientSourceProjectGuardAndObserverScope` counts one request for a
+  scoped summary and a matched pair for a stream showing observer verdicts.

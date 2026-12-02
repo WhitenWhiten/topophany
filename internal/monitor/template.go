@@ -30,6 +30,17 @@ type Row struct {
 	Visual  string   `json:"visual"`
 	Limit   *int     `json:"limit,omitempty"`
 }
+
+func (r Row) usesObserverVerdicts() bool {
+	return r.Metric == "observers.verdicts" || r.Metric == "server.card"
+}
+
+// NeedsObserverVerdicts identifies scoped streams which also need the other
+// observers' complete check counts.
+func (t Template) NeedsObserverVerdicts() bool {
+	return slices.ContainsFunc(t.Rows, Row.usesObserverVerdicts)
+}
+
 type Selector struct {
 	Link      string `json:"link,omitempty"`
 	Node      string `json:"node,omitempty"`

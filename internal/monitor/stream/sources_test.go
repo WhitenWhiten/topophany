@@ -20,12 +20,19 @@ import (
 
 func TestClientSourceProjectGuardAndObserverScope(t *testing.T) {
 	var foreign atomic.Bool
+	var global, scoped atomic.Int32
 	c := testkit.Config()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer "+strings.Repeat("a", 64) {
 			t.Error("missing saved credential")
 		}
-		snap := engine.Build(c, "fixture", r.URL.Query().Get("observer"), nil, nil, time.Now().UTC())
+		observer := r.URL.Query().Get("observer")
+		if observer == "" {
+			global.Add(1)
+		} else {
+			scoped.Add(1)
+		}
+		snap := engine.Build(c, "fixture", observer, nil, nil, time.Now().UTC())
 		if foreign.Load() {
 			snap.Project = "foreign"
 			snap.Topology.Project = "foreign"
@@ -44,13 +51,23 @@ func TestClientSourceProjectGuardAndObserverScope(t *testing.T) {
 	r.Credentials = path
 	r.Observer = "home"
 	r.Project = c.Project
+	summary, e := OpenSource(t.Context(), r)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer summary.Close()
+	one, err := summary.Fetch(t.Context())
+	if err != nil || one.Snapshot.ViewObserver != "home" || one.AllSnapshot != nil || scoped.Load() != 1 || global.Load() != 0 {
+		t.Fatal("scoped summary should need one request", err, scoped.Load(), global.Load())
+	}
+	r.Template.Rows = append(r.Template.Rows, monitor.Row{ID: "observers", Metric: "observers.verdicts", Visual: "list"})
 	source, e := OpenSource(context.Background(), r)
 	if e != nil {
 		t.Fatal(e)
 	}
 	defer source.Close()
 	initial, err := source.Fetch(context.Background())
-	if err != nil || initial.Snapshot.ViewObserver != "home" || initial.AllSnapshot == nil || len(initial.AllSnapshot.Checks) <= len(initial.Snapshot.Checks) {
+	if err != nil || initial.Snapshot.ViewObserver != "home" || initial.AllSnapshot == nil || len(initial.AllSnapshot.Checks) <= len(initial.Snapshot.Checks) || scoped.Load() != 2 || global.Load() != 1 {
 		t.Fatal(initial, err)
 	}
 	foreign.Store(true)
@@ -108,6 +125,7 @@ func TestScopedPreviewAndLanguages(t *testing.T) {
 		r := request()
 		r.Lang = lang
 		r.Observer = "obs-mac"
+		r.Template.Rows = append(r.Template.Rows, monitor.Row{ID: "server", Metric: "server.card", Visual: "card", Select: monitor.Selector{Node: "mac"}})
 		source, e := OpenSource(context.Background(), r)
 		if e != nil {
 			t.Fatal(e)

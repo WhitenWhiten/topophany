@@ -105,7 +105,7 @@ func (p *projection) resolve(value Value) Value {
 	if s.GeneratedAt.IsZero() || s.GeneratedAt.After(p.v.Now.Add(model.SampleClockAhead)) {
 		return missing(value, "source_expired")
 	}
-	if (value.Metric == "observers.verdicts" || value.Metric == "server.card") && p.all.Snapshot.GeneratedAt.After(p.v.Now.Add(model.SampleClockAhead)) {
+	if value.usesObserverVerdicts() && p.all.Snapshot.GeneratedAt.After(p.v.Now.Add(model.SampleClockAhead)) {
 		return missing(value, "source_expired")
 	}
 	value = p.richValue(value)

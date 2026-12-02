@@ -40,6 +40,7 @@ func OpenSource(ctx context.Context, r Request) (Source, *Error) {
 	return openSource(ctx, r, time.Now)
 }
 func openSource(ctx context.Context, r Request, now func() time.Time) (Source, *Error) {
+	paired := r.Observer != "" && r.Template.NeedsObserverVerdicts()
 	if r.Source == "preview" {
 		c, err := preview.Preset(r.Lang)
 		if err != nil {
@@ -70,7 +71,7 @@ func openSource(ctx context.Context, r Request, now func() time.Time) (Source, *
 			at := now()
 			s, err := sim.Snapshot(r.Observer, at)
 			in := monitor.Input{Snapshot: s, Unavailable: err != nil}
-			if err == nil && r.Observer != "" {
+			if err == nil && paired {
 				all, e := sim.Snapshot("", at)
 				if e == nil {
 					in.AllSnapshot = &all
@@ -122,10 +123,17 @@ func openSource(ctx context.Context, r Request, now func() time.Time) (Source, *
 	initialReading := reading
 	previous := monitor.Input{Unavailable: true, CollectorRead: &initialReading}
 	book := monitor.NewSampleBook(r.Template)
-	fetch := func(ctx context.Context) (monitor.Input, error) {
+	read := func(ctx context.Context, complete bool) (monitor.Input, error) {
 		started := time.Now()
 		attempted := now().UTC()
-		s, all, server, err := cl.SourcedViews(ctx, r.Observer)
+		var in monitor.Input
+		var server string
+		var err error
+		if complete {
+			in.Snapshot, in.AllSnapshot, server, err = cl.SourcedViews(ctx, r.Observer)
+		} else {
+			in.Snapshot, server, err = cl.Snapshot(ctx, r.Observer)
+		}
 		reading = collectorRead(reading, attempted, now().UTC(), time.Since(started), err, cl.Diagnostics())
 		// Every result owns its diagnostics; subsequent reads cannot mutate a
 		// previously published input, including the initial waiting frame.
@@ -157,9 +165,10 @@ func openSource(ctx context.Context, r Request, now func() time.Time) (Source, *
 			previous = monitor.Input{Unavailable: true, CollectorRead: &status}
 			return previous, err
 		}
-		in := monitor.Input{Snapshot: s, AllSnapshot: all, CollectorRead: &status}
+		in.CollectorRead = &status
 		// History is read from the collector the snapshot came from, under
 		// the measurement it names, or not at all.
+		s := in.Snapshot
 		in.Samples = book.Fill(ctx, s, server+" "+s.Revision, monitor.HistoryReads, func(ctx context.Context, id string) ([]model.Observation, error) {
 			h, _, err := cl.HistoryAt(ctx, client.SnapshotHistory(s, server, id), monitor.CardSamples)
 			return h.Entries, err
@@ -167,8 +176,13 @@ func openSource(ctx context.Context, r Request, now func() time.Time) (Source, *
 		previous = in
 		return in, nil
 	}
+	fetch := func(ctx context.Context) (monitor.Input, error) {
+		return read(ctx, paired)
+	}
 	prepare := func(ctx context.Context) (monitor.Input, *Error) {
-		in, err := fetch(ctx)
+		// A replacement must establish the candidate's identity in both
+		// scopes before retiring the active source.
+		in, err := read(ctx, true)
 		select {
 		case e := <-sourceErrors:
 			return monitor.Input{}, e
