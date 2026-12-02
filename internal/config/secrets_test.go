@@ -3,11 +3,13 @@ package config_test
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"testing"
 
 	"github.com/WhitenWhiten/topophany/internal/config"
+	"github.com/WhitenWhiten/topophany/internal/secure"
 	"github.com/WhitenWhiten/topophany/internal/testkit"
 )
 
@@ -28,6 +30,13 @@ func TestLiteralSecretTopologyMustBePrivate(t *testing.T) {
 	if _, err := config.Load(shared); err != nil {
 		t.Fatal("secret-free topology", err)
 	}
+	link := filepath.Join(dir, "link.json")
+	if err := os.Symlink(shared, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := config.Load(link); err != nil {
+		t.Fatal("secret-free standalone symlink", err)
+	}
 	c.Checks[0].HTTP.RequestHeaders = map[string]string{"X-Key": "literal"}
 	if !config.HasLiteralSecret(c) {
 		t.Fatal("request header was not a literal secret")
@@ -47,12 +56,52 @@ func TestLiteralSecretTopologyMustBePrivate(t *testing.T) {
 	if _, err := config.Load(tight); err != nil {
 		t.Fatal(err)
 	}
-	link := filepath.Join(dir, "link.json")
+	link = filepath.Join(dir, "secret-link.json")
 	if err := os.Symlink(tight, link); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := config.Load(link); err == nil {
 		t.Fatal("symlink to a secret topology accepted")
+	}
+}
+
+func TestSecretTopologyChecksAccessOnRootAndFragments(t *testing.T) {
+	for _, fragment := range []bool{false, true} {
+		dir := t.TempDir()
+		root := filepath.Join(dir, "topology.json")
+		private := root
+		cfg := testkit.Config()
+		cfg.Checks[0].HTTP.RequestHeaders = map[string]string{"X-Key": "synthetic"}
+		if fragment {
+			private = filepath.Join(dir, "checks.json")
+			raw, err := json.Marshal(map[string]any{"schema": cfg.Schema, "project": cfg.Project, "includes": []string{"checks.json"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = os.WriteFile(root, raw, 0644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		raw, err := json.Marshal(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = secure.AtomicWrite(private, raw, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = config.Load(root); err != nil {
+			t.Fatalf("private topology (fragment %t): %v", fragment, err)
+		}
+		if runtime.GOOS == "windows" {
+			if msg, err := exec.Command("icacls.exe", private, "/grant", "*S-1-1-0:R").CombinedOutput(); err != nil {
+				t.Fatalf("grant read access to the test file: %v %s", err, msg)
+			}
+		} else if err = os.Chmod(private, 0644); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := config.Load(root); err == nil || len(got.Checks) != 0 {
+			t.Fatalf("shared secret topology returned data (fragment %t)", fragment)
+		}
 	}
 }
 

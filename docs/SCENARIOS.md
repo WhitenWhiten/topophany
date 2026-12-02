@@ -932,3 +932,9 @@ require both the target and candidate revisions from review. Named regressions:
 - Related incidents share a declared node only when every contributing check
   names that node. Inline or unresolved targets keep their incident separate.
   Covered by `TestProblemsDoNotInferTargetsForUnboundChecks`.
+
+### Storage, transport and resource regressions
+
+- `TestSecretTopologyChecksAccessOnRootAndFragments` loads a private topology,
+  then grants another user read access. Both a standalone file and an included
+  fragment must pass the private-file permission or Windows DACL check.

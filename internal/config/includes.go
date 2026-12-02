@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -87,21 +86,29 @@ func Load(filename string) (model.Config, error) {
 	if err != nil {
 		return model.Config{}, err
 	}
-	raw, err := secure.ReadBounded(filename, topologyBytes)
+	target := metadata
+	if metadata.Mode()&os.ModeSymlink != 0 {
+		target, err = os.Stat(filename)
+		if err != nil {
+			return model.Config{}, err
+		}
+	}
+	if !target.Mode().IsRegular() {
+		return model.Config{}, errors.New("topology must be a regular file")
+	}
+	f, err := os.Open(filename)
 	if err != nil {
 		return model.Config{}, err
 	}
-	doc, n, err := decodeTopologyDocument(bytes.NewReader(raw), topologyBytes)
+	defer f.Close()
+	doc, n, err := readTopologyFile(f, target, topologyBytes)
 	if err != nil {
-		return doc.Config, err
+		return model.Config{}, err
 	}
-	if err := topologyFileMode(doc, metadata); err != nil {
-		return doc.Config, err
+	if !metadata.Mode().IsRegular() && (HasLiteralSecret(doc.Config) || len(doc.Includes) > 0) {
+		return model.Config{}, errors.New("topology with secrets or includes must be a regular non-symlink file")
 	}
 	if len(doc.Includes) > 0 {
-		if !metadata.Mode().IsRegular() {
-			return doc.Config, errors.New("topology with includes must be a regular non-symlink file")
-		}
 		root, err := os.OpenRoot(filepath.Dir(filename))
 		if err != nil {
 			return doc.Config, err
@@ -109,24 +116,31 @@ func Load(filename string) (model.Config, error) {
 		defer root.Close()
 		l := topologyIncludes{root: root, remaining: topologyBytes - n, seen: map[string]bool{filepath.Base(filename): true}, config: &doc.Config}
 		if err := l.load(doc.Includes, ".", 0); err != nil {
-			return doc.Config, err
+			return model.Config{}, err
 		}
 	}
 	Defaults(&doc.Config)
 	return doc.Config, Validate(doc.Config)
 }
 
-func topologyFileMode(doc topologyDocument, info os.FileInfo) error {
-	if !HasLiteralSecret(doc.Config) {
-		return nil
+// Apply the byte budget and any credential permissions to the same open file
+// that supplied the document, including fragments opened beneath an os.Root.
+func readTopologyFile(f *os.File, expected os.FileInfo, budget int64) (topologyDocument, int64, error) {
+	current, err := f.Stat()
+	if err != nil {
+		return topologyDocument{}, 0, err
 	}
-	if !info.Mode().IsRegular() {
-		return errors.New("topology with secrets must be a regular non-symlink file")
+	if !current.Mode().IsRegular() || !os.SameFile(expected, current) || current.Size() > budget {
+		return topologyDocument{}, 0, errors.New("topology file changed while opening or exceeds the combined 4 MiB budget")
 	}
-	if runtime.GOOS != "windows" && info.Mode().Perm()&0077 != 0 {
-		return errors.New("topology with secrets must be 0600 or stricter")
+	doc, n, err := decodeTopologyDocument(f, budget)
+	if err == nil && HasLiteralSecret(doc.Config) {
+		err = secure.CheckPrivateFile(f)
 	}
-	return nil
+	if err != nil {
+		return topologyDocument{}, 0, err
+	}
+	return doc, n, nil
 }
 
 // RequireStandaloneTopology protects single-file edits from flattening the
@@ -222,19 +236,9 @@ func (l *topologyIncludes) file(name string, info os.FileInfo, depth int) error 
 		return err
 	}
 	defer f.Close()
-	current, err := f.Stat()
-	if err != nil {
-		return err
-	}
-	if !os.SameFile(info, current) || current.Size() > l.remaining {
-		return errors.New("topology include changed while opening or exceeds the combined 4 MiB budget")
-	}
-	doc, n, err := decodeTopologyDocument(f, l.remaining)
+	doc, n, err := readTopologyFile(f, info, l.remaining)
 	if err != nil {
 		return fmt.Errorf("include %q: %w", name, err)
-	}
-	if err := topologyFileMode(doc, current); err != nil {
-		return err
 	}
 	l.remaining -= n
 	if err := mergeTopologyFragment(l.config, doc.Config); err != nil {
