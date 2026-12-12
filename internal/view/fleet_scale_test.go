@@ -52,3 +52,21 @@ func TestFleetServiceViaPreservesTopologyOrder(t *testing.T) {
 		t.Fatal("returned card mutated fleet index")
 	}
 }
+
+func BenchmarkFleetDayPops(b *testing.B) {
+	v := observerChecksFixture(b, 32, 32)
+	c := &v.Snapshot.Topology
+	c.Nodes = []model.Node{{ID: "server", Name: "Server"}}
+	c.Endpoints = []model.Endpoint{{ID: "web", Network: "public", Node: "server", Address: "https://example.invalid/"}}
+	for i := range c.Checks {
+		c.Checks[i].Target, c.Checks[i].Endpoint = "", "web"
+	}
+	if err := config.Validate(*c); err != nil {
+		b.Fatal(err)
+	}
+	selection := map[string]NodeResources{}
+	b.ReportAllocs()
+	for b.Loop() {
+		v.FleetWithResources(selection)
+	}
+}

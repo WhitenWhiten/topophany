@@ -102,22 +102,8 @@ func PopsLine(pops map[string]int64, limit int) string {
 // observer's "Edge colos seen" and a check's evidence. A card lists cardPops.
 const LinePops = 4
 
-// sumDayPops adds up the colo counts of the last day's rollup of every check
-// that keep accepts, or of every check when keep is nil. The union is bounded
-// by the colo alphabet, and the callers show a handful of it; no per-check
-// cap, which would lose a code rare in each check but large across them.
-// Nil when no accepted check holds a count.
-func sumDayPops(checks []model.CheckState, keep func(model.CheckState) bool) map[string]int64 {
-	var pops map[string]int64
-	for _, cs := range checks {
-		if keep != nil && !keep(cs) {
-			continue
-		}
-		pops = addDayPops(pops, cs.Availability)
-	}
-	return pops
-}
-
+// addDayPops accumulates all 24h colo counts before display limits apply.
+// A code rare in individual checks can have a large share across them.
 func addDayPops(pops map[string]int64, availability []model.Availability) map[string]int64 {
 	r := RollupWindow(availability, "24h")
 	if r == nil || len(r.Pops) == 0 {

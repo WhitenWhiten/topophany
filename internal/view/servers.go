@@ -201,11 +201,11 @@ func (v View) FleetWithResources(selection map[string]NodeResources) *Fleet {
 		}
 		f.linkReadings(s, t)
 	}
-	target := map[string]string{}
-	for _, x := range t.Checks {
+	target := make(map[string]string, len(t.Checks))
+	for i := range t.Checks {
+		x := &t.Checks[i]
 		target[x.ID] = x.Endpoint
 	}
-	byEdge := map[string][]model.CheckState{}
 	for _, cs := range s.Checks {
 		f.checkStates[cs.ID] = cs
 		ep, ok := endpoints[target[cs.ID]]
@@ -218,7 +218,9 @@ func (v View) FleetWithResources(selection map[string]NodeResources) *Fleet {
 		}
 		// The day's shares come from the check's rollups, fresh or not:
 		// they describe what was seen, and a stale view still holds them.
-		byEdge[at] = append(byEdge[at], cs)
+		if pops := addDayPops(f.popCounts[at], cs.Availability); pops != nil {
+			f.popCounts[at] = pops
+		}
 		// Where an edge said it answered from, freshly, is the fallback for
 		// a collector that keeps no rollups yet.
 		if cs.Freshness != "fresh" || cs.Last == nil || v.Cached {
@@ -229,11 +231,6 @@ func (v View) FleetWithResources(selection map[string]NodeResources) *Fleet {
 		}
 		if pop := cs.Last.Facts["edge_pop"]; cs.Last.Facts["edge_provider"] != "vercel" && pop != "" && !slices.Contains(f.pops[at], pop) {
 			f.pops[at] = append(f.pops[at], pop)
-		}
-	}
-	for at, checks := range byEdge {
-		if pops := sumDayPops(checks, nil); pops != nil {
-			f.popCounts[at] = pops
 		}
 	}
 	// An endpoint some check in the view targets has a health.
