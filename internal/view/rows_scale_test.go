@@ -172,3 +172,43 @@ func BenchmarkOverviewRecentLedger(b *testing.B) {
 		v.Rows(Overview)
 	}
 }
+
+func observerChecksFixture(b *testing.B, observers, perObserver int) View {
+	v := View{Now: time.Now()}
+	s := &v.Snapshot
+	s.Topology = model.Config{Schema: 1, Project: "benchmark"}
+	for i := range observers {
+		id := fmt.Sprint("observer-", i)
+		s.Topology.Observers = append(s.Topology.Observers, model.Observer{ID: id, Name: id, Context: "benchmark", StaleSeconds: 90})
+		s.Observers = append(s.Observers, model.ObserverState{ID: id, Health: "up"})
+		for j := range perObserver {
+			check := fmt.Sprintf("check-%d-%d", i, j)
+			s.Topology.Checks = append(s.Topology.Checks, model.Check{
+				ID: check, Observer: id, Kind: "http", Target: "https://example.invalid/",
+				HTTP: model.HTTPOptions{ExitFormat: "trace"},
+			})
+			s.Checks = append(s.Checks, model.CheckState{
+				ID: check, Observer: id, Health: "up", Freshness: "fresh",
+				Last:         &model.Observation{SampledAt: v.Now.Add(-time.Duration(j) * time.Second), Facts: map[string]string{"trace_warp": "on"}},
+				Availability: []model.Availability{{Window: "24h", Rollup: model.Rollup{Pops: map[string]int64{"LAX": 4, "HKG": 1}}}},
+			})
+		}
+	}
+	config.Defaults(&s.Topology)
+	if err := config.Validate(s.Topology); err != nil {
+		b.Fatal(err)
+	}
+	return v
+}
+
+func BenchmarkObserverEvidence(b *testing.B) {
+	for _, n := range []int{1, 32, 256} {
+		b.Run(fmt.Sprint(n), func(b *testing.B) {
+			v := observerChecksFixture(b, n, 1024/n)
+			b.ReportAllocs()
+			for b.Loop() {
+				v.Rows(Observers)
+			}
+		})
+	}
+}

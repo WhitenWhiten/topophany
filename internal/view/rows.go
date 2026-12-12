@@ -281,7 +281,7 @@ func (rb *rowBuilder) checksRows(attentionOnly bool) []Row {
 		if attentionOnly && (e.Health != "unknown" || e.Freshness == "paused" || e.Freshness == "maintenance") {
 			continue
 		}
-		d := rb.checkDefs[e.ID]
+		d := rb.checkDef(e.ID)
 		title := d.Name
 		if title == "" {
 			title = e.ID
@@ -359,12 +359,53 @@ func (rb *rowBuilder) incidentsRows(attentionOnly bool) []Row {
 	return rows
 }
 
-func (rb *rowBuilder) observersRows(attentionOnly bool) []Row {
-	rows := []Row{}
-	v := rb.view
+type observerEvidence struct {
+	trace *model.Observation
+	pops  map[string]int64
+}
+
+// Aggregate only for observers that will have a row. The Overview often
+// needs none. Historical colos count even when the latest sample is stale.
+func (rb *rowBuilder) observerEvidence(attentionOnly bool) map[string]*observerEvidence {
 	s := rb.view.Snapshot
+	byObserver := map[string]*observerEvidence{}
 	for _, e := range s.Observers {
 		if attentionOnly && e.Health == "up" && e.Contracts != "outdated" {
+			continue
+		}
+		byObserver[e.ID] = &observerEvidence{}
+	}
+	if len(byObserver) == 0 {
+		return nil
+	}
+	for i := range s.Checks {
+		x := &s.Checks[i]
+		e := byObserver[x.Observer]
+		if e == nil {
+			continue
+		}
+		e.pops = addDayPops(e.pops, x.Availability)
+		if x.Freshness != "fresh" || x.Last == nil || e.trace != nil && !x.Last.SampledAt.After(e.trace.SampledAt) {
+			continue
+		}
+		if d := rb.checkDefs[x.ID]; d != nil && d.HTTP.ExitFormat == "trace" {
+			e.trace = x.Last
+		}
+	}
+	return byObserver
+}
+
+func (rb *rowBuilder) observersRows(attentionOnly bool) []Row {
+	v := rb.view
+	s := v.Snapshot
+	byObserver := rb.observerEvidence(attentionOnly)
+	if len(byObserver) == 0 {
+		return []Row{}
+	}
+	rows := make([]Row, 0, len(byObserver))
+	for _, e := range s.Observers {
+		evidence := byObserver[e.ID]
+		if evidence == nil {
 			continue
 		}
 		title := e.ID
@@ -377,11 +418,11 @@ func (rb *rowBuilder) observersRows(attentionOnly bool) []Row {
 			details = append(details, "", "Host: "+d.Node, "Context: "+d.Context, "Expected route (not verified): "+d.RouteExpectation)
 		}
 		r := Row{Kind: "observer", ID: e.ID, Title: title, Health: e.Health, Meta: Age(v.Now, e.LastSeen), Cols: []string{host, Age(v.Now, e.LastSeen)}, Details: details}
-		if line := rb.observerTrace(e.ID); line != "" {
+		if line := observerTrace(evidence.trace); line != "" {
 			r.Details = append(r.Details, "", line)
 		}
-		if line := rb.observerPops(e.ID); line != "" {
-			r.Details = append(r.Details, "", line)
+		if line := PopsLine(evidence.pops, LinePops); line != "" {
+			r.Details = append(r.Details, "", "Edge colos seen (24h): "+line)
 		}
 		for _, d := range e.Delivery {
 			r.Details = append(r.Details, "", "Worker-reported delivery: "+d.Collector, "Reported: "+Age(v.Now, d.ReportedAt), fmt.Sprintf("Pending: %d records / %d bytes; worker quarantine: %d bytes", d.PendingRecords, d.PendingBytes, d.QuarantineBytes), "Last sample ACK: "+Age(v.Now, d.LastAck), "Last contact: "+Age(v.Now, d.LastContact), "Retry: "+Stamp(v.Now, d.RetryAt), "Reason: "+d.Code, fmt.Sprintf("Stage: %s; HTTP: %d; server code: %s; Retry-After: %ds", d.Stage, d.HTTPStatus, d.ServerCode, d.RetryAfterSeconds))
@@ -420,21 +461,7 @@ func (rb *rowBuilder) observersRows(attentionOnly bool) []Row {
 // state, not verified routing. A stale or absent trace sample leaves the row
 // unchanged, and neither declared field is shown when the trace did not report
 // it.
-func (rb *rowBuilder) observerTrace(observer string) string {
-	var newest time.Time
-	var last *model.Observation
-	for i := range rb.view.Snapshot.Checks {
-		x := &rb.view.Snapshot.Checks[i]
-		if x.Observer != observer || x.Freshness != "fresh" || x.Last == nil {
-			continue
-		}
-		if rb.checkDefs[x.ID].HTTP.ExitFormat != "trace" {
-			continue
-		}
-		if last == nil || x.Last.SampledAt.After(newest) {
-			newest, last = x.Last.SampledAt, x.Last
-		}
-	}
+func observerTrace(last *model.Observation) string {
 	if last == nil {
 		return ""
 	}
@@ -449,18 +476,6 @@ func (rb *rowBuilder) observerTrace(observer string) string {
 		return ""
 	}
 	return "Trace: " + strings.Join(words, " · ") + " (reported, not verified)"
-}
-
-// observerPops is the colo share of every check the observer runs over the
-// last day, as one reported line. It is omitted when no rollup holds a named
-// colo, so a collector without rollups shows no line rather than an empty
-// one.
-func (rb *rowBuilder) observerPops(observer string) string {
-	pops := sumDayPops(rb.view.Snapshot.Checks, func(x model.CheckState) bool { return x.Observer == observer })
-	if line := PopsLine(pops, LinePops); line != "" {
-		return "Edge colos seen (24h): " + line
-	}
-	return ""
 }
 
 // IncidentTitle names an incident by who saw it and what failed, e.g.

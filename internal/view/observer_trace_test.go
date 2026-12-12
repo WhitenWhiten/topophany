@@ -1,6 +1,7 @@
 package view
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -9,6 +10,43 @@ import (
 	"github.com/WhitenWhiten/topophany/internal/model"
 	"github.com/WhitenWhiten/topophany/internal/testkit"
 )
+
+func TestObserverEvidenceIsScopedAndStable(t *testing.T) {
+	now := time.Now()
+	v := View{Now: now}
+	v.Snapshot.Observers = []model.ObserverState{
+		{ID: "home", Health: "up"},
+		{ID: "cloud", Health: "up", Contracts: "outdated"},
+	}
+	add := func(observer, id, warp, freshness, colo string) {
+		v.Snapshot.Topology.Checks = append(v.Snapshot.Topology.Checks, model.Check{
+			ID: id, Observer: observer, HTTP: model.HTTPOptions{ExitFormat: "trace"},
+		})
+		v.Snapshot.Checks = append(v.Snapshot.Checks, model.CheckState{
+			ID: id, Observer: observer, Health: "up", Freshness: freshness,
+			Last:         &model.Observation{SampledAt: now, Facts: map[string]string{"trace_warp": warp}},
+			Availability: []model.Availability{{Window: "24h", Rollup: model.Rollup{Pops: map[string]int64{colo: 1}}}},
+		})
+	}
+	add("cloud", "first", "on", "fresh", "LAX")
+	add("home", "home", "off", "fresh", "NRT")
+	add("cloud", "tied", "off", "fresh", "LAX")
+	add("cloud", "old", "off", "stale", "HKG")
+
+	rows := v.Rows(Observers)
+	if len(rows) != 2 || rows[0].ID != "home" || rows[1].ID != "cloud" {
+		t.Fatal("observer order changed")
+	}
+	home, cloud := strings.Join(rows[0].Details, "\n"), strings.Join(rows[1].Details, "\n")
+	if !strings.Contains(home, "WARP off") || !strings.Contains(home, "NRT 100%") ||
+		!strings.Contains(cloud, "WARP on") || !strings.Contains(cloud, "LAX 66% · HKG 33%") {
+		t.Fatalf("unexpected observer evidence:\n%s\n%s", home, cloud)
+	}
+	attention := v.Rows(Overview)
+	if len(attention) != 1 || attention[0].ID != "cloud" || !reflect.DeepEqual(attention[0].Details, rows[1].Details) {
+		t.Fatal("overview lost the outdated observer's evidence")
+	}
+}
 
 // The Observers tab carries one reported line from the observer's newest fresh
 // trace check. A trace sample that is stale or absent leaves the row as it

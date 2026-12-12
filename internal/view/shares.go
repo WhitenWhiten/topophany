@@ -113,16 +113,21 @@ func sumDayPops(checks []model.CheckState, keep func(model.CheckState) bool) map
 		if keep != nil && !keep(cs) {
 			continue
 		}
-		r := RollupWindow(cs.Availability, "24h")
-		if r == nil {
-			continue
-		}
-		for code, n := range r.Pops {
-			if pops == nil {
-				pops = map[string]int64{}
-			}
-			pops[code] += n
-		}
+		pops = addDayPops(pops, cs.Availability)
+	}
+	return pops
+}
+
+func addDayPops(pops map[string]int64, availability []model.Availability) map[string]int64 {
+	r := RollupWindow(availability, "24h")
+	if r == nil || len(r.Pops) == 0 {
+		return pops
+	}
+	if pops == nil {
+		pops = make(map[string]int64, len(r.Pops))
+	}
+	for code, n := range r.Pops {
+		pops[code] += n
 	}
 	return pops
 }

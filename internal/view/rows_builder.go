@@ -17,7 +17,7 @@ type rowBuilder struct {
 	nodeNames         map[string]string
 	endpointsByNode   map[string][]model.Endpoint
 	frontsByNode      map[string][]string
-	checkDefs         map[string]model.Check
+	checkDefs         map[string]*model.Check
 	serviceDefs       map[string]model.Service
 	endpointDefs      map[string]model.Endpoint
 	endpointOrder     map[string]int
@@ -58,9 +58,11 @@ func newRowBuilder(v View, tab int) *rowBuilder {
 			}
 		}
 	}
-	checkDefs := map[string]model.Check{}
+	var checkDefs map[string]*model.Check
 	if tab == Checks || tab == Overview || tab == Observers {
-		for _, c := range s.Topology.Checks {
+		checkDefs = make(map[string]*model.Check, len(s.Topology.Checks))
+		for i := range s.Topology.Checks {
+			c := &s.Topology.Checks[i]
 			checkDefs[c.ID] = c
 		}
 	}
@@ -136,6 +138,13 @@ func newRowBuilder(v View, tab int) *rowBuilder {
 		resources:         resources,
 		opened:            opened,
 	}
+}
+
+func (rb *rowBuilder) checkDef(id string) model.Check {
+	if d := rb.checkDefs[id]; d != nil {
+		return *d
+	}
+	return model.Check{}
 }
 
 func (rb *rowBuilder) serviceFronts(ids []string) []string {
