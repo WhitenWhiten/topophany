@@ -61,7 +61,7 @@ go install github.com/WhitenWhiten/topophany/cmd/topo@latest
 topo preview
 ```
 
-要监控自己的网络，请按[使用指南](docs/GUIDE.zh.md)操作，从 [`examples/`](examples/) 里的拓扑开始。全部配置字段见[参考文档](docs/REFERENCE.md)（英文）。从旧版本升级，请先阅读 [1.7.1 发布说明](docs/releases/v1.7.1.md)（英文）。
+要监控自己的网络，请按[使用指南](docs/GUIDE.zh.md)操作，从 [`examples/`](examples/) 里的拓扑开始。全部配置字段见[参考文档](docs/REFERENCE.md)（英文）。从旧版本升级，请先阅读 [1.7.2 发布说明](docs/releases/v1.7.2.md)（英文）。
 
 ## 工作原理
 

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.2] - 2026-12-11
+
+See the [release notes](docs/releases/v1.7.2.md) for upgrade instructions.
+
+### Changed
+
 - Require Go 1.26.12 for source and container builds to pick up standard library security fixes.
 - Direct setup discovers and numbers selectable objects, supports per-source
   HTTP consent and private CAs, and shows the first upstream samples. Use
@@ -14,6 +20,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Nezha resource cards show agent-reported network rates, swap and load.
   Kuma monitors show reported status, latency and heartbeat time in Checks
   and CLI status, with live upstream acceptance against Uptime Kuma 2.0.2.
+- Reduce copying and repeated work in monitor refreshes, topology reads,
+  history pruning and terminal views. Reuse upstream connections during discovery.
+
+### Fixed
+
+- Retain unsent worker samples after enrollment refusals and reserve time for
+  replica reads when requesting history or rollups.
+- Clear cached monitor evidence after a collector rejects a read. Validate CLI
+  option combinations before starting probes or opening sources.
+- Label Kuma heartbeats correctly in single-check JSON and sanitize plain-text
+  evidence after assembling each line.
+
+### Security
+
+- Bind saved Direct credentials to the enrolled CA path and restrict adapter
+  credentials to the configured source.
+- Check permissions on open configuration and credential files, constrain bridge
+  directory indexes to the site root and bound enrollment input.
 
 ## [1.7.1] - 2026-12-01
 
@@ -2393,7 +2417,8 @@ Initial release.
 - Terminal UI with geographic and network topology maps, offline preview
   scenarios and a local topology editor.
 
-[Unreleased]: https://github.com/WhitenWhiten/topophany/compare/v1.7.1...HEAD
+[Unreleased]: https://github.com/WhitenWhiten/topophany/compare/v1.7.2...HEAD
+[1.7.2]: https://github.com/WhitenWhiten/topophany/compare/v1.7.1...v1.7.2
 [1.7.1]: https://github.com/WhitenWhiten/topophany/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/WhitenWhiten/topophany/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/WhitenWhiten/topophany/compare/v1.5.4...v1.6.0

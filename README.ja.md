@@ -61,7 +61,7 @@ go install github.com/WhitenWhiten/topophany/cmd/topo@latest
 topo preview
 ```
 
-自分のネットワークを監視するには、[日本語ユーザーガイド](docs/GUIDE.ja.md)（詳細は[英語ガイド](docs/GUIDE.md)）に沿って、[`examples/`](examples/) のトポロジーから始めてください。設定項目はすべて[リファレンス](docs/REFERENCE.md) (英語) にあります。アップグレードする場合は [1.7.1 のリリースノート](docs/releases/v1.7.1.md) (英語) を読んでください。
+自分のネットワークを監視するには、[日本語ユーザーガイド](docs/GUIDE.ja.md)（詳細は[英語ガイド](docs/GUIDE.md)）に沿って、[`examples/`](examples/) のトポロジーから始めてください。設定項目はすべて[リファレンス](docs/REFERENCE.md) (英語) にあります。アップグレードする場合は [1.7.2 のリリースノート](docs/releases/v1.7.2.md) (英語) を読んでください。
 
 ## しくみ
 

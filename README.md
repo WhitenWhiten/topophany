@@ -61,7 +61,7 @@ See the whole UI on synthetic evidence, with nothing to set up, and press `x` to
 topo preview
 ```
 
-To monitor your own network, follow the [user guide](docs/GUIDE.md) and start from a topology in [`examples/`](examples/). Every configuration field is in the [reference](docs/REFERENCE.md). Upgrading? Read the [1.7.1 release notes](docs/releases/v1.7.1.md).
+To monitor your own network, follow the [user guide](docs/GUIDE.md) and start from a topology in [`examples/`](examples/). Every configuration field is in the [reference](docs/REFERENCE.md). Upgrading? Read the [1.7.2 release notes](docs/releases/v1.7.2.md).
 
 ## How it works
 
