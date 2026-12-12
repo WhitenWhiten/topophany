@@ -2,6 +2,7 @@
 
 | Scenario and invariant | Automated evidence |
 | --- | --- |
+| Plain-text read commands remove terminal and bidirectional controls from complete output lines, including incident headings and details. JSON preserves the original evidence. | `TestProblemTextKeepsEvidenceOnOneSafeLine`, `TestTextOutputDropsControlSequences` |
 | A one-shot JSON snapshot with a monitor attachment is rejected before reading stdin credentials or opening any viewer source. | `TestViewerRejectsJSONMonitorBeforeOpeningSource` |
 | A single Uptime Kuma check in JSON labels its heartbeat column just as the list does. Resource checks retain their original headings. | `TestNezhaKumaDirectCommandLifecycle` |
 | An unsupported direct problems request reports the current-status command without opening a profile or polling its sources. | `TestDirectProblemsStopsBeforeOpeningSource` |

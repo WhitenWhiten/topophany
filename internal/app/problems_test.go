@@ -1,13 +1,34 @@
 package app
 
 import (
+	"bytes"
 	"encoding/json"
 	"strings"
 	"testing"
 
 	"github.com/WhitenWhiten/topophany/internal/direct"
+	"github.com/WhitenWhiten/topophany/internal/model"
 	"github.com/WhitenWhiten/topophany/internal/view"
 )
+
+func TestProblemTextKeepsEvidenceOnOneSafeLine(t *testing.T) {
+	const summary = "故障\r\nsite\tstatus\x1b\u009b\u202e"
+	v := view.View{Snapshot: model.Snapshot{Incidents: []model.Incident{{ID: "issue", Scope: "home/check/web", Summary: summary}}}}
+	var out bytes.Buffer
+	a := App{Out: &out}
+	if err := a.problems(v, header{}, "incident:issue", false); err != nil {
+		t.Fatal(err)
+	}
+	if strings.ContainsAny(out.String(), "\r\t\x1b\u009b\u202e") || strings.Count(out.String(), "故障 site status") != 2 {
+		t.Fatalf("unsafe or missing incident text: %q", out.String())
+	}
+	out.Reset()
+	var result struct{ Problems []view.Problem }
+	if err := a.problems(v, header{}, "incident:issue", true); err != nil || json.Unmarshal(out.Bytes(), &result) != nil ||
+		len(result.Problems) != 1 || result.Problems[0].Target != summary {
+		t.Fatal("JSON must retain the original evidence")
+	}
+}
 
 func TestDirectProblemsStopsBeforeOpeningSource(t *testing.T) {
 	root, _, _, hits := directCommandFixture(t)

@@ -26,10 +26,13 @@ func (t *text) line(parts ...string) {
 	if t.err != nil {
 		return
 	}
-	_, t.err = io.WriteString(t.w, strings.TrimRight(strings.Join(parts, ""), " ")+"\n")
+	// Some views compose headings and evidence directly from snapshot text.
+	// Only the writer itself may add a line break.
+	line := clean(strings.Join(parts, ""))
+	_, t.err = io.WriteString(t.w, strings.TrimRight(line, " ")+"\n")
 }
 
-func (t *text) kv(key, value string) { t.line(view.Text(t.language, key), ": ", clean(value)) }
+func (t *text) kv(key, value string) { t.line(view.Text(t.language, key), ": ", value) }
 
 // table aligns cells in columns two spaces apart. A column is as wide as
 // its widest cell up to 48; a longer cell runs on rather than being cut,
@@ -92,8 +95,8 @@ func (t *text) rows(title string, tab int, rows []view.Row) {
 // it: the title, kind, ID and state, what before writes, then the detail
 // lines.
 func (t *text) entry(r view.Row, before func()) {
-	t.line(clean(r.Title))
-	t.line(clean(r.Kind + " · " + r.ID + " · " + view.Pill(r)))
+	t.line(r.Title)
+	t.line(r.Kind + " · " + r.ID + " · " + view.Pill(r))
 	t.line()
 	before()
 	blank := true
@@ -171,7 +174,7 @@ func (t *text) card(c view.Card, now time.Time) {
 		if c.PopsFromRollups {
 			source = " (24h shares)"
 		}
-		t.line(clean(strings.Join(c.Pops, " · ")) + source)
+		t.line(strings.Join(c.Pops, " · ") + source)
 	}
 	if len(c.Addresses) > 0 {
 		section("ADDRESSES", len(c.Addresses))
@@ -221,7 +224,7 @@ func (t *text) card(c view.Card, now time.Time) {
 		t.line()
 		t.line("MEMO")
 		for _, l := range strings.Split(strings.ReplaceAll(c.Memo, "\r\n", "\n"), "\n") {
-			t.line(clean(l))
+			t.line(l)
 		}
 	}
 }

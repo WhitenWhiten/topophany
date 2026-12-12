@@ -18,7 +18,7 @@ func (t *text) samples(s *view.Strip, failed string, now time.Time) {
 	switch {
 	case s == nil:
 		t.line("RECENT SAMPLES")
-		t.line(clean("unavailable: " + failed))
+		t.line("unavailable: " + failed)
 	case len(s.Slots) == 0:
 		t.line("RECENT SAMPLES")
 		t.line("none in the collector's history")
