@@ -212,3 +212,23 @@ func BenchmarkObserverEvidence(b *testing.B) {
 		})
 	}
 }
+
+func BenchmarkProblemEvidence(b *testing.B) {
+	for _, n := range []int{0, 1} {
+		b.Run(fmt.Sprint(n), func(b *testing.B) {
+			v := observerChecksFixture(b, 32, 32)
+			if n > 0 {
+				v.Snapshot.Checks[0].Health = "down"
+				v.Snapshot.Checks[0].Last.Outcome = "fail"
+				v.Snapshot.Incidents = []model.Incident{{
+					ID: "one", Scope: "observer-0/check/check-0-0",
+					Checks: []string{"check-0-0"}, CounterEvidence: []string{"check-1-0"},
+				}}
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				v.Problems()
+			}
+		})
+	}
+}

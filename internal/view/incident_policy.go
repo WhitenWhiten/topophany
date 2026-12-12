@@ -12,28 +12,6 @@ import (
 // what its samples observed. The view says that, in the sample's own words
 // and with the values the declaration was compared with.
 
-// policyIndex is what an incident's checks are looked up in: their
-// declarations and their newest samples, indexed once per derivation.
-type policyIndex struct {
-	defs   map[string]model.Check
-	states map[string]model.CheckState
-}
-
-func (rb *rowBuilder) policyIndex() *policyIndex {
-	if rb.policy == nil {
-		s := rb.view.Snapshot
-		p := &policyIndex{defs: make(map[string]model.Check, len(s.Topology.Checks)), states: make(map[string]model.CheckState, len(s.Checks))}
-		for _, c := range s.Topology.Checks {
-			p.defs[c.ID] = c
-		}
-		for _, c := range s.Checks {
-			p.states[c.ID] = c
-		}
-		rb.policy = p
-	}
-	return rb.policy
-}
-
 // incidentHypothesis is the line the incident's details show under its
 // hypothesis or policy heading: the engine's hypothesis, else, when every
 // check in the incident is a policy sample, what those samples say was
@@ -43,15 +21,22 @@ func (rb *rowBuilder) incidentHypothesis(i model.Incident) string {
 	if i.Hypothesis != "" || len(i.Checks) == 0 {
 		return i.Hypothesis
 	}
-	p := rb.policyIndex()
+	if rb.policySamples == nil {
+		rb.policySamples = make(map[string]*model.Observation)
+		for _, c := range rb.view.Snapshot.Checks {
+			if c.Last != nil && c.Last.Outcome == "policy" {
+				rb.policySamples[c.ID] = c.Last
+			}
+		}
+	}
 	lines := []string{}
 	for _, id := range i.Checks {
-		cs, ok := p.states[id]
-		if !ok || cs.Last == nil || cs.Last.Outcome != "policy" {
+		last := rb.policySamples[id]
+		if last == nil {
 			return ""
 		}
-		line := cs.Last.Detail
-		if found := policyFinding(p.defs[id], cs.Last); found != "" {
+		line := last.Detail
+		if found := policyFinding(rb.checkDef(id), last); found != "" {
 			line += " (" + found + ")"
 		}
 		if line != "" && !slices.Contains(lines, line) {

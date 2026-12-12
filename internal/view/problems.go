@@ -3,8 +3,6 @@ package view
 import (
 	"sort"
 	"strings"
-
-	"github.com/WhitenWhiten/topophany/internal/model"
 )
 
 type Problem struct {
@@ -23,29 +21,35 @@ type Problem struct {
 // Problems groups only identical declared targets. It never merges incident
 // identities or attributes a cause; independent observer evidence stays intact.
 func (v View) Problems() []Problem {
-	checks := map[string]model.Check{}
-	nodes := map[string]string{}
+	if len(v.Snapshot.Incidents) == 0 {
+		return []Problem{}
+	}
+	// Build details once for the union of failed checks and counter-evidence.
+	// Most checks in a snapshot are unrelated to any open incident.
+	needed := map[string]bool{}
+	for _, incident := range v.Snapshot.Incidents {
+		for _, id := range incident.Checks {
+			needed[id] = true
+		}
+		for _, id := range incident.CounterEvidence {
+			needed[id] = true
+		}
+	}
+	rb := newRowBuilder(v, Checks)
 	endpoints := map[string]string{}
-	for _, c := range v.Snapshot.Topology.Checks {
-		checks[c.ID] = c
-	}
-	for _, n := range v.Snapshot.Topology.Nodes {
-		nodes[n.ID] = named(n.Name, n.ID)
-	}
 	for _, e := range v.Snapshot.Topology.Endpoints {
 		endpoints[e.ID] = e.Node
 	}
 	rows := map[string]Row{}
-	for _, r := range v.Rows(Checks) {
+	for _, r := range rb.checksRows(false, needed) {
 		rows[r.ID] = r
 	}
-	rb := newRowBuilder(v, Incidents)
 	groups := map[string]*Problem{}
 	for _, incident := range v.Snapshot.Incidents {
 		targets := map[string]bool{}
 		allDeclared := len(incident.Checks) > 0
 		for _, id := range incident.Checks {
-			c := checks[id]
+			c := rb.checkDef(id)
 			target := endpoints[c.Endpoint]
 			if target != "" {
 				targets[target] = true
@@ -56,7 +60,7 @@ func (v View) Problems() []Problem {
 		key, title := "incident:"+incident.ID, incident.Summary
 		if allDeclared && len(targets) == 1 {
 			for target := range targets {
-				key, title = "node:"+target, nodes[target]
+				key, title = "node:"+target, rb.nodeNames[target]
 			}
 		}
 		p := groups[key]
@@ -66,7 +70,7 @@ func (v View) Problems() []Problem {
 		}
 		p.Incidents = append(p.Incidents, rb.incidentRow(incident))
 		for _, id := range incident.Checks {
-			c := checks[id]
+			c := rb.checkDef(id)
 			p.Observers = append(p.Observers, c.Observer)
 			if c.Service != "" {
 				p.Services = append(p.Services, c.Service)

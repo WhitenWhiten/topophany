@@ -31,7 +31,7 @@ func (rb *rowBuilder) rows(tab int, attentionOnly bool) []Row {
 	case Paths:
 		return rb.pathsRows(attentionOnly)
 	case Checks:
-		return rb.checksRows(attentionOnly)
+		return rb.checksRows(attentionOnly, nil)
 	case Incidents:
 		return rb.incidentsRows(attentionOnly)
 	case Observers:
@@ -269,7 +269,7 @@ func (rb *rowBuilder) pathsRows(attentionOnly bool) []Row {
 	return rows
 }
 
-func (rb *rowBuilder) checksRows(attentionOnly bool) []Row {
+func (rb *rowBuilder) checksRows(attentionOnly bool, selected map[string]bool) []Row {
 	rows := []Row{}
 	v := rb.view
 	s := rb.view.Snapshot
@@ -278,6 +278,9 @@ func (rb *rowBuilder) checksRows(attentionOnly bool) []Row {
 		kuma[monitor.Check] = monitor
 	}
 	for _, e := range s.Checks {
+		if selected != nil && !selected[e.ID] {
+			continue
+		}
 		if attentionOnly && (e.Health != "unknown" || e.Freshness == "paused" || e.Freshness == "maintenance") {
 			continue
 		}
@@ -388,7 +391,7 @@ func (rb *rowBuilder) observerEvidence(attentionOnly bool) map[string]*observerE
 		if x.Freshness != "fresh" || x.Last == nil || e.trace != nil && !x.Last.SampledAt.After(e.trace.SampledAt) {
 			continue
 		}
-		if d := rb.checkDefs[x.ID]; d != nil && d.HTTP.ExitFormat == "trace" {
+		if d := rb.checkDefinitions()[x.ID]; d != nil && d.HTTP.ExitFormat == "trace" {
 			e.trace = x.Last
 		}
 	}

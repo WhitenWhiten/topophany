@@ -30,7 +30,7 @@ type rowBuilder struct {
 	linkStates        map[string]model.EntityState
 	resources         map[string][]CardResource
 	opened            map[string]*model.IncidentRecord
-	policy            *policyIndex // built when an incident first needs it
+	policySamples     map[string]*model.Observation // built when an incident first needs it
 }
 
 func newRowBuilder(v View, tab int) *rowBuilder {
@@ -56,14 +56,6 @@ func newRowBuilder(v View, tab int) *rowBuilder {
 					seen[id] = true
 				}
 			}
-		}
-	}
-	var checkDefs map[string]*model.Check
-	if tab == Checks || tab == Overview || tab == Observers {
-		checkDefs = make(map[string]*model.Check, len(s.Topology.Checks))
-		for i := range s.Topology.Checks {
-			c := &s.Topology.Checks[i]
-			checkDefs[c.ID] = c
 		}
 	}
 	serviceDefs := map[string]model.Service{}
@@ -124,7 +116,6 @@ func newRowBuilder(v View, tab int) *rowBuilder {
 		nodeNames:         nodeNames,
 		endpointsByNode:   endpointsByNode,
 		frontsByNode:      frontsByNode,
-		checkDefs:         checkDefs,
 		serviceDefs:       serviceDefs,
 		endpointDefs:      endpointDefs,
 		endpointOrder:     endpointOrder,
@@ -140,8 +131,21 @@ func newRowBuilder(v View, tab int) *rowBuilder {
 	}
 }
 
+// Checks, observer traces and policy details share this index. A view with
+// no matching rows can skip the index altogether.
+func (rb *rowBuilder) checkDefinitions() map[string]*model.Check {
+	if rb.checkDefs == nil {
+		checks := rb.view.Snapshot.Topology.Checks
+		rb.checkDefs = make(map[string]*model.Check, len(checks))
+		for i := range checks {
+			rb.checkDefs[checks[i].ID] = &checks[i]
+		}
+	}
+	return rb.checkDefs
+}
+
 func (rb *rowBuilder) checkDef(id string) model.Check {
-	if d := rb.checkDefs[id]; d != nil {
+	if d := rb.checkDefinitions()[id]; d != nil {
 		return *d
 	}
 	return model.Check{}
