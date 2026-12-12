@@ -131,6 +131,9 @@ func TestTextBlocksTerminalControlAndBidi(t *testing.T) {
 	if Text("家庭网络 → 服务") != "家庭网络 → 服务" {
 		t.Fatal("normal CJK text modified")
 	}
+	if got := Text("a\xff\u009b\u202eb\ufffd"); got != "a\ufffdb\ufffd" {
+		t.Fatalf("invalid UTF-8 or control handling changed: %q", got)
+	}
 }
 func TestDirectoryLock(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "writer.lock")

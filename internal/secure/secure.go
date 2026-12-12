@@ -288,14 +288,13 @@ func URL(raw string, insecure bool) error {
 	return errors.New("HTTPS required except literal loopback; insecure HTTP requires explicit consent")
 }
 func Text(s string) string {
-	var b strings.Builder
-	for _, r := range s {
+	// strings.Map reuses the input when no rune needs replacing.
+	return strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) {
-			continue
+			return -1
 		}
-		b.WriteRune(r)
-	}
-	return b.String()
+		return r
+	}, s)
 }
 
 // Terminal writes to w what Text leaves of each write, newlines and tabs

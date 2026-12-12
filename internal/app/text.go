@@ -18,8 +18,13 @@ type text struct {
 	err      error
 }
 
+var lineWhitespace = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ", "\t", " ")
+
 func clean(s string) string {
-	return secure.Text(strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ", "\t", " ").Replace(s))
+	if strings.ContainsAny(s, "\r\n\t") {
+		s = lineWhitespace.Replace(s)
+	}
+	return secure.Text(s)
 }
 
 func (t *text) line(parts ...string) {
@@ -84,9 +89,13 @@ func (t *text) rows(title string, tab int, rows []view.Row) {
 		t.line(view.Text(t.language, "none"))
 		return
 	}
-	cells := [][]string{append([]string{"STATE", "ID"}, view.ColumnsForRows(tab, rows)...)}
-	for _, r := range rows {
-		cells = append(cells, append([]string{word(r), r.ID, r.Tree + r.Title}, r.Cols...))
+	cells := make([][]string, len(rows)+1)
+	cells[0] = append([]string{"STATE", "ID"}, view.ColumnsForRows(tab, rows)...)
+	for i, r := range rows {
+		row := make([]string, 3+len(r.Cols))
+		row[0], row[1], row[2] = word(r), r.ID, r.Tree+r.Title
+		copy(row[3:], r.Cols)
+		cells[i+1] = row
 	}
 	t.table(cells)
 }
