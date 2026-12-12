@@ -7,6 +7,7 @@ import (
 )
 
 var helpWords = map[string][2]string{
+	"Omit --monitor for a single --json snapshot. Use topo monitor run NAME for a standalone client or direct panel.":   {"用 --json 读取单次快照时请移除 --monitor。要单独运行客户端或直连面板，请用 topo monitor run NAME。", "--json でスナップショットを一度だけ取得するには --monitor を外してください。クライアントまたは直接接続のパネルを単独で動かすには topo monitor run NAME を使います。"},
 	"Direct sources do not establish incidents. Use topo status --source direct --profile NAME to see current reports.": {"直连来源无法判定事件。请用 topo status --source direct --profile NAME 查看当前上报数据。", "直接接続で取得したデータからはインシデントを判定できません。topo status --source direct --profile NAME で現在の報告を確認してください。"},
 	"Each setup answer must fit in 4096 bytes.":                                                {"每项配置的输入不能超过 4096 字节。", "各設定項目の入力は 4096 バイト以内にしてください。"},
 	"--ca-file requires an explicit HTTPS --server URL.":                                       {"使用 --ca-file 时，请用 --server 指定 HTTPS 地址。", "--ca-file を使う場合は --server に HTTPS の URL を指定してください。"},

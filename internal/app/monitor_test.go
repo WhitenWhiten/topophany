@@ -19,6 +19,22 @@ import (
 	"github.com/WhitenWhiten/topophany/internal/monitor"
 )
 
+func TestViewerRejectsJSONMonitorBeforeOpeningSource(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "missing")
+	for _, flags := range [][]string{
+		{"--credentials", missing, "--token-stdin"},
+		{"--source", "direct", "--direct-root", missing, "--profile", "desktop"},
+		{"--source", "local", "--local-root", missing},
+	} {
+		in := strings.NewReader("unused")
+		a := App{In: in, Out: io.Discard, Err: io.Discard}
+		err := a.Run(t.Context(), append(flags, "--json", "--monitor", "desktop"))
+		if err == nil || !strings.Contains(err.Error(), "--monitor") || !strings.Contains(err.Error(), "--json") || in.Len() != len("unused") {
+			t.Errorf("conflicting output flags reached source setup: %v", err)
+		}
+	}
+}
+
 func TestMonitorImportUpdateAndExport(t *testing.T) {
 	dir := t.TempDir()
 	root := filepath.Join(dir, "panels")

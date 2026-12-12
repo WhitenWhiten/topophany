@@ -2,6 +2,7 @@
 
 | Scenario and invariant | Automated evidence |
 | --- | --- |
+| A one-shot JSON snapshot with a monitor attachment is rejected before reading stdin credentials or opening any viewer source. | `TestViewerRejectsJSONMonitorBeforeOpeningSource` |
 | A single Uptime Kuma check in JSON labels its heartbeat column just as the list does. Resource checks retain their original headings. | `TestNezhaKumaDirectCommandLifecycle` |
 | An unsupported direct problems request reports the current-status command without opening a profile or polling its sources. | `TestDirectProblemsStopsBeforeOpeningSource` |
 | Interactive bundle setup stops at an oversized answer before asking for more input. Valid answers and a following token can share one buffered stream. | `TestInteractiveInitBoundsPromptReads`, `TestDeploymentCLIInputBoundariesAndInteractiveSetup` |

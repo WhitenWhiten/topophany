@@ -115,9 +115,6 @@ func (a *App) viewDirect(ctx context.Context, f *flag.FlagSet, d directFlags, ob
 	}
 	defer s.Close()
 	if jsonOut {
-		if *panelFlags.name != "" {
-			return errors.New("--monitor requires a running TUI")
-		}
 		a.waitDirect(ctx, s, d)
 		snap, _, e := a.directReader(s).snapshot(ctx, observer)
 		if e != nil {

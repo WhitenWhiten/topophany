@@ -30,6 +30,9 @@ func (a *App) view(ctx context.Context, args []string) error {
 	if e := parsed(f, args); e != nil {
 		return e
 	}
+	if *jsonOut && *panelFlags.name != "" {
+		return errors.New(cliTextFor(*startupFlags.language, "Omit --monitor for a single --json snapshot. Use topo monitor run NAME for a standalone client or direct panel."))
+	}
 	if _, e := withDevice(tui.Startup{}, *device); e != nil {
 		return e
 	}
@@ -47,9 +50,6 @@ func (a *App) view(ctx context.Context, args []string) error {
 		return e
 	}
 	defer c.Close()
-	if *jsonOut && *panelFlags.name != "" {
-		return errors.New("--monitor requires a running TUI; use monitor run for standalone output")
-	}
 	if *jsonOut {
 		snap, _, e := c.Snapshot(ctx, *observer)
 		if e != nil {
