@@ -60,6 +60,9 @@ func classifyCommandError(err error) errorDiagnostic {
 		out.Next = "Inspect the named field and validate the topology locally."
 	case errors.As(err, &source):
 		out.Code, out.Message, out.Next = source.Code, source.Message, "Inspect the named source and its saved authentication."
+		if source.Code == "problems_unsupported_in_direct_mode" || source.Code == "history_unsupported_in_direct_mode" {
+			out.Next = "Run topo status --source direct --profile NAME for current reports."
+		}
 	case errors.Is(err, client.ErrProjectMismatch):
 		out.Code, out.Message, out.Next = "project_mismatch", "The collector returned another project.", "Check the selected profile and collector project identity."
 	case errors.Is(err, client.ErrNoCollector):

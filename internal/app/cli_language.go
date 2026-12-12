@@ -7,6 +7,7 @@ import (
 )
 
 var helpWords = map[string][2]string{
+	"Direct sources do not establish incidents. Use topo status --source direct --profile NAME to see current reports.": {"直连来源无法判定事件。请用 topo status --source direct --profile NAME 查看当前上报数据。", "直接接続で取得したデータからはインシデントを判定できません。topo status --source direct --profile NAME で現在の報告を確認してください。"},
 	"Each setup answer must fit in 4096 bytes.":                                                {"每项配置的输入不能超过 4096 字节。", "各設定項目の入力は 4096 バイト以内にしてください。"},
 	"--ca-file requires an explicit HTTPS --server URL.":                                       {"使用 --ca-file 时，请用 --server 指定 HTTPS 地址。", "--ca-file を使う場合は --server に HTTPS の URL を指定してください。"},
 	"Enter a token of 1 to 1024 printable ASCII characters without spaces.":                    {"请输入 1 到 1024 个可打印 ASCII 字符组成的令牌，不能含空格。", "トークンは空白を除く表示可能な ASCII 文字で 1～1024 文字にしてください。"},
@@ -622,7 +623,11 @@ topo COMMAND --help で引数を確認します。監視は経路・プロキシ
 }
 
 func cliText(text string) string {
-	index := helpLocale(localeLanguage())
+	return cliTextFor(localeLanguage(), text)
+}
+
+func cliTextFor(language, text string) string {
+	index := helpLocale(language)
 	if index >= 0 {
 		if pair, ok := helpWords[text]; ok {
 			return pair[index]

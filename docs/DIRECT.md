@@ -248,6 +248,9 @@ Status exits 0 acquisition ready, 2 some selected samples need attention, 3 no c
 `history --source direct` always returns `history_unsupported_in_direct_mode`,
 even for an unknown check. The TUI identifies direct reported reads and
 explains that resource history is unsupported.
+`topo problems --source direct` returns `problems_unsupported_in_direct_mode`
+before loading a profile or polling a source. Direct reports cannot confirm
+incidents. Use `topo status --source direct --profile NAME` for current readings.
 
 Each process independently polls; two processes may see different records because
 of timing. They share configuration/credentials but no samples or confirmation

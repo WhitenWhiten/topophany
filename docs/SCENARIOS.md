@@ -2,6 +2,7 @@
 
 | Scenario and invariant | Automated evidence |
 | --- | --- |
+| An unsupported direct problems request reports the current-status command without opening a profile or polling its sources. | `TestDirectProblemsStopsBeforeOpeningSource` |
 | Interactive bundle setup stops at an oversized answer before asking for more input. Valid answers and a following token can share one buffered stream. | `TestInteractiveInitBoundsPromptReads`, `TestDeploymentCLIInputBoundariesAndInteractiveSetup` |
 | Collector login and temporary connections require an explicit HTTPS server when given a CA file. An unused CA cannot silently fall back to a saved or plaintext connection. | `TestCollectorCARequiresExplicitHTTPSServer` |
 | Direct setup enforces the JSON credential limits before contacting a Hub. Invalid input stays private and leaves no profile. | `TestDirectSetupRejectsInvalidCredentialsBeforeConnecting` |

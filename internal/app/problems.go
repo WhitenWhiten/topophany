@@ -9,9 +9,6 @@ import (
 )
 
 func (a *App) problems(v view.View, h header, id string, asJSON bool) error {
-	if v.Snapshot.Direct != nil {
-		return errors.New("direct resource reads do not establish incidents; inspect topo status --source direct instead")
-	}
 	groups := v.Problems()
 	if id != "" {
 		found := false

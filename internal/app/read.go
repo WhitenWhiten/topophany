@@ -242,6 +242,12 @@ func (a *App) read(ctx context.Context, cmd string, args []string, pv *previewed
 		if len(pos) > 1 {
 			return errors.New("usage: topo problems [GROUP_ID] [--json]")
 		}
+		if pv == nil && *mode.source == "direct" {
+			return &direct.Error{
+				Code:    "problems_unsupported_in_direct_mode",
+				Message: cliTextFor(*language, "Direct sources do not establish incidents. Use topo status --source direct --profile NAME to see current reports."),
+			}
+		}
 	case "status":
 		if len(pos) != 0 {
 			return errors.New("usage: topo status [--observer ID] [--json]")
