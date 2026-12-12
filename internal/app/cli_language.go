@@ -7,6 +7,7 @@ import (
 )
 
 var helpWords = map[string][2]string{
+	"--ca-file requires an explicit HTTPS --server URL.":                                       {"使用 --ca-file 时，请用 --server 指定 HTTPS 地址。", "--ca-file を使う場合は --server に HTTPS の URL を指定してください。"},
 	"Enter a token of 1 to 1024 printable ASCII characters without spaces.":                    {"请输入 1 到 1024 个可打印 ASCII 字符组成的令牌，不能含空格。", "トークンは空白を除く表示可能な ASCII 文字で 1～1024 文字にしてください。"},
 	"Enter a UTF-8 account (1 to 256 bytes) and password (1 to 4096 bytes).":                   {"请使用 UTF-8 输入账号（1 到 256 字节）和密码（1 到 4096 字节）。", "アカウント（1～256 バイト）とパスワード（1～4096 バイト）を UTF-8 で入力してください。"},
 	"Objects to save (for example #1,#3 or object IDs, at most 20)":                            {"要保存的对象（例如 #1,#3，也可输入对象 ID，最多 20 项）", "保存する項目（例 #1,#3、または項目 ID、最大 20 件）"},

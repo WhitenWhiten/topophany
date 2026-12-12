@@ -22,8 +22,9 @@ topo preview --lang ja --scenario 2
 プレビューには合成データが表示されます。
 
 Collector に接続するには、管理者から URL、プロジェクト ID、閲覧用
-トークンを受け取ります。プライベート CA を使う場合は `--ca-file ca.pem`
-を追加します。
+トークンを受け取ります。ログインや一時接続でプライベート CA を使う場合は
+`--ca-file ca.pem` と `--server` に指定した HTTPS の URL が必要です。
+保存済みの接続ではプロファイルの CA 設定を使います。
 
 ```sh
 topo login --profile ops --server https://collector.example.invalid:7447 --project lab

@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"strings"
 
@@ -14,6 +15,18 @@ import (
 	"github.com/WhitenWhiten/topophany/internal/secure"
 	"github.com/WhitenWhiten/topophany/internal/tui"
 )
+
+// A command-line CA only applies to the explicitly supplied collector.
+func validateCollectorCA(server, ca string) error {
+	if ca == "" {
+		return nil
+	}
+	u, err := url.Parse(server)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" {
+		return errors.New(cliText("--ca-file requires an explicit HTTPS --server URL."))
+	}
+	return nil
+}
 
 // connection registers the flags that choose a collector and returns how
 // to connect with them once they are parsed.
@@ -28,6 +41,9 @@ func (a *App) connection(f *flag.FlagSet) func() (*client.Client, error) {
 	insecure := f.Bool("allow-insecure", false, "explicit consent for plaintext non-loopback URL")
 	ca := f.String("ca-file", "", "custom trusted CA for an explicit server override")
 	return func() (*client.Client, error) {
+		if err := validateCollectorCA(*server, *ca); err != nil {
+			return nil, err
+		}
 		if *tokenFile != "" && *tokenStdin {
 			return nil, errors.New("--credential-file and --token-stdin are mutually exclusive")
 		}
@@ -125,6 +141,9 @@ func (a *App) login(ctx context.Context, args []string) error {
 	}
 	if !config.ID(*name) || !config.ID(*project) {
 		return errors.New("valid profile and --project required")
+	}
+	if err := validateCollectorCA(*server, *ca); err != nil {
+		return err
 	}
 	if e := secure.URL(*server, *insecure); e != nil {
 		return e

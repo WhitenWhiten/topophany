@@ -184,7 +184,11 @@ files with that DACL. [Credential permissions](SECURITY.md#credentials-and-trans
 
 Until the first snapshot arrives, the TUI shows the globe turning beside the wordmark and names the collector it is asking. Should none answer, the scene goes still and says which collector did not answer and why (connection refused, timed out, a host name not found, a TLS certificate from an authority not trusted here or for another name), tries again every 3 seconds (`r` tries at once) and says what to check. `topo status` and the other read commands give the same reasons in their error. Run without saved credentials, `topo` points to `topo preview`, `topo init` and `topo login`.
 
-Custom or self-signed certificates require `--ca-file /path/to/ca.pem` rather than disabling certificate verification. Except for literal loopback addresses, plaintext HTTP connections are rejected by default. Use `--allow-insecure` only when plaintext transport across a secure private tunnel is explicitly intended.
+For a private CA, pass `--ca-file /path/to/ca.pem` together with an explicit
+HTTPS `--server` URL on login or a temporary collector connection. Reading a
+saved profile uses its stored CA settings. Except for literal loopback addresses,
+plaintext HTTP connections are rejected by default. Use `--allow-insecure` only
+when plaintext transport across a secure private tunnel is explicitly intended.
 
 ## Browser Client
 

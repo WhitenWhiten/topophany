@@ -37,6 +37,10 @@ topo --credentials ./website/credentials.json --lang zh
 收到样本只证明监控链路在工作；样本本身仍可能报告目标失败。
 `topo doctor --json` 可导出不含地址、凭据、拓扑正文的诊断报告。
 
+登录采集器或临时连接时，若使用私有 CA，请同时指定 `--ca-file ca.pem` 和
+`--server https://collector.example.invalid:7447`。使用已保存的连接时，
+程序会读取该配置中的 CA 设置。
+
 已有网络配置时，`topo templates list` 可选择模板：
 
 ```sh

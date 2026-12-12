@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -10,7 +11,45 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/WhitenWhiten/topophany/internal/client"
 )
+
+func TestCollectorCARequiresExplicitHTTPSServer(t *testing.T) {
+	var hits atomic.Int32
+	handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(http.StatusUnauthorized)
+	})
+	plain := httptest.NewServer(handler)
+	defer plain.Close()
+	tls := httptest.NewTLSServer(handler)
+	defer tls.Close()
+	ca := credentialFile(t, string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: tls.Certificate().Raw})))
+	token := strings.Repeat("c", 64)
+	path := filepath.Join(t.TempDir(), "credentials.json")
+	if err := client.Save(path, client.Credentials{Schema: 1, Active: "test", Profiles: map[string]client.Profile{
+		"test": {Project: "lab", Servers: []client.Endpoint{{URL: plain.URL, Token: token}}},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"status"},
+		{"--json", "--server", plain.URL, "--token-stdin", "--allow-insecure"},
+		{"login", "--server", plain.URL, "--token-stdin"},
+	} {
+		out, diag, err := invoke(token, append(args, "--ca-file", ca, "--credentials", path, "--profile", "test", "--project", "lab")...)
+		if err == nil || !strings.Contains(err.Error(), "--ca-file") || strings.Contains(out+diag+err.Error(), token) || hits.Load() != 0 {
+			t.Errorf("%s failed to reject the unused CA before dialing", args[0])
+		}
+	}
+	// The lab's private CA should still allow the HTTPS request to reach the handler.
+	hits.Store(0)
+	_, _, err := invoke(token, "status", "--server", tls.URL, "--project", "lab", "--token-stdin", "--ca-file", ca, "--credentials", path, "--profile", "test")
+	if err == nil || hits.Load() != 1 {
+		t.Fatal("HTTPS override did not receive the expected refusal")
+	}
+}
 
 func TestTemporaryCredentialsNeverRequireSecretArguments(t *testing.T) {
 	token := strings.Repeat("c", 64)
