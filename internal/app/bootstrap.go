@@ -2,6 +2,7 @@ package app
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -41,17 +42,24 @@ func (a *App) setup(args []string) error {
 	if e := parsed(f, args); e != nil {
 		return e
 	}
-	input := bufio.NewReader(a.In)
+	// Keep the same reader for the token, including anything buffered while
+	// reading the last answer. Leave room for a CRLF after a full-size field.
+	const maxAnswer = 4096
+	input := bufio.NewReaderSize(a.In, maxAnswer+2)
 	prompt := func(label string, value *string) error {
 		if *value != "" {
 			return nil
 		}
 		fmt.Fprint(a.Err, label+": ")
-		line, e := input.ReadString('\n')
+		line, e := input.ReadSlice('\n')
+		line = bytes.TrimSuffix(bytes.TrimSuffix(line, []byte("\n")), []byte("\r"))
+		if e == bufio.ErrBufferFull || len(line) > maxAnswer {
+			return errors.New(cliText("Each setup answer must fit in 4096 bytes."))
+		}
 		if e != nil && e != io.EOF {
 			return e
 		}
-		*value = strings.TrimSpace(line)
+		*value = string(bytes.TrimSpace(line))
 		return nil
 	}
 	if *interactive {

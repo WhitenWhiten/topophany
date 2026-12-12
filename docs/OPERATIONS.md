@@ -221,7 +221,7 @@ A collector refuses a whole batch whose heartbeat it cannot accept: one from bef
 
 ## Generate and install a deployment bundle
 
-`topo init` still creates the loopback demo. `topo init --role server|worker|client` instead generates a **new private directory** containing a reviewed manifest, checksummed native binary, configuration and credentials. `--interactive` prompts for missing non-secret values; secrets use `--token-stdin` or a private enrollment credential file. No service or network configuration changes during generation.
+`topo init` creates the loopback demo. `topo init --role server|worker|client` generates a **new private directory** containing a reviewed manifest, checksummed native binary, configuration and credentials. `--interactive` prompts for missing non-secret values, up to 4096 bytes per answer. Supply secrets through `--token-stdin` or a private enrollment credential file. No service or network configuration changes during generation.
 
 For a new collector, run `topo init --role server --config topology.json --server https://monitor.example:7447 --dir server-bundle`. Add `--observer local-id` only if the server executes that reviewed observer itself. `--tls-hosts` adds LAN/tailnet certificate SANs. The HTTPS URL needs an explicit port from 1024 to 65535; the listener uses that port. The bundle creates a private CA, one viewer credential and separate worker tokens under `enrollment/OBSERVER/`. The CA signing key remains under `authority/` and is never installed into the service runtime. A new server bundle creates a new trust identity; distribute its CA and enrollment credentials to the intended workers.
 

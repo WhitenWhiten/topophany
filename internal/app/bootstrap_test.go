@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
@@ -97,6 +98,21 @@ func TestDeploymentCLIClientInstallAndRollback(t *testing.T) {
 	}
 }
 
+func TestInteractiveInitBoundsPromptReads(t *testing.T) {
+	for _, line := range []string{strings.Repeat("x", 4097) + "\n", strings.Repeat("x", 16384)} {
+		input := strings.NewReader(line + "private-input")
+		var out, prompts bytes.Buffer
+		a := App{In: input, Out: &out, Err: &prompts}
+		err := a.Run(t.Context(), []string{"init", "--interactive", "--role", "client", "--dir", filepath.Join(t.TempDir(), "bundle"), "--token-stdin"})
+		if err == nil || !strings.Contains(err.Error(), "4096") || strings.Contains(out.String()+prompts.String()+err.Error(), "private-input") {
+			t.Fatal("oversized project ID did not produce a bounded input error")
+		}
+		if read := input.Size() - int64(input.Len()); read > 4098 || strings.Contains(prompts.String(), "Collector HTTPS URL") {
+			t.Fatalf("read beyond the first prompt budget (%d bytes)", read)
+		}
+	}
+}
+
 func TestDeploymentCLIInputBoundariesAndInteractiveSetup(t *testing.T) {
 	server, base := deploymentBundle(t)
 	ca := filepath.Join(server, "payload", "ca.pem")
@@ -119,7 +135,8 @@ func TestDeploymentCLIInputBoundariesAndInteractiveSetup(t *testing.T) {
 			}
 		})
 	}
-	interactive := strings.Join([]string{"client", filepath.Join(base, "interactive"), "lab", "https://127.0.0.1:7447", ca, strings.Repeat("b", 64)}, "\n")
+	project := strings.Repeat(" ", 4096-len("lab")) + "lab"
+	interactive := strings.Join([]string{"client", filepath.Join(base, "interactive"), project, "https://127.0.0.1:7447", ca, strings.Repeat("b", 64)}, "\r\n")
 	out, prompts, err := invoke(interactive, "init", "--interactive", "--token-stdin", "--install-dir", filepath.Join(base, "interactive-runtime"))
 	if err != nil || !strings.Contains(prompts, "Role") || !strings.Contains(out, `"role": "client"`) {
 		t.Fatal("interactive setup failed", err, prompts, out)
