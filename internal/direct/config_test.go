@@ -321,6 +321,21 @@ func TestSelectionConflictRemoveStorage(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+func TestAuthLimitsMatchJSON(t *testing.T) {
+	for _, a := range []Auth{
+		{Mode: "password", Identity: strings.Repeat("a", 256), Password: strings.Repeat("é", 2048)},
+		{Mode: "token", Token: strings.Repeat("t", 1024)},
+	} {
+		data, err := json.Marshal(a)
+		if err != nil || a.Validate() != nil || json.Unmarshal(data, new(Auth)) != nil {
+			t.Errorf("valid %s input at its byte limit was rejected", a.Mode)
+		}
+	}
+	if json.Unmarshal([]byte(`{"mode":"saved","password":""}`), new(Auth)) == nil {
+		t.Fatal("an empty conflicting credential field was accepted")
+	}
+}
+
 func TestInputStrictAndBounded(t *testing.T) {
 	for _, raw := range []string{`null`, `[]`, `{"schema":1,"profile":"desktop","request_id":null}`, `{"schema":1,"schema":1,"profile":"desktop"}`, `{"schema":1,"profile":"desktop","source":{"interval_seconds":0},"auth":{"mode":"saved","password":"x"}}`, strings.Repeat(" ", MaxInput+1)} {
 		if _, e := Decode(strings.NewReader(raw)); e == nil {

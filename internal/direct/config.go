@@ -172,32 +172,37 @@ func (a *Auth) UnmarshalJSON(b []byte) error {
 	*a = Auth(p)
 	var m map[string]json.RawMessage
 	_ = json.Unmarshal(b, &m)
-	allowed := map[string]bool{"mode": true}
+	return a.validate(m)
+}
+
+// Validate applies the same credential limits to the setup wizard as to JSON input.
+func (a Auth) Validate() error { return a.validate(nil) }
+
+func (a Auth) validate(fields map[string]json.RawMessage) error {
+	// An explicitly empty field in JSON still belongs to its own mode.
+	has := func(key, value string) bool { return value != "" || fields[key] != nil }
+	if a.Mode != "password" && (has("identity", a.Identity) || has("password", a.Password)) ||
+		a.Mode != "token" && has("token", a.Token) ||
+		a.Mode != "env" && has("name", a.Name) {
+		return fail("invalid_request")
+	}
 	switch a.Mode {
 	case "password":
-		allowed["identity"] = true
-		allowed["password"] = true
-		if a.Identity == "" || a.Password == "" || len(a.Identity) > 256 || len(a.Password) > 4096 {
+		if a.Identity == "" || len(a.Identity) > 256 || !utf8.ValidString(a.Identity) ||
+			a.Password == "" || len(a.Password) > 4096 || !utf8.ValidString(a.Password) {
 			return fail("invalid_request")
 		}
 	case "token":
-		allowed["token"] = true
 		if !safeToken(a.Token) {
 			return fail("invalid_request")
 		}
 	case "env":
-		allowed["name"] = true
 		if !config.SecretEnvName(a.Name) || a.Name == "" {
 			return fail("invalid_request")
 		}
 	case "saved", "anonymous":
 	default:
 		return fail("invalid_request")
-	}
-	for _, k := range []string{"identity", "password", "token", "name"} {
-		if _, ok := m[k]; ok && !allowed[k] {
-			return fail("invalid_request")
-		}
 	}
 	return nil
 }

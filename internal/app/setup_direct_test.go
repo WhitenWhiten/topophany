@@ -9,11 +9,46 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/WhitenWhiten/topophany/internal/direct"
 )
+
+func TestDirectSetupRejectsInvalidCredentialsBeforeConnecting(t *testing.T) {
+	var hits atomic.Int32
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer hub.Close()
+	const secret = "synthetic-private-value"
+	for _, tc := range []struct{ name, auth, credential string }{
+		{"missing account", "password\n\n", secret},
+		{"long account", "password\n" + strings.Repeat("a", 257) + "\n", secret},
+		{"empty password", "password\naccount\n", "\n"},
+		{"long password", "password\naccount\n", secret + strings.Repeat("a", 4096)},
+		{"invalid UTF-8", "password\naccount\n", secret + "\xff"},
+		{"empty token", "token\n", "\n"},
+		{"malformed token", "token\n", secret + " token"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := filepath.Join(t.TempDir(), "direct")
+			input := "desktop\nhub\nMy hub\nbeszel\n" + hub.URL + "\n" + tc.auth
+			out, diag, err := invoke(input, "setup", "--task", "direct", "--direct-root", root, "--credential-file", credentialFile(t, tc.credential))
+			if err == nil || direct.AsError(err).Code != "invalid_request" || strings.Contains(out+diag+err.Error(), secret) {
+				t.Error("invalid credential was not rejected with a private input error")
+			}
+			if _, err := os.Stat(root); !os.IsNotExist(err) {
+				t.Error("invalid credential created a profile")
+			}
+		})
+	}
+	if hits.Load() != 0 {
+		t.Fatalf("invalid inputs reached the Hub %d times", hits.Load())
+	}
+}
 
 func TestDirectSetupTransportAndFirstRead(t *testing.T) {
 	sampledAt := time.Now().UTC().Truncate(time.Second)

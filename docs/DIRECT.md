@@ -31,6 +31,11 @@ the name of an environment variable. For a private HTTPS CA, enter its PEM
 path at the terminal prompt or pass `--ca-file`. For a LAN HTTP URL,
 explicitly confirm HTTP when prompted or pass `--allow-insecure`.
 
+The wizard checks credentials before connecting. A Beszel account can use
+up to 256 UTF-8 bytes and its password up to 4096 UTF-8 bytes. Tokens must
+contain 1 to 1024 printable ASCII characters without spaces. The masked
+prompt accepts up to 512 characters. Use a private file for longer values.
+
 Choose up to 20 objects using the displayed numbers, such as `#1,#3`, or
 their upstream IDs. After saving the profile, setup reads the selected objects
 from that source and prints the readings with their upstream sample times.

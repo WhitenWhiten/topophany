@@ -72,6 +72,13 @@ func (a *App) setupDirect(ctx context.Context, opts directSetupOptions, ask func
 	if err != nil {
 		return err
 	}
+	if err := r.Auth.Validate(); err != nil {
+		message := "Enter a token of 1 to 1024 printable ASCII characters without spaces."
+		if r.Auth.Mode == "password" {
+			message = "Enter a UTF-8 account (1 to 256 bytes) and password (1 to 4096 bytes)."
+		}
+		return &direct.Error{Code: "invalid_request", Message: cliText(message)}
+	}
 
 	fmt.Fprintln(a.Err, cliText("Connecting and discovering accessible objects…"))
 	discoveryCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
