@@ -157,3 +157,18 @@ func BenchmarkEndpointRows(b *testing.B) {
 		}
 	}
 }
+
+func BenchmarkOverviewRecentLedger(b *testing.B) {
+	v := View{Now: time.Now()}
+	for i := range 50 {
+		v.Snapshot.Ledger = append(v.Snapshot.Ledger, model.IncidentRecord{
+			ID: fmt.Sprint("item-", i), Scope: "home/check/web", Checks: []string{"web"},
+			State: "closed", Ended: "recovered", Since: v.Now.Add(-time.Hour),
+			Opened: v.Now.Add(-time.Hour), Closed: v.Now,
+		})
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		v.Rows(Overview)
+	}
+}

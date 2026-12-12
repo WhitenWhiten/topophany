@@ -227,16 +227,20 @@ func (rb *rowBuilder) incidentRow(i model.Incident) Row {
 	return Row{Kind: "incident", ID: i.ID, Health: "down", Title: v.IncidentTitle(i), Meta: i.Summary, Cols: []string{Age(v.Now, i.Since), Plural(len(i.Checks), "check")}, Details: IncidentDetails(v.Now, i, rb.opened[i.ID])}
 }
 
-func (rb *rowBuilder) rememberedRows(recovering bool) []Row {
+func (rb *rowBuilder) rememberedRows(recoveringOnly bool) []Row {
 	v := rb.view
 	s := rb.view.Snapshot
 	out := []Row{}
 	for _, r := range s.Ledger {
+		// Open rows come from the live incidents. Only the Incidents tab
+		// needs titles, timestamps and evidence for closed occurrences.
+		if r.State != "recovering" && (recoveringOnly || r.State != "closed") {
+			continue
+		}
 		row := Row{Kind: "incident", ID: r.ID, Title: v.IncidentTitle(model.Incident{Scope: r.Scope, Summary: r.Summary}), Meta: r.Summary, Cols: []string{Age(v.Now, r.Since), Plural(len(r.Checks), "check")}, Details: RecordDetails(v.Now, r)}
-		switch {
-		case r.State == "recovering":
+		if r.State == "recovering" {
 			row.Health, row.Note = "degraded", "recovering"
-		case r.State == "closed" && !recovering:
+		} else {
 			row.ID += "#" + itoa(r.Previous+1)
 			row.Health, row.Note = "unknown", "closed"
 			if r.Ended == "recovered" {
@@ -244,8 +248,6 @@ func (rb *rowBuilder) rememberedRows(recovering bool) []Row {
 			}
 			row.Meta = "closed · " + r.Ended
 			row.Cols[0] = "ended " + Age(v.Now, r.Closed)
-		default:
-			continue
 		}
 		out = append(out, row)
 	}
