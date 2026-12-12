@@ -232,3 +232,11 @@ func BenchmarkProblemEvidence(b *testing.B) {
 		})
 	}
 }
+
+func BenchmarkSelectResourcesWithoutResourceChecks(b *testing.B) {
+	v := observerChecksFixture(b, 32, 32)
+	b.ReportAllocs()
+	for b.Loop() {
+		v.SelectResources()
+	}
+}

@@ -36,6 +36,29 @@ func ptr(v float64) *float64 { return &v }
 func ptrInt(v int) *int      { return &v }
 func ptrU(v uint64) *uint64  { return &v }
 
+func TestSelectResourcesUsesOnlyMatchingEvidence(t *testing.T) {
+	_, snap, now := externalSelectionFixture(t)
+	snap.Topology.Nodes = append(snap.Topology.Nodes, model.Node{ID: "home"})
+	snap.Topology.Checks = append(snap.Topology.Checks,
+		model.Check{ID: "network", Kind: "http", Observer: "home"},
+		model.Check{ID: "native", Kind: "host", Observer: "home", StaleSeconds: 90},
+	)
+	// The external resource is available only through its binding report.
+	// Keep an unrelated network check ahead of the native sample.
+	snap.Checks = []model.CheckState{
+		{ID: "network", Health: "down"},
+		{ID: "native", Observer: "home", Health: "up", Freshness: "fresh", Last: &model.Observation{
+			SampledAt: now, Outcome: "ok", Evidence: "reported", Facts: map[string]string{"cpu_used_percent": "7"},
+		}},
+	}
+	got := (view.View{Snapshot: snap, Now: now}).SelectResources()
+	host, panel := got["home"].Selected, got["dmit"].Selected
+	if len(got) != 2 || !host.Current || !host.Native || host.Facts["cpu_used_percent"] != "7" ||
+		!panel.Current || !panel.External || panel.Check != "primary" {
+		t.Fatal("mixed native and external resources lost their independent evidence")
+	}
+}
+
 func TestSelectResourcesPrimaryOrderedFallbackAndDiskIdentity(t *testing.T) {
 	_, snap, now := externalSelectionFixture(t)
 	v := view.View{Snapshot: snap, Now: now}

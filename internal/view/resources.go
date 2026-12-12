@@ -79,21 +79,42 @@ type resourceCandidate struct {
 // SelectResources is the one place TUI, CLI and monitor choose a node's
 // resources. It never averages or splices sources.
 func (v View) SelectResources() map[string]NodeResources {
-	byNode := map[string][]resourceCandidate{}
-	byCheck := map[string]resourceCandidate{}
-	checks := map[string]model.Check{}
-	for _, x := range v.Snapshot.Topology.Checks {
-		checks[x.ID] = x
+	// Only native host checks need a CheckState. External readings come
+	// from the binding reports, and network checks need neither index.
+	s := &v.Snapshot
+	hosts := map[string]model.CheckState{}
+	external := map[string]*model.Check{}
+	for i := range s.Topology.Checks {
+		x := &s.Topology.Checks[i]
+		switch x.Kind {
+		case "host":
+			hosts[x.ID] = model.CheckState{}
+		case "external":
+			if x.External != nil && len(s.External) > 0 {
+				external[x.ID] = x
+			}
+		}
+	}
+	out := map[string]NodeResources{}
+	if len(hosts) == 0 && len(external) == 0 {
+		return out
+	}
+	if len(hosts) > 0 {
+		for i := range s.Checks {
+			st := &s.Checks[i]
+			if _, ok := hosts[st.ID]; ok {
+				hosts[st.ID] = *st
+			}
+		}
 	}
 	observers := map[string]model.Observer{}
-	for _, o := range v.Snapshot.Topology.Observers {
+	for _, o := range s.Topology.Observers {
 		observers[o.ID] = o
 	}
-	states := map[string]model.CheckState{}
-	for _, st := range v.Snapshot.Checks {
-		states[st.ID] = st
-	}
-	for _, x := range v.Snapshot.Topology.Checks {
+	byNode := map[string][]resourceCandidate{}
+	byCheck := map[string]resourceCandidate{}
+	for i := range s.Topology.Checks {
+		x := &s.Topology.Checks[i]
 		if x.Kind != "host" {
 			continue
 		}
@@ -101,9 +122,7 @@ func (v View) SelectResources() map[string]NodeResources {
 		if o.Node == "" {
 			continue
 		}
-		st := states[x.ID]
-		r := v.hostResource(st, x, o)
-		r.Native, r.Source, r.DiskPath = true, "native", nativeDiskPath(x)
+		r := v.hostResource(hosts[x.ID], *x, o)
 		r.Reason = "native host reading"
 		if !r.SampledAt.IsZero() {
 			r.ValidUntil = resourceDeadline(r.SampledAt, time.Duration(x.StaleSeconds)*time.Second, v.Snapshot.GeneratedAt)
@@ -114,22 +133,21 @@ func (v View) SelectResources() map[string]NodeResources {
 		byNode[o.Node] = append(byNode[o.Node], c)
 		byCheck[x.ID] = c
 	}
-	for _, e := range v.Snapshot.External {
+	for _, e := range s.External {
 		if e.ReportType != model.ReportTypeResource {
 			continue
 		}
-		x, ok := checks[e.Check]
-		if !ok || x.External == nil || x.Kind != "external" {
+		x := external[e.Check]
+		if x == nil {
 			continue
 		}
 		o := observers[x.Observer]
-		r := v.externalResource(e, x, o)
-		c := resourceCandidate{card: r, usable: externalUsable(v, e)}
+		r := v.externalResource(e, *x, o)
+		c := resourceCandidate{card: r, usable: r.Current}
 		byNode[e.Node] = append(byNode[e.Node], c)
 		byCheck[e.Check] = c
 	}
-	out := map[string]NodeResources{}
-	for _, n := range v.Snapshot.Topology.Nodes {
+	for _, n := range s.Topology.Nodes {
 		cands := byNode[n.ID]
 		if len(cands) == 0 {
 			continue
