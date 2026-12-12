@@ -49,7 +49,7 @@
 
 ## 快速开始
 
-从[发布页面](https://github.com/WhitenWhiten/topophany/releases)（Linux、macOS、Windows · amd64、arm64）下载，拉取多架构容器镜像（`ghcr.io/whitenwhiten/topophany`），或者用 Go 1.26.11 及以上版本安装：
+从[发布页面](https://github.com/WhitenWhiten/topophany/releases)（Linux、macOS、Windows · amd64、arm64）下载，拉取多架构容器镜像（`ghcr.io/whitenwhiten/topophany`），或者用 Go 1.26.12 及以上版本安装：
 
 ```sh
 go install github.com/WhitenWhiten/topophany/cmd/topo@latest

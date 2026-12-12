@@ -2,5 +2,5 @@
   "origin": "https://topophany.com",
   "default": "en",
   "version": "v1.7.1",
-  "go": "1.26.11"
+  "go": "1.26.12"
 }

@@ -49,7 +49,7 @@
 
 ## Quick start
 
-Download a build from the [releases page](https://github.com/WhitenWhiten/topophany/releases) (Linux, macOS and Windows on amd64 and arm64), pull the multi-arch container image (`ghcr.io/whitenwhiten/topophany`), or install it with Go 1.26.11 or newer:
+Download a build from the [releases page](https://github.com/WhitenWhiten/topophany/releases) (Linux, macOS and Windows on amd64 and arm64), pull the multi-arch container image (`ghcr.io/whitenwhiten/topophany`), or install it with Go 1.26.12 or newer:
 
 ```sh
 go install github.com/WhitenWhiten/topophany/cmd/topo@latest

@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Require Go 1.26.12 for source and container builds to pick up standard library security fixes.
 - Direct setup discovers and numbers selectable objects, supports per-source
   HTTP consent and private CAs, and shows the first upstream samples. Use
   `topo setup --task direct --reauth` to update a saved source's credentials.

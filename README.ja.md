@@ -49,7 +49,7 @@
 
 ## すぐに試す
 
-[リリースページ](https://github.com/WhitenWhiten/topophany/releases) (Linux、macOS、Windows · amd64、arm64) からダウンロードするか、マルチアーキテクチャのコンテナイメージ (`ghcr.io/whitenwhiten/topophany`) を使うか、Go 1.26.11 以降でインストールします。
+[リリースページ](https://github.com/WhitenWhiten/topophany/releases) (Linux、macOS、Windows · amd64、arm64) からダウンロードするか、マルチアーキテクチャのコンテナイメージ (`ghcr.io/whitenwhiten/topophany`) を使うか、Go 1.26.12 以降でインストールします。
 
 ```sh
 go install github.com/WhitenWhiten/topophany/cmd/topo@latest
