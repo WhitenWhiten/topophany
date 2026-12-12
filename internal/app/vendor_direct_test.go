@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -91,6 +92,18 @@ func TestNezhaKumaDirectCommandLifecycle(t *testing.T) {
 			detail := run("show", "checks", "vendor.42."+reportKind, "--json", "--source", "direct", "--profile", "desktop")
 			if !bytes.Contains(detail, []byte("reported")) {
 				t.Fatalf("reported evidence missing from check detail: %s", detail)
+			}
+			var entry, checkList tabJSON
+			checks := run("show", "checks", "--json", "--source", "direct", "--profile", "desktop")
+			if json.Unmarshal(detail, &entry) != nil || json.Unmarshal(checks, &checkList) != nil ||
+				len(entry.Rows) != 1 || !slices.Equal(entry.Columns, checkList.Columns) ||
+				len(entry.Columns) != len(entry.Rows[0].Cols)+1 {
+				t.Fatalf("check headings differ between detail %v and list %v", entry.Columns, checkList.Columns)
+			}
+			cols := entry.Rows[0].Cols
+			if adapter == "uptime-kuma" && (len(cols) == 0 || entry.Columns[len(cols)] != "LAST HEARTBEAT" ||
+				cols[len(cols)-1] != now.Local().Format(view.StampLayout)) {
+				t.Fatal("the last heartbeat does not match its heading")
 			}
 			m := tui.Model{Snapshot: snap, Direct: true, Now: now, Width: 164, Height: 40, NoColor: true}
 			overview := strings.Join(m.Render(), "\n")

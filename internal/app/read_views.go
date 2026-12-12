@@ -333,7 +333,7 @@ func (a *App) showEntry(ctx context.Context, r reader, v view.View, h header, ta
 		e.Samples = &strip
 	}
 	if asJSON {
-		return printJSON(a.Out, tabJSON{h, tabNames[tab], view.Columns(tab), entries})
+		return printJSON(a.Out, tabJSON{h, tabNames[tab], view.ColumnsForRows(tab, rows), entries})
 	}
 	t := &text{w: a.Out}
 	h.print(t, v.Now)
