@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -131,5 +132,51 @@ func TestGzipSnapshotAndDecodedBudget(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+func TestViewerResponseLengthBudget(t *testing.T) {
+	for _, tc := range []struct {
+		length    int64
+		data      string
+		remaining int
+		over      bool
+	}{
+		{5, "short", 5, true}, // headers alone decide
+		{4, "four", 0, false},
+		{-1, "four", 0, false},
+		{-1, "longer", 1, true},
+	} {
+		body := &trackedViewerBody{Reader: strings.NewReader(tc.data)}
+		resp := &http.Response{StatusCode: http.StatusOK, ContentLength: tc.length, Body: body}
+		b, err := readViewerBody(resp, 4)
+		if !body.closed || body.Len() != tc.remaining || errors.Is(err, errViewerBodyLimit) != tc.over ||
+			tc.over && b != nil || !tc.over && (err != nil || string(b) != tc.data) {
+			t.Fatalf("length %d: read %q, remaining %d, err %v", tc.length, b, body.Len(), err)
+		}
+	}
+}
+
+func TestOversizedViewerHeadersStopFailover(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		limit := map[string]int{"/v1/snapshot": model.MaxSnapshotBytes, "/v1/history": maxHistoryBytes, "/v1/rollups": maxRollupBytes}[r.URL.Path]
+		w.Header().Set("Content-Length", strconv.Itoa(limit+1))
+		w.WriteHeader(http.StatusOK)
+		// An incomplete body must not turn a known overrun into a retry.
+	}))
+	defer srv.Close()
+	backup := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("unexpected failover", r.URL.Path)
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer backup.Close()
+	c := newClient(t, srv.URL, backup.URL)
+	_, _, snapErr := c.Snapshot(t.Context(), "")
+	_, _, historyErr := c.History(t.Context(), "check", 1)
+	_, _, rollupErr := c.Rollups(t.Context(), "check", "1h", "1d")
+	for _, err := range []error{snapErr, historyErr, rollupErr} {
+		if err == nil || errors.Is(err, ErrNoCollector) || !strings.Contains(err.Error(), "budget exceeded") {
+			t.Fatal(err)
+		}
 	}
 }

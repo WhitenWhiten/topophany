@@ -2,6 +2,7 @@
 
 | Scenario and invariant | Automated evidence |
 | --- | --- |
+| An oversized viewer response is refused at the declared length or the first excess decoded byte. A truncated body cannot turn an already oversized response into replica failover. | `TestViewerResponseLengthBudget`, `TestOversizedViewerHeadersStopFailover`, `TestGzipSnapshotAndDecodedBudget` |
 | Viewer reads stop on HTTP 401 or 403 and close the response without reading an optional diagnostic or trying another replica. | `TestViewerAuthorizationClosesBodyWithoutReading`, `TestViewerRejectionsSurviveUnreadableBodies` |
 | Plain-text read commands remove terminal and bidirectional controls from complete output lines, including incident headings and details. JSON preserves the original evidence. | `TestProblemTextKeepsEvidenceOnOneSafeLine`, `TestTextOutputDropsControlSequences` |
 | A one-shot JSON snapshot with a monitor attachment is rejected before reading stdin credentials or opening any viewer source. | `TestViewerRejectsJSONMonitorBeforeOpeningSource` |

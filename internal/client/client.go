@@ -253,7 +253,7 @@ func (c *Client) snapshot(ctx context.Context, observer string, retryBusy bool) 
 		if e = authorize(req, ep); e != nil {
 			return empty, "", e
 		}
-		status, b, miss := c.readEndpoint(req, i, false, model.MaxSnapshotBytes)
+		result, miss := c.readEndpoint(req, i, false, model.MaxSnapshotBytes)
 		if miss != "" {
 			if ctx.Err() != nil {
 				return empty, "", ctx.Err()
@@ -261,6 +261,7 @@ func (c *Client) snapshot(ctx context.Context, observer string, retryBusy bool) 
 			missed.add(ep, miss)
 			continue
 		}
+		status, b := result.status, result.body
 		if status == 401 || status == 403 {
 			return empty, "", errors.New("collector authentication/authorization rejected; not falling through silently")
 		}
@@ -285,7 +286,7 @@ func (c *Client) snapshot(ctx context.Context, observer string, retryBusy bool) 
 		if status != 200 {
 			return empty, "", fmt.Errorf("collector rejected read (HTTP %d)", status)
 		}
-		if len(b) > model.MaxSnapshotBytes {
+		if result.overLimit {
 			return empty, "", errors.New("snapshot budget exceeded")
 		}
 		var snap model.Snapshot
@@ -345,12 +346,22 @@ func (c *Client) snapshot(ctx context.Context, observer string, retryBusy bool) 
 // unreachable, failing or, for a snapshot, stale.
 var ErrNoCollector = errors.New("no configured collector answered")
 
+var errViewerBodyLimit = errors.New("viewer response exceeds byte limit")
+
 // Error bodies supply optional diagnostics. Their size or a read failure must
 // not turn an explicit rejection into a transport failure eligible for failover.
 func readViewerBody(resp *http.Response, limit int64) ([]byte, error) {
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusOK {
-		return io.ReadAll(io.LimitReader(resp.Body, limit+1))
+		if resp.ContentLength > limit {
+			return nil, errViewerBodyLimit
+		}
+		// Length may be unknown, especially after gzip decoding.
+		b, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+		if int64(len(b)) > limit {
+			return nil, errViewerBodyLimit
+		}
+		return b, err
 	}
 	// The status alone decides viewer authorization. Do not wait for or
 	// decompress an optional diagnostic before stopping replica selection.
@@ -402,7 +413,7 @@ func (c *Client) history(ctx context.Context, check string, limit int, snapshot 
 		if e = authorize(req, ep); e != nil {
 			return empty, "", e
 		}
-		status, b, miss := c.readEndpoint(req, i, snapshot != nil, maxHistoryBytes)
+		result, miss := c.readEndpoint(req, i, snapshot != nil, maxHistoryBytes)
 		if miss != "" {
 			if ctx.Err() != nil {
 				return empty, "", ctx.Err()
@@ -410,6 +421,7 @@ func (c *Client) history(ctx context.Context, check string, limit int, snapshot 
 			missed.add(ep, miss)
 			continue
 		}
+		status, b := result.status, result.body
 		switch {
 		case status == 401 || status == 403:
 			return empty, "", errors.New("collector authentication/authorization rejected; not falling through silently")
@@ -420,7 +432,7 @@ func (c *Client) history(ctx context.Context, check string, limit int, snapshot 
 			continue
 		case status != 200:
 			return empty, "", fmt.Errorf("collector rejected read (HTTP %d)", status)
-		case len(b) > maxHistoryBytes:
+		case result.overLimit:
 			return empty, "", errors.New("history budget exceeded")
 		}
 		var h History
@@ -509,7 +521,7 @@ func (c *Client) rollups(ctx context.Context, check, step, span string, until ti
 		if e = authorize(req, ep); e != nil {
 			return empty, "", e
 		}
-		status, b, miss := c.readEndpoint(req, i, binding != nil, maxRollupBytes)
+		result, miss := c.readEndpoint(req, i, binding != nil, maxRollupBytes)
 		if miss != "" {
 			if ctx.Err() != nil {
 				return empty, "", ctx.Err()
@@ -517,6 +529,7 @@ func (c *Client) rollups(ctx context.Context, check, step, span string, until ti
 			missed.add(ep, miss)
 			continue
 		}
+		status, b := result.status, result.body
 		switch {
 		case status == 401 || status == 403:
 			return empty, "", errors.New("collector authentication/authorization rejected; not falling through silently")
@@ -529,7 +542,7 @@ func (c *Client) rollups(ctx context.Context, check, step, span string, until ti
 			continue
 		case status != 200:
 			return empty, "", fmt.Errorf("collector rejected read (HTTP %d)", status)
-		case len(b) > maxRollupBytes:
+		case result.overLimit:
 			return empty, "", errors.New("rollups budget exceeded")
 		}
 		// Like a snapshot, and unlike history, rollups may gain fields in
