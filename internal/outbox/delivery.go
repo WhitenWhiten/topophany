@@ -42,7 +42,7 @@ type destination struct {
 	code                                  string
 	diagnostic                            string
 	lastAck, lastContact                  time.Time
-	lastBeat                              time.Time
+	lastBeat, beatSampledAt               time.Time
 	beatRevision, beatBoot, beatContracts string
 	quarantined                           int64
 }
@@ -139,7 +139,7 @@ func (d *Delivery) beatDue(dest *destination, revision string, hb *model.Heartbe
 }
 
 func (d *Delivery) keptBeat(dest *destination, revision string, hb *model.Heartbeat) {
-	dest.lastBeat = d.Now()
+	dest.lastBeat, dest.beatSampledAt = d.Now(), hb.SampledAt
 	dest.beatRevision, dest.beatBoot, dest.beatContracts = revision, hb.Boot, hb.Contracts
 }
 
@@ -331,8 +331,13 @@ func (d *Delivery) send(ctx context.Context, q *Queue, i int, hb *model.Heartbea
 		}
 	}
 	if hb != nil && batch.Revision == revision && batch.Schema == model.BatchSchema {
-		h := d.beat(dest, hb, now)
-		batch.Heartbeat = &h
+		// A burst can drain several batches within the same worker tick.
+		// The store ignores a repeated heartbeat timestamp. Remember only
+		// acknowledged beats, independently for each destination.
+		if len(items) == 0 || !hb.SampledAt.Equal(dest.beatSampledAt) || d.beatDue(dest, revision, hb, now) {
+			h := d.beat(dest, hb, now)
+			batch.Heartbeat = &h
+		}
 	}
 	if len(batch.Observations) == 0 && batch.Heartbeat == nil {
 		return

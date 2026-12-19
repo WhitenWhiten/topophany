@@ -133,3 +133,68 @@ func TestIdleCadenceKeepsSamplesPromptAndLivenessIndependent(t *testing.T) {
 	now = now.Add(-time.Minute)
 	round(7) // A clock rollback must not silence liveness until it catches up.
 }
+
+func TestBacklogSkipsOnlyAlreadyAcceptedHeartbeat(t *testing.T) {
+	type upload struct {
+		hasBeat bool
+		samples int
+		size    int64
+	}
+	uploads := make(chan upload, 10)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var b model.Batch
+		if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
+			t.Error(err)
+			w.WriteHeader(400)
+			return
+		}
+		uploads <- upload{b.Heartbeat != nil, len(b.Observations), r.ContentLength}
+		w.WriteHeader(http.StatusAccepted)
+		json.NewEncoder(w).Encode(map[string]any{"project": b.Project, "revision": b.Revision, "accepted": len(b.Observations)})
+	}))
+	defer server.Close()
+	d, err := NewDelivery(client.Profile{Project: "lab", Servers: []client.Endpoint{{URL: server.URL, Token: workerToken}}}, makeBatch(1).Revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	d.SetHeartbeatInterval(15 * time.Second)
+	q := queue(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	d.Now = func() time.Time { return now }
+	hb := &model.Heartbeat{Observer: "home", Boot: "boot", SampledAt: now}
+	var seq uint64
+	send := func(wantBeat bool) int64 {
+		t.Helper()
+		seq++
+		b := makeBatch(seq)
+		b.Observations[0].SampledAt = now
+		if err := q.Add(b, d.Recipients()); err != nil {
+			t.Fatal(err)
+		}
+		if r := d.Tick(t.Context(), q, hb)[0]; r.Accepted != 1 || r.Error != "" {
+			t.Fatal(r)
+		}
+		got := <-uploads
+		t.Logf("upload %d: heartbeat=%t bytes=%d", seq, got.hasBeat, got.size)
+		if got.samples != 1 || got.hasBeat != wantBeat {
+			t.Errorf("upload %d: %+v want heartbeat %t", seq, got, wantBeat)
+		}
+		return got.size
+	}
+	send(true)
+	repeated := send(false)
+	hb.SampledAt = now.Add(time.Second)
+	current := send(true)
+	if current <= repeated {
+		t.Error("duplicate did not save bytes")
+	}
+	hb.Boot = "restart"
+	send(true)
+	hb.Contracts = "changed"
+	send(true)
+	now = now.Add(16 * time.Second)
+	send(true)
+	now = now.Add(-time.Minute)
+	send(true)
+}
