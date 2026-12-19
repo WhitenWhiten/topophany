@@ -286,3 +286,30 @@ func TestAFailedWriteIsTriedAgain(t *testing.T) {
 		t.Fatal("an unchanged ledger was written again", e)
 	}
 }
+
+func TestLedgerIndexesOnlyDisappearedIncidentChecks(t *testing.T) {
+	now := time.Now().UTC()
+	l := New()
+	s := model.Snapshot{Incidents: []model.Incident{
+		{ID: "remains", Scope: "home/a", Checks: []string{"a"}},
+		{ID: "fixed", Scope: "home/b", Checks: []string{"b"}},
+		{ID: "missing", Scope: "home/c", Checks: []string{"c"}},
+	}}
+	if _, err := l.Observe(s, now, true); err != nil {
+		t.Fatal(err)
+	}
+	s.Incidents[0].Checks[0] = "updated"
+	s.Incidents = s.Incidents[:1]
+	s.Checks = []model.CheckState{{ID: "a"}, {ID: "b", Freshness: "fresh", Health: "up"}}
+	changes, err := l.Observe(s, now.Add(time.Second), true)
+	if err != nil || kinds(changes) != "closed,closed" || changes[0].Record.Ended != Recovered || changes[1].Record.Ended != Changed {
+		t.Fatal(changes, err)
+	}
+	if n := testing.AllocsPerRun(100, func() { _, _ = l.Observe(s, now.Add(2*time.Second), true) }); n != 0 {
+		t.Fatalf("unchanged incident allocated %v times", n)
+	}
+	s.Incidents[0].Checks[0] = "mutated"
+	if got := l.Records()[0].Checks[0]; got != "updated" {
+		t.Fatal("ledger retained caller checks", got)
+	}
+}

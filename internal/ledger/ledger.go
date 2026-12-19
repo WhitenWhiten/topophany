@@ -160,7 +160,7 @@ func (l *Ledger) Observe(snap model.Snapshot, now time.Time, settled bool) ([]Ch
 	current, scopes := map[string]bool{}, map[string]string{}
 	for _, inc := range snap.Incidents {
 		current[inc.ID], scopes[inc.Scope] = true, inc.ID
-		checks := slices.Clone(inc.Checks[:min(len(inc.Checks), MaxChecks)])
+		checks := inc.Checks[:min(len(inc.Checks), MaxChecks)]
 		summary := model.SummaryText(inc.Summary)
 		since := inc.Since
 		if since.IsZero() {
@@ -174,7 +174,7 @@ func (l *Ledger) Observe(snap model.Snapshot, now time.Time, settled bool) ([]Ch
 					previous++
 				}
 			}
-			r := model.IncidentRecord{ID: inc.ID, Scope: inc.Scope, Summary: summary, Checks: checks, State: "open", Since: since, Opened: now, Previous: previous}
+			r := model.IncidentRecord{ID: inc.ID, Scope: inc.Scope, Summary: summary, Checks: slices.Clone(checks), State: "open", Since: since, Opened: now, Previous: previous}
 			l.records = append(l.records, r)
 			open[inc.ID] = len(l.records) - 1
 			changes = append(changes, Change{"opened", r})
@@ -187,7 +187,7 @@ func (l *Ledger) Observe(snap model.Snapshot, now time.Time, settled bool) ([]Ch
 			changes = append(changes, Change{"relapsed", *r})
 		}
 		if r.Summary != summary || !slices.Equal(r.Checks, checks) {
-			r.Summary, r.Checks = summary, checks
+			r.Summary, r.Checks = summary, slices.Clone(checks)
 			dirty = true
 		}
 		if since.Before(r.Since) {
@@ -195,9 +195,23 @@ func (l *Ledger) Observe(snap model.Snapshot, now time.Time, settled bool) ([]Ch
 			dirty = true
 		}
 	}
-	states := map[string]model.CheckState{}
-	for _, c := range snap.Checks {
-		states[c.ID] = c
+	// Only open incidents missing from this judgment need recovery evidence.
+	// Index their references once, borrowing the snapshot only for this call.
+	states := map[string]*model.CheckState{}
+	for id, i := range open {
+		if !current[id] {
+			for _, check := range l.records[i].Checks {
+				states[check] = nil
+			}
+		}
+	}
+	if len(states) != 0 {
+		for i := range snap.Checks {
+			c := &snap.Checks[i]
+			if _, needed := states[c.ID]; needed {
+				states[c.ID] = c
+			}
+		}
 	}
 	for i := range l.records {
 		r := &l.records[i]
@@ -240,15 +254,15 @@ func (l *Ledger) Observe(snap model.Snapshot, now time.Time, settled bool) ([]Ch
 
 // judge says how a record whose incident is gone ended, or that it is
 // recovering: its checks pass again, short of their recovery threshold.
-func judge(r model.IncidentRecord, states map[string]model.CheckState, scopes map[string]string) (ended string, recovering bool) {
+func judge(r model.IncidentRecord, states map[string]*model.CheckState, scopes map[string]string) (ended string, recovering bool) {
 	if id, ok := scopes[r.Scope]; ok && id != r.ID {
 		return Changed, false
 	}
 	up, paused := true, false
 	for _, id := range r.Checks {
-		s, ok := states[id]
+		s := states[id]
 		switch {
-		case !ok:
+		case s == nil:
 			return Changed, false
 		case s.Freshness == "paused" || s.Freshness == "maintenance":
 			paused, up = true, false
