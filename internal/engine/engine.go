@@ -404,7 +404,7 @@ func (p *Plan) buildSnapshot(instance, view string, now time.Time, allStates map
 	}
 	// Incidents aggregate only confirmed failures in the same observer/endpoint
 	// scope. They do not diagnose an IP-wide ban, GFW, or untested UDP behavior.
-	proofs := p.responseProofs(allStates)
+	var proofs responseProofIndex
 	incidents := map[string]*model.Incident{}
 	// An incident can hold several checks on one node. Remember every status,
 	// mitigation word and Access word each of them reported through the edge
@@ -454,6 +454,11 @@ func (p *Plan) buildSnapshot(instance, view string, now time.Time, allStates map
 		if !policy && x.Endpoint != "" {
 			ep := endpoints[x.Endpoint]
 			if len(inc.CounterEvidence) < counterEvidenceLimit {
+				// Only a confirmed endpoint failure needs answers from
+				// other observers, including observers outside this view.
+				if proofs == nil {
+					proofs = p.responseProofs(allStates)
+				}
 				inc.CounterEvidence = boundedChecks(inc.CounterEvidence, proofs.excluding(ep.Node, x.Observer))
 			}
 			if len(ep.Via) > 0 && s.Last.Connectivity {

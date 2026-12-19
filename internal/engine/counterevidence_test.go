@@ -111,3 +111,31 @@ func BenchmarkCrossObserverCounterEvidence(b *testing.B) {
 		})
 	}
 }
+
+func BenchmarkHealthyPreparedSnapshot(b *testing.B) {
+	c := model.Config{Schema: 1, Project: "lab", Observers: []model.Observer{{ID: "home", Context: "test"}}}
+	for i := range 512 {
+		id := fmt.Sprintf("host-%d", i)
+		c.Nodes = append(c.Nodes, model.Node{ID: id})
+		c.Endpoints = append(c.Endpoints, model.Endpoint{ID: id, Node: id, Address: "https://example.invalid", Network: "public"})
+		c.Checks = append(c.Checks, model.Check{ID: id, Kind: "http", Observer: "home", Endpoint: id})
+	}
+	config.Defaults(&c)
+	if err := config.Validate(c); err != nil {
+		b.Fatal(err)
+	}
+	now := time.Now().UTC()
+	contracts := config.Contracts(c)
+	rows := make([]model.Observation, len(c.Checks))
+	for i, x := range c.Checks {
+		rows[i] = model.Observation{ID: fmt.Sprintf("home.boot.%d", i+1), Project: "lab", Check: x.ID, Contract: contracts[x.ID], Observer: "home", Outcome: "ok", Evidence: "measured", SampledAt: now, Connectivity: true, Facts: map[string]string{"response_proof": "verified_https"}}
+	}
+	prepared := NewPlan(c).Prepare(rows, nil, nil)
+	b.ReportAllocs()
+	for b.Loop() {
+		s := prepared.Build("fixture", "", now)
+		if len(s.Incidents) != 0 || len(s.Nodes) != 512 || s.Nodes[0].Health != "up" {
+			b.Fatal("invalid fixture")
+		}
+	}
+}
