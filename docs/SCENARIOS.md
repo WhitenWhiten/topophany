@@ -2,6 +2,7 @@
 
 | Scenario and invariant | Automated evidence |
 | --- | --- |
+| Viewer reads stop on HTTP 401 or 403 and close the response without reading an optional diagnostic or trying another replica. | `TestViewerAuthorizationClosesBodyWithoutReading`, `TestViewerRejectionsSurviveUnreadableBodies` |
 | Plain-text read commands remove terminal and bidirectional controls from complete output lines, including incident headings and details. JSON preserves the original evidence. | `TestProblemTextKeepsEvidenceOnOneSafeLine`, `TestTextOutputDropsControlSequences` |
 | A one-shot JSON snapshot with a monitor attachment is rejected before reading stdin credentials or opening any viewer source. | `TestViewerRejectsJSONMonitorBeforeOpeningSource` |
 | A single Uptime Kuma check in JSON labels its heartbeat column just as the list does. Resource checks retain their original headings. | `TestNezhaKumaDirectCommandLifecycle` |

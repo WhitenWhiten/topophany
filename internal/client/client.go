@@ -352,6 +352,11 @@ func readViewerBody(resp *http.Response, limit int64) ([]byte, error) {
 	if resp.StatusCode == http.StatusOK {
 		return io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	}
+	// The status alone decides viewer authorization. Do not wait for or
+	// decompress an optional diagnostic before stopping replica selection.
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return nil, nil
+	}
 	const maxDiagnostic = 1024
 	if resp.ContentLength > maxDiagnostic {
 		return nil, nil

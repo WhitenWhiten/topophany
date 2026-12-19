@@ -62,6 +62,33 @@ func TestViewerErrorReadsHaveTheirOwnBudget(t *testing.T) {
 	}
 }
 
+type trackedViewerBody struct {
+	*strings.Reader
+	closed bool
+}
+
+func (b *trackedViewerBody) Close() error {
+	b.closed = true
+	return nil
+}
+
+func TestViewerAuthorizationClosesBodyWithoutReading(t *testing.T) {
+	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {
+		for _, compressed := range []bool{false, true} {
+			body := &trackedViewerBody{Reader: strings.NewReader("optional diagnostic")}
+			resp := &http.Response{StatusCode: status, ContentLength: body.Size(), Body: body}
+			if compressed {
+				resp.ContentLength = -1
+				resp.Body = &gzipBody{original: body, compressed: body}
+			}
+			got, err := readViewerBody(resp, model.MaxSnapshotBytes)
+			if err != nil || got != nil || !body.closed || int64(body.Len()) != body.Size() {
+				t.Fatal("expected immediate close", status, compressed, err)
+			}
+		}
+	}
+}
+
 func TestGzipSnapshotAndDecodedBudget(t *testing.T) {
 	raw, err := json.Marshal(snapshot())
 	if err != nil {
