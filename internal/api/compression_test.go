@@ -202,3 +202,38 @@ func TestHistoryAndRollupsNegotiateGzip(t *testing.T) {
 		t.Fatal("client rollups", r.Total.Samples, err)
 	}
 }
+
+func TestGzipNegotiationAcrossHeaderLines(t *testing.T) {
+	_, handler, _ := fixture(t)
+	for _, tc := range []struct {
+		lines []string
+		want  bool
+	}{
+		{[]string{"br", "GZip; q=0.8"}, true},
+		{[]string{"*;q=1", "gzip;q=0"}, false},
+		{[]string{"gzip", "gzip;q=0"}, false},
+		{[]string{"gzip;q=0; q=1", "*"}, false},
+		{[]string{"br", "*;q=0", "gzip"}, true},
+	} {
+		r := httptest.NewRequest(http.MethodGet, "/v1/snapshot", nil)
+		r.Header.Set("Authorization", "Bearer "+viewerToken)
+		for _, line := range tc.lines {
+			r.Header.Add("Accept-Encoding", line)
+		}
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != http.StatusOK || (w.Header().Get("Content-Encoding") == "gzip") != tc.want {
+			t.Errorf("headers %q: status %d, encoding %q", tc.lines, w.Code, w.Header().Get("Content-Encoding"))
+		}
+	}
+}
+
+func BenchmarkViewerGzipNegotiation(b *testing.B) {
+	header := http.Header{"Accept-Encoding": {"br, gzip;q=0.8, *;q=0"}}
+	b.ReportAllocs()
+	for b.Loop() {
+		if !acceptsGzip(header) {
+			b.Fatal("gzip not negotiated")
+		}
+	}
+}

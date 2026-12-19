@@ -2,6 +2,7 @@
 
 | Scenario and invariant | Automated evidence |
 | --- | --- |
+| Viewer gzip negotiation considers all Accept-Encoding field lines. An explicit gzip refusal overrides a wildcard or another offer. | `TestGzipNegotiationAcrossHeaderLines`, `TestHistoryAndRollupsNegotiateGzip` |
 | Ambiguous HTTP 202 acknowledgement fields and ambiguous 403 error codes leave worker samples pending until the collector returns an unambiguous acknowledgement. | `TestAmbiguousDeliveryRepliesKeepSamplesUntilConfirmed`, `TestDeliveryHTTPAndAcknowledgementFailures` |
 | An oversized viewer response is refused at the declared length or the first excess decoded byte. A truncated body cannot turn an already oversized response into replica failover. | `TestViewerResponseLengthBudget`, `TestOversizedViewerHeadersStopFailover`, `TestGzipSnapshotAndDecodedBudget` |
 | Viewer reads stop on HTTP 401 or 403 and close the response without reading an optional diagnostic or trying another replica. | `TestViewerAuthorizationClosesBodyWithoutReading`, `TestViewerRejectionsSurviveUnreadableBodies` |

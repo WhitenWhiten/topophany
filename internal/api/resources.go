@@ -42,7 +42,7 @@ func (s *Server) release(scope, role string) {
 }
 
 func (s *Server) writeSnapshot(w http.ResponseWriter, r *http.Request, g *generation, view, principal string) {
-	compressed := acceptsGzip(r.Header.Get("Accept-Encoding"))
+	compressed := acceptsGzip(r.Header)
 	body, status, code := s.snapshotRepresentation(g, view, principal, compressed, r.URL.Query().Get("topology_revision"))
 	if status != http.StatusOK {
 		if status == 429 || code == "topology_reloaded" {

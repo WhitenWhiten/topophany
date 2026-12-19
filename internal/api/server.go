@@ -878,7 +878,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 // and never put per-check data in the snapshot cache.
 func writeHistoryJSON(w http.ResponseWriter, r *http.Request, v any) {
 	w.Header().Add("Vary", "Accept-Encoding")
-	writeEncodedJSON(w, http.StatusOK, v, acceptsGzip(r.Header.Get("Accept-Encoding")))
+	writeEncodedJSON(w, http.StatusOK, v, acceptsGzip(r.Header))
 }
 
 func writeEncodedJSON(w http.ResponseWriter, status int, v any, gzip bool) {

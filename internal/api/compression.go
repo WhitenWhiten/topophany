@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"io"
+	"net/http"
 	"strconv"
 	"strings"
 	"sync"
@@ -33,31 +34,40 @@ func compressJSON(raw []byte) []byte {
 	return buf.Bytes()
 }
 
-// Explicit gzip rejection takes precedence over a wildcard. Invalid quality
-// values never opt a caller into a representation it may not decode.
-func acceptsGzip(header string) bool {
-	wildcard := false
-	for _, part := range strings.Split(header, ",") {
-		fields := strings.Split(part, ";")
-		name := strings.ToLower(strings.TrimSpace(fields[0]))
-		quality := 1.0
-		for _, parameter := range fields[1:] {
-			key, value, ok := strings.Cut(strings.TrimSpace(parameter), "=")
-			if strings.EqualFold(key, "q") {
-				q, err := strconv.ParseFloat(value, 64)
-				if !ok || err != nil || !(q >= 0 && q <= 1) {
-					quality = 0
-				} else {
-					quality = q
+// Examine every field line without building a list of encodings. An
+// explicit refusal wins even if a wildcard or another line allowed gzip.
+func acceptsGzip(header http.Header) bool {
+	gzip, wildcard := false, false
+	for _, line := range header.Values("Accept-Encoding") {
+		for part := range strings.SplitSeq(line, ",") {
+			name, params, _ := strings.Cut(part, ";")
+			name = strings.TrimSpace(name)
+			switch {
+			case strings.EqualFold(name, "gzip"):
+				if !positiveQuality(params) {
+					return false
 				}
+				gzip = true
+			case name == "*":
+				wildcard = positiveQuality(params)
 			}
 		}
-		if name == "gzip" {
-			return quality > 0
-		}
-		if name == "*" {
-			wildcard = quality > 0
-		}
 	}
-	return wildcard
+	return gzip || wildcard
+}
+
+func positiveQuality(params string) bool {
+	seen := false
+	for param := range strings.SplitSeq(params, ";") {
+		key, value, ok := strings.Cut(strings.TrimSpace(param), "=")
+		if !strings.EqualFold(strings.TrimSpace(key), "q") {
+			continue
+		}
+		q, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+		if seen || !ok || err != nil || !(q > 0 && q <= 1) {
+			return false
+		}
+		seen = true
+	}
+	return true
 }
