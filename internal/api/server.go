@@ -308,12 +308,40 @@ func (s *Server) ReloadWith(c model.Config, a Auth, configure func()) error {
 		s.Store.SetCurrent(g.revision, g.contracts, config.Stale(c))
 	}
 	s.snapshotMu.Lock()
-	s.snapshotCache = nil
+	s.discardSnapshotLocked()
 	s.snapshotMu.Unlock()
+	s.evaluationMu.Lock()
+	s.evaluation, s.evaluationGen = nil, nil
+	s.evaluationVersion, s.evaluationEvidenceVersion = 0, 0
+	s.evaluationMu.Unlock()
 	if configure != nil {
 		configure()
 	}
 	return nil
+}
+
+const snapshotLifetime = time.Second
+
+// The ledger tick also retires captures when the last viewer leaves. A
+// request building a capture already handles expiry and must not delay us.
+func (s *Server) expireSnapshot(now time.Time) {
+	if !s.snapshotMu.TryLock() {
+		return
+	}
+	defer s.snapshotMu.Unlock()
+	if s.snapshotCache != nil && now.Sub(s.snapshotAt) >= snapshotLifetime {
+		s.discardSnapshotLocked()
+	}
+}
+
+// Drop references, never mutate response bytes an in-flight writer may own.
+func (s *Server) discardSnapshotLocked() {
+	s.snapshotAt = time.Time{}
+	s.snapshotGen, s.snapshotEvidence = nil, nil
+	s.snapshotStorage = store.Usage{}
+	s.snapshotCache, s.snapshotGzip = nil, nil
+	s.snapshotAvailable, s.snapshotMisses = nil, nil
+	s.snapshotCacheBytes, s.snapshotBuilds = 0, 0
 }
 
 // Reuse folded evidence until a durable write, retained-history change or
@@ -365,6 +393,7 @@ func (s *Server) Observe(now time.Time, settled bool) (model.Snapshot, []ledger.
 func (s *Server) ObserveLedger(now time.Time, settled bool) ([]ledger.Change, error) {
 	s.reloadMu.RLock()
 	defer s.reloadMu.RUnlock()
+	s.expireSnapshot(now)
 	if s.Ledger == nil {
 		return nil, nil
 	}
@@ -378,6 +407,7 @@ func (s *Server) ObserveLedger(now time.Time, settled bool) ([]ledger.Change, er
 func (s *Server) ObserveWith(now time.Time, settled bool, consume func(model.Snapshot, []ledger.Change)) (model.Snapshot, []ledger.Change, error) {
 	s.reloadMu.RLock()
 	defer s.reloadMu.RUnlock()
+	s.expireSnapshot(now)
 	g := s.generation()
 	snap := s.buildSnapshot(g, "", now)
 	if s.Ledger == nil {

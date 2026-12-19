@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"slices"
-	"time"
 
 	"github.com/WhitenWhiten/topophany/internal/config"
 	"github.com/WhitenWhiten/topophany/internal/model"
@@ -91,7 +90,7 @@ func (s *Server) snapshotRepresentation(g *generation, view, principal string, c
 	}
 	defer s.snapshotMu.Unlock()
 	now := s.Now()
-	if s.snapshotCache == nil || s.snapshotGen != g || now.Before(s.snapshotAt) || now.Sub(s.snapshotAt) >= time.Second {
+	if s.snapshotCache == nil || s.snapshotGen != g || now.Before(s.snapshotAt) || now.Sub(s.snapshotAt) >= snapshotLifetime {
 		s.snapshotGen = g
 		s.snapshotEvidence = s.preparedEvidence(g)
 		s.snapshotAt = now

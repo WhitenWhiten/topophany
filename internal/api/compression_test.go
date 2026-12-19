@@ -237,3 +237,51 @@ func BenchmarkViewerGzipNegotiation(b *testing.B) {
 		}
 	}
 }
+
+func TestCollectorRetiresSnapshotAfterLastViewerAndReload(t *testing.T) {
+	for _, mode := range []string{"ledger", "alerts", "reload"} {
+		t.Run(mode, func(t *testing.T) {
+			s, _, _ := fixture(t)
+			g, now := s.generation(), s.Now()
+			response, status, code := s.snapshotRepresentation(g, "", "principal", true, "")
+			if status != http.StatusOK || response.encoding != "gzip" || s.snapshotCacheBytes == 0 {
+				t.Fatal(status, code)
+			}
+			original := bytes.Clone(response.data)
+			evaluation := s.evaluation
+			s.expireSnapshot(now.Add(time.Second - time.Nanosecond))
+			s.expireSnapshot(now.Add(-time.Second))
+			if s.snapshotBuilds != 1 || s.snapshotMisses["principal"] != 1 {
+				t.Fatal("early eviction reset admission")
+			}
+			switch mode {
+			case "ledger":
+				if _, err := s.ObserveLedger(now.Add(time.Second), true); err != nil {
+					t.Fatal(err)
+				}
+			case "alerts":
+				if _, _, err := s.ObserveWith(now.Add(time.Second), true, nil); err != nil {
+					t.Fatal(err)
+				}
+			case "reload":
+				if err := s.Reload(s.Config, s.Auth); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if s.snapshotGen != nil || s.snapshotEvidence != nil || s.snapshotStorage.Observers != nil ||
+				s.snapshotCache != nil || s.snapshotGzip != nil || s.snapshotAvailable != nil ||
+				s.snapshotMisses != nil || s.snapshotBuilds != 0 || s.snapshotCacheBytes != 0 {
+				t.Fatal("retained old snapshot")
+			}
+			if mode == "reload" && (s.evaluation != nil || s.evaluationGen != nil) || mode != "reload" && s.evaluation != evaluation {
+				t.Fatal("wrong evaluation lifetime")
+			}
+			if !bytes.Equal(response.data, original) {
+				t.Fatal("modified active writer's bytes")
+			}
+			if _, status, code := s.cachedSnapshot(s.generation(), "", "principal"); status != http.StatusOK || s.snapshotBuilds != 1 {
+				t.Fatal(status, code)
+			}
+		})
+	}
+}

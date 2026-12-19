@@ -94,6 +94,13 @@ rotating dictionary shares repeated strings. Recovery still needs memory for
 the live dataset and individual decoded values. It verifies the original
 payload bytes with a second file pass before opening the journal.
 
+The collector shares folded evidence across the viewer, incident ledger and
+local panels. Without notification hooks, the two-second ledger tick builds
+only check and incident state. That tick also releases expired viewer captures
+even when no further HTTP requests arrive. Reload releases the previous
+generation's evaluation and cached JSON, including its gzip representations.
+A response already being written keeps its own bytes through completion.
+
 ## Distinguishing retained data from leaks
 
 Both roles log `memory_since_start` at startup and alongside minute-level I/O
