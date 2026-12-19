@@ -450,25 +450,36 @@ func (d *Delivery) heartbeat(ctx context.Context, dest *destination, revision st
 // beat is the heartbeat to send dest: hb with the delivery telemetry,
 // unless dest has refused it lately or is being asked whether it did.
 func (d *Delivery) beat(dest *destination, hb *model.Heartbeat, now time.Time) model.Heartbeat {
-	h := model.CloneHeartbeat(*hb)
-	if !dest.probing && !now.Before(dest.bareUntil) {
-		h.Delivery = d.Statuses()
-		// Enriched diagnostics must not consume the heartbeat's hard wire budget.
+	if dest.probing || now.Before(dest.bareUntil) {
+		return model.CloneHeartbeat(*hb)
+	}
+	h := *hb
+	h.Delivery = d.Statuses()
+	// Keep the first representation that fits. Only measure again after
+	// actually dropping a field, retaining current attempts over old failures.
+	if len(h.Delivery) == 0 {
+		return h
+	}
+	fits := func() bool {
+		raw, err := json.Marshal(h)
+		return err == nil && len(raw) <= model.MaxHeartbeatBytes
+	}
+	if fits() {
+		return h
+	}
+	for pass := range 2 {
 		for i := len(h.Delivery) - 1; i >= 0; i-- {
-			raw, _ := json.Marshal(h)
-			if len(raw) <= model.MaxHeartbeatBytes {
-				break
+			event := &h.Delivery[i].LastFailure
+			if pass == 1 {
+				event = &h.Delivery[i].Attempt
 			}
-			h.Delivery[i].LastFailure = model.TransportEvent{}
-		}
-		for i := len(h.Delivery) - 1; i >= 0; i-- {
-			raw, _ := json.Marshal(h)
-			if len(raw) <= model.MaxHeartbeatBytes {
-				break
+			if *event != (model.TransportEvent{}) {
+				*event = model.TransportEvent{}
+				if fits() {
+					return h
+				}
 			}
-			h.Delivery[i].Attempt = model.TransportEvent{}
 		}
-
 	}
 	return h
 }
