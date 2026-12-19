@@ -141,3 +141,47 @@ func TestAliasGatewayFailoverPreservesRecipientRejections(t *testing.T) {
 		})
 	}
 }
+
+func TestInvalidWorkerIdentityPreventsDelivery(t *testing.T) {
+	const id = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	const valid = `"project":"lab","observer":"home","collector_id":"` + id + `"`
+	for name, prefix := range map[string]string{
+		"project":   `"project":"another",`,
+		"observer":  `"Observer":"other",`,
+		"collector": `"collector\u005fid":null,`,
+		"unicode":   `"instance":"\ud800",`,
+		"length":    "",
+	} {
+		t.Run(name, func(t *testing.T) {
+			var requests atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
+				if r.Method != http.MethodGet || r.URL.Path != "/v1/worker" {
+					t.Error("unexpected delivery", r.URL.Path)
+					w.WriteHeader(503)
+					return
+				}
+				if name == "length" {
+					w.Header().Set("Content-Length", "4097")
+				}
+				w.Write([]byte("{" + prefix + valid + "}"))
+			}))
+			defer srv.Close()
+			b := makeBatch(1)
+			d, err := NewDelivery(client.Profile{Project: b.Project, Servers: []client.Endpoint{{URL: srv.URL, AlternateURLs: []string{srv.URL + "/alias"}, CollectorID: id, Token: workerToken}}}, b.Revision)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer d.Close()
+			d.VerifyObserver = "home"
+			q := queue(t)
+			if err := q.Add(b, d.Recipients()); err != nil {
+				t.Fatal(err)
+			}
+			got := d.Tick(t.Context(), q, nil)[0]
+			if n, _ := q.Stats(); n != 1 || got.Accepted != 0 || got.Quarantined != 0 || requests.Load() != 1 || got.Diagnostic.Code != "collector_identity_mismatch" {
+				t.Fatal(got, n, requests.Load())
+			}
+		})
+	}
+}

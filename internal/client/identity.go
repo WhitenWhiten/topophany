@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/WhitenWhiten/topophany/internal/config"
+	"github.com/WhitenWhiten/topophany/internal/secure"
 )
 
 type WorkerIdentity struct {
@@ -37,16 +38,32 @@ func IdentifyWorker(ctx context.Context, h *http.Client, ep Endpoint, project st
 	if resp.StatusCode != http.StatusOK {
 		return info, &HTTPError{Status: resp.StatusCode, identity: true, RetryAfter: retryAfter(resp.Header.Get("Retry-After"), time.Now())}
 	}
-	b, err := io.ReadAll(io.LimitReader(resp.Body, 4097))
+	const maxIdentityBytes = 4096
+	invalid := &Failure{Stage: "identity", Code: "collector_identity_mismatch"}
+	if resp.ContentLength > maxIdentityBytes {
+		return info, invalid
+	}
+	b, err := io.ReadAll(io.LimitReader(resp.Body, maxIdentityBytes+1))
 	if err != nil {
 		return info, transportFailure(err, "response_read")
 	}
-	if len(b) > 4096 || json.Unmarshal(b, &info) != nil || info.Project != project || !config.ID(info.Observer) || len(info.CollectorID) != 64 || strings.Trim(info.CollectorID, "0123456789abcdef") != "" {
-		return info, &Failure{Stage: "identity", Code: "collector_identity_mismatch"}
+	// These fields authorize the next upload. Never let a later spelling
+	// overwrite an earlier value or bind an identity from a partial decode.
+	var reply struct {
+		Project     deliveryField[string] `json:"project"`
+		Observer    deliveryField[string] `json:"observer"`
+		Instance    deliveryField[string] `json:"instance"`
+		CollectorID deliveryField[string] `json:"collector_id"`
 	}
-	if ep.CollectorID != "" && ep.CollectorID != info.CollectorID {
-		return info, &Failure{Stage: "identity", Code: "collector_identity_mismatch"}
+	if len(b) > maxIdentityBytes || !secure.ValidJSONUnicode(b) || json.Unmarshal(b, &reply) != nil {
+		return info, invalid
 	}
+	id := reply.CollectorID.value
+	if !reply.Project.present || reply.Project.value != project || !config.ID(reply.Observer.value) ||
+		len(id) != 64 || strings.Trim(id, "0123456789abcdef") != "" || ep.CollectorID != "" && ep.CollectorID != id {
+		return info, invalid
+	}
+	info = WorkerIdentity{Project: project, Observer: reply.Observer.value, Instance: reply.Instance.value, CollectorID: id}
 	return info, nil
 }
 
