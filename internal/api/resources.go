@@ -33,6 +33,9 @@ func (s *Server) release(scope, role string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.inflight[scope]--
+	if s.inflight[scope] == 0 {
+		delete(s.inflight, scope)
+	}
 	slots := s.slots
 	if role != "worker" {
 		slots = s.viewerSlots

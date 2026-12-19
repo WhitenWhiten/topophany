@@ -394,6 +394,7 @@ func (s *Server) ObserveLedger(now time.Time, settled bool) ([]ledger.Change, er
 	s.reloadMu.RLock()
 	defer s.reloadMu.RUnlock()
 	s.expireSnapshot(now)
+	s.expireLimits()
 	if s.Ledger == nil {
 		return nil, nil
 	}
@@ -408,6 +409,7 @@ func (s *Server) ObserveWith(now time.Time, settled bool, consume func(model.Sna
 	s.reloadMu.RLock()
 	defer s.reloadMu.RUnlock()
 	s.expireSnapshot(now)
+	s.expireLimits()
 	g := s.generation()
 	snap := s.buildSnapshot(g, "", now)
 	if s.Ledger == nil {
@@ -579,6 +581,23 @@ func scope(p Principal) string {
 	}
 	return strings.ToLower(p.TokenSHA256)
 }
+
+// Retire expired principal keys on the existing collector tick. Use the
+// admission clock, not a caller's evidence time. Reload must never give a
+// continuing principal a second budget inside the same second.
+func (s *Server) expireLimits() {
+	if !s.mu.TryLock() {
+		return
+	}
+	defer s.mu.Unlock()
+	now := s.Now()
+	for key, v := range s.limits {
+		if now.Sub(v.At) >= time.Second {
+			delete(s.limits, key)
+		}
+	}
+}
+
 func (s *Server) allow(key string) bool { return s.allowBudget(key, 30) }
 func (s *Server) allowBudget(key string, maximum int) bool {
 	s.mu.Lock()

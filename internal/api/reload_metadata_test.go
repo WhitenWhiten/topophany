@@ -107,3 +107,39 @@ func TestReloadCannotExposeNewMetadataToOldViewer(t *testing.T) {
 		t.Fatal("new viewer could not read current metadata", w.Code, w.Body.String())
 	}
 }
+
+func TestCollectorRetiresInactivePrincipalCounters(t *testing.T) {
+	s, _, _ := fixture(t)
+	clock := s.Now()
+	s.Now = func() time.Time { return clock }
+	key := scope(s.Auth.Tokens[0])
+	if !s.allowBudget(key, 1) || !s.acquire(key, "viewer") || !s.acquire(key, "viewer") {
+		t.Fatal("fixture admission")
+	}
+	s.release(key, "viewer")
+	if err := s.Reload(s.Config, s.Auth); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ObserveLedger(clock.Add(time.Hour), true); err != nil {
+		t.Fatal(err)
+	}
+	if s.allowBudget(key, 1) || s.inflight[key] != 1 {
+		t.Fatal("active limit reset by reload or evidence time")
+	}
+	s.release(key, "viewer")
+	if len(s.inflight) != 0 {
+		t.Fatal("retained inactive viewer")
+	}
+	for i := range 512 {
+		k := secure.Hash(time.Unix(int64(i), 0).String())
+		s.allow(k)
+	}
+	clock = clock.Add(time.Second)
+	s.allow("preauth")
+	if _, _, err := s.Observe(clock, true); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.limits) != 1 || s.limits["preauth"].Count != 1 {
+		t.Fatal("expired keys retained or current budget lost", len(s.limits))
+	}
+}
