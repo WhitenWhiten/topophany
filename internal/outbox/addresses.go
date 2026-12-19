@@ -26,6 +26,7 @@ func (d *Delivery) post(ctx context.Context, dest *destination, b model.Batch) e
 		candidate := ep
 		candidate.URL = addresses[at]
 		start, stamp := time.Now(), d.Now().UTC()
+		allowGzip := false
 		if ep.CollectorID != "" || d.VerifyObserver != "" {
 			info, err := client.IdentifyWorker(ctx, credentials.http, candidate, d.Project)
 			if err == nil && d.VerifyObserver != "" && info.Observer != d.VerifyObserver {
@@ -43,6 +44,7 @@ func (d *Delivery) post(ctx context.Context, dest *destination, b model.Batch) e
 				}
 				continue
 			}
+			allowGzip = info.AcceptsGzip && !dest.plainUploads
 			if ep.CollectorID == "" {
 				d.mu.Lock()
 				dest.collectorID = info.CollectorID
@@ -50,7 +52,7 @@ func (d *Delivery) post(ctx context.Context, dest *destination, b model.Batch) e
 				ep.CollectorID = info.CollectorID
 			}
 		}
-		event, err := client.PostBatchDetailed(ctx, credentials.http, candidate, b)
+		event, err := client.PostBatchWithEncoding(ctx, credentials.http, candidate, b, allowGzip)
 		event.At, event.DurationMS, event.AddressAttempts = stamp, time.Since(start).Milliseconds(), 1
 		dest.retainFailure(event)
 		attempt = combineAttempts(attempt, event)
@@ -60,6 +62,10 @@ func (d *Delivery) post(ctx context.Context, dest *destination, b model.Batch) e
 			return nil
 		}
 		last = err
+		var rejected *client.HTTPError
+		if errors.As(err, &rejected) && rejected.EncodingRejected {
+			dest.plainUploads = true
+		}
 		if !retryAddress(err) {
 			return err
 		}

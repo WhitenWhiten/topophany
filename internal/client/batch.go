@@ -13,14 +13,16 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/WhitenWhiten/topophany/internal/httpgzip"
 	"github.com/WhitenWhiten/topophany/internal/model"
 )
 
 type HTTPError struct {
-	Status     int
-	Code       string
-	RetryAfter time.Duration
-	identity   bool // an enrollment GET cannot reject a queued sample
+	EncodingRejected bool // retry a negotiated upload as plain JSON on the next round
+	Status           int
+	Code             string
+	RetryAfter       time.Duration
+	identity         bool // an enrollment GET cannot reject a queued sample
 }
 
 func (e *HTTPError) Error() string {
@@ -45,16 +47,22 @@ func PostBatch(ctx context.Context, h *http.Client, ep Endpoint, b model.Batch) 
 // sample POST. A recovered rotation is successful delivery with a recovery
 // diagnostic, and never a collector-health failure.
 func PostBatchDetailed(ctx context.Context, h *http.Client, ep Endpoint, b model.Batch) (model.TransportEvent, error) {
+	return PostBatchWithEncoding(ctx, h, ep, b, false)
+}
+
+// PostBatchWithEncoding permits compression only for a peer that advertised
+// it during the current address's authenticated identity check.
+func PostBatchWithEncoding(ctx context.Context, h *http.Client, ep Endpoint, b model.Batch, allowGzip bool) (model.TransportEvent, error) {
 	safe := len(b.Observations) > 0
 	for _, v := range b.Observations {
 		safe = safe && v.ID != ""
 	}
-	first, err := postBatchAttempt(ctx, h, ep, b)
+	first, err := postBatchAttempt(ctx, h, ep, b, allowGzip)
 	if !safe || ctx.Err() != nil || !connectionClosed(err) {
 		return first, err
 	}
 	h.CloseIdleConnections()
-	second, err := postBatchAttempt(ctx, h, ep, b)
+	second, err := postBatchAttempt(ctx, h, ep, b, allowGzip)
 	second.Attempts = 2
 	second.DurationMS += first.DurationMS
 	second.PreviousCode = first.Code
@@ -87,7 +95,7 @@ func (f *deliveryField[T]) UnmarshalJSON(raw []byte) error {
 	return json.Unmarshal(raw, &f.value)
 }
 
-func postBatchAttempt(ctx context.Context, h *http.Client, ep Endpoint, b model.Batch) (event model.TransportEvent, err error) {
+func postBatchAttempt(ctx context.Context, h *http.Client, ep Endpoint, b model.Batch, allowGzip bool) (event model.TransportEvent, err error) {
 	start := time.Now()
 	trace := &requestTrace{}
 	event.At = start.UTC()
@@ -114,6 +122,13 @@ func postBatchAttempt(ctx context.Context, h *http.Client, ep Endpoint, b model.
 	if err != nil {
 		return event, &Failure{Code: "sample_rejected", Stage: "request", Cause: err}
 	}
+	compressed := false
+	// Leave heartbeats and ordinary small deliveries alone.
+	if allowGzip && len(b.Observations) > 0 && len(body) >= 8<<10 && len(body) <= model.MaxBatchBytes {
+		if zipped := httpgzip.Smaller(body); zipped != nil {
+			body, compressed = zipped, true
+		}
+	}
 	req, err := http.NewRequestWithContext(ctx, "POST", endpointURL(ep, "/v1/observations", nil), bytes.NewReader(body))
 	if err != nil {
 		return event, &Failure{Code: "transport_failure", Stage: "request", Cause: err}
@@ -122,12 +137,20 @@ func postBatchAttempt(ctx context.Context, h *http.Client, ep Endpoint, b model.
 		return event, &Failure{Code: "authorization_rejected", Stage: "request", Cause: err}
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if compressed {
+		req.Header.Set("Content-Encoding", "gzip")
+	}
 	resp, err := h.Do(trace.attach(req))
 	if err != nil {
 		return event, transportFailure(err, trace.current())
 	}
 	event.HTTPStatus = resp.StatusCode
 	defer resp.Body.Close()
+	// A reverse proxy or rolling deployment may not honor the advertised
+	// encoding. Preserve the batch and normal backoff before a plain retry.
+	if compressed && (resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusRequestEntityTooLarge || resp.StatusCode == http.StatusUnsupportedMediaType) {
+		return event, &HTTPError{Status: resp.StatusCode, EncodingRejected: true, RetryAfter: retryAfter(resp.Header.Get("Retry-After"), time.Now())}
+	}
 	payload, err := io.ReadAll(io.LimitReader(resp.Body, 4097))
 	if err != nil {
 		switch resp.StatusCode {

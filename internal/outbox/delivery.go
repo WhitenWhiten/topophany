@@ -25,6 +25,7 @@ type destination struct {
 	address       int
 	next          time.Time
 	failures      int
+	plainUploads  bool // a negotiated encoding failed on this credential set
 	isolating     bool
 	isolationID   string
 	isolationNext int
@@ -265,6 +266,7 @@ func (d *Delivery) send(ctx context.Context, q *Queue, i int, hb *model.Heartbea
 	d.mu.Unlock()
 	if version != dest.lastVersion {
 		dest.lastVersion = version
+		dest.plainUploads = false
 		dest.next, dest.lastBeat, dest.failures = time.Time{}, time.Time{}, 0
 	}
 	if now.Before(dest.next) {

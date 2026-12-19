@@ -10,10 +10,12 @@ import (
 	"time"
 
 	"github.com/WhitenWhiten/topophany/internal/config"
+	"github.com/WhitenWhiten/topophany/internal/model"
 	"github.com/WhitenWhiten/topophany/internal/secure"
 )
 
 type WorkerIdentity struct {
+	AcceptsGzip                 bool `json:"-"`
 	Project, Observer, Instance string
 	CollectorID                 string `json:"collector_id"`
 }
@@ -64,6 +66,8 @@ func IdentifyWorker(ctx context.Context, h *http.Client, ep Endpoint, project st
 		return info, invalid
 	}
 	info = WorkerIdentity{Project: project, Observer: reply.Observer.value, Instance: reply.Instance.value, CollectorID: id}
+	encodings := resp.Header.Values(model.BatchEncodingHeader)
+	info.AcceptsGzip = len(encodings) == 1 && strings.EqualFold(encodings[0], "gzip")
 	return info, nil
 }
 

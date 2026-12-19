@@ -1,38 +1,10 @@
 package api
 
 import (
-	"bytes"
-	"compress/gzip"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
 )
-
-var jsonCompressors = sync.Pool{New: func() any {
-	z, _ := gzip.NewWriterLevel(io.Discard, gzip.BestSpeed)
-	return z
-}}
-
-// Reuse working memory across viewer responses. The caller owns the returned
-// bytes and the pooled writer retains no response buffer.
-func compressJSON(raw []byte) []byte {
-	if len(raw) < 1024 {
-		return nil
-	}
-	var buf bytes.Buffer
-	z := jsonCompressors.Get().(*gzip.Writer)
-	z.Reset(&buf)
-	_, _ = z.Write(raw)
-	_ = z.Close()
-	z.Reset(io.Discard)
-	jsonCompressors.Put(z)
-	if buf.Len() >= len(raw) {
-		return nil
-	}
-	return buf.Bytes()
-}
 
 // Examine every field line without building a list of encodings. An
 // explicit refusal wins even if a wildcard or another line allowed gzip.

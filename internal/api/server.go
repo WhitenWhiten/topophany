@@ -22,6 +22,7 @@ import (
 	"github.com/WhitenWhiten/topophany/internal/admission"
 	"github.com/WhitenWhiten/topophany/internal/config"
 	"github.com/WhitenWhiten/topophany/internal/engine"
+	"github.com/WhitenWhiten/topophany/internal/httpgzip"
 	"github.com/WhitenWhiten/topophany/internal/ledger"
 	"github.com/WhitenWhiten/topophany/internal/model"
 	"github.com/WhitenWhiten/topophany/internal/rollup"
@@ -950,7 +951,7 @@ func writeEncodedJSON(w http.ResponseWriter, status int, v any, gzip bool) {
 	}
 	raw = append(raw, '\n')
 	if gzip && len(raw) >= 4<<10 {
-		if compressed := compressJSON(raw); compressed != nil {
+		if compressed := httpgzip.Smaller(raw); compressed != nil {
 			w.Header().Set("Content-Encoding", "gzip")
 			raw = compressed
 		}

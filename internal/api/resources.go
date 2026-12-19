@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/WhitenWhiten/topophany/internal/config"
+	"github.com/WhitenWhiten/topophany/internal/httpgzip"
 	"github.com/WhitenWhiten/topophany/internal/model"
 	"github.com/WhitenWhiten/topophany/internal/secure"
 )
@@ -172,7 +173,7 @@ func (s *Server) snapshotResponse(key string, compressed bool) snapshotBody {
 	}
 	zipped, tried := s.snapshotGzip[key]
 	if !tried {
-		zipped = compressJSON(raw)
+		zipped = httpgzip.Smaller(raw)
 		for other, old := range s.snapshotCache {
 			if s.snapshotCacheBytes+len(zipped) <= 32<<20 {
 				break

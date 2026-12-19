@@ -357,6 +357,15 @@ remains after durable storage and reliable worker enqueue is unchanged.
 
 `worker --heartbeat-interval` defaults to `15s` (allowed `1s`–`1m`). The worker caps it at one third of its observer's `stale_seconds`, recalculating on topology reload. Delivery continues every two seconds for queued samples. Sample uploads carry current liveness when their schema and revision permit it. During a burst, a worker omits a heartbeat that the same destination already acknowledged for that worker tick. Any new heartbeat sample travels with the next eligible batch. Empty rounds send only when the idle deadline is due. A new boot, contracts digest, revision, or backward clock step sends liveness on the next eligible round. Retry backoff remains in force after transport failures. Storage backpressure still permits independent heartbeats, at the same idle cadence. Heartbeats never extend the validity of check measurements. Delivery telemetry may therefore update less often while idle.
 
+A worker can compress observation batches of at least 8 KiB when the current
+address advertises gzip on its authenticated identity response and compression
+saves bytes. This uses the existing enrollment request. Small uploads, standalone
+heartbeats and deliveries to older collectors stay uncompressed. If a proxy or
+collector returns HTTP 400, 413 or 415 to a compressed upload, the worker keeps
+the pending samples, honors normal retry delays and uses plain JSON for that
+destination until credentials reload or the worker restarts. Authentication
+failures and throttling keep their usual handling.
+
 Snapshot responses negotiate gzip for payloads of at least 1 KiB when compression saves bytes. The collector generates gzip only when requested, including after an identity response was cached, and retains both representations within the existing 32 MiB budget. Unhelpful compression results are remembered for that capture. Native clients bound encoded input as well as decompressed JSON; deadlines, validation and decoded response limits still apply. Clients that do not negotiate gzip keep receiving JSON without paying for compression.
 
 History and rollup responses also negotiate gzip when the JSON reaches 4 KiB and compression saves bytes. The collector compresses these responses after applying the usual viewer redactions and releases them after the request. Small reads stay uncompressed.

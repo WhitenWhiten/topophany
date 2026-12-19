@@ -2,6 +2,7 @@
 
 | Scenario and invariant | Automated evidence |
 | --- | --- |
+| A worker negotiates compression independently on each verified address. Small and legacy batches stay plain. A refusal of the encoding preserves the batch and retry delay, while authorization and throttling do not switch encoding. | `TestWorkerNegotiatesBatchCompressionPerUpload` |
 | Compressed worker uploads require the worker role, one complete gzip member and bounded wire and decoded sizes. Plain and compressed replays share sample identity. | `TestCompressedBatchAdmissionAndFraming`, `TestBatchWireLimitPrecedesBodyRead` |
 | A backlog and telemetry from eight destinations share the 1 MiB observation batch limit. Excess observations remain queued for the next round. | `TestBacklogReservesFullHeartbeatBudget` |
 | Worker enrollment rejects ambiguous identity fields or an oversized response before any upload or alias retry. The sample remains pending. | `TestInvalidWorkerIdentityPreventsDelivery` |

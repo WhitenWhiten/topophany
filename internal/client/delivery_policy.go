@@ -14,6 +14,9 @@ const (
 )
 
 func (e *HTTPError) DeliveryAction() DeliveryAction {
+	if e.EncodingRejected {
+		return RetryDelivery
+	}
 	// The collector distinguishes a revoked credential from a sample naming a
 	// removed/foreign check. Only the latter explicitly rejects the payload.
 	if !e.identity && e.Status == 403 && e.Code == "observer_scope_violation" {
