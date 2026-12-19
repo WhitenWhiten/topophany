@@ -162,6 +162,36 @@ func (s *Scheduler) ValidateExecution() error {
 	return nil
 }
 
+// readyWork reuses the caller's buffer, preserving topology order on ties.
+// Work already running or blocked on its route is reconsidered on completion.
+// A zero deadline means only completion or cancellation can make progress.
+func readyWork(now time.Time, due []time.Time, active []bool, checks []model.Check, ready []int) ([]int, time.Time) {
+	var next time.Time
+	ready = ready[:0]
+	for i, at := range due {
+		if active[i] {
+			continue
+		}
+		if checks != nil && checks[i].MaintenanceUntil.After(at) {
+			at = checks[i].MaintenanceUntil
+		}
+		if !now.Before(at) {
+			ready = append(ready, i)
+		} else if next.IsZero() || at.Before(next) {
+			next = at
+		}
+	}
+	slices.SortStableFunc(ready, func(a, b int) int { return due[a].Compare(due[b]) })
+	return ready, next
+}
+
+func nextDispatch(checks, sources time.Time) time.Time {
+	if checks.IsZero() || !sources.IsZero() && sources.Before(checks) {
+		return sources
+	}
+	return checks
+}
+
 // Run is single-owner; do not call Run and Once concurrently on one scheduler.
 func (s *Scheduler) Run(parent context.Context) error {
 	ctx, cancel := context.WithCancel(parent)
@@ -270,63 +300,86 @@ func (s *Scheduler) Run(parent context.Context) error {
 			s.next[x.ID] = due[i]
 		}
 	}
-	tick := time.NewTicker(100 * time.Millisecond)
-	defer tick.Stop()
 	idle := s.Workers
-	// hand gives idle workers the checks that are due, the longest overdue
-	// first, so under load each check waits its turn instead of those
-	// listed first taking every worker that comes free.
-	hand := func(now time.Time) {
-		ready = ready[:0]
-		for i := range checks {
-			if !active[i] && !now.Before(due[i]) && !checks[i].InMaintenance(now) {
-				ready = append(ready, i)
-			}
+	// Dispatch the longest overdue checks first. A busy route wakes its
+	// waiters when the current probe finishes, without a polling loop.
+	hand := func(now time.Time) time.Time {
+		if idle == 0 {
+			return time.Time{}
 		}
-		slices.SortStableFunc(ready, func(a, b int) int { return due[a].Compare(due[b]) })
+		var next time.Time
+		ready, next = readyWork(now, due, active, checks, ready)
 		for _, i := range ready {
-			if idle == 0 {
-				return
-			}
 			if busy[keys[i]] {
 				continue
 			}
 			select {
 			case jobs <- i:
 			case <-ctx.Done():
-				return
+				return time.Time{}
 			}
 			idle--
 			active[i] = true
 			busy[keys[i]] = true
+			if idle == 0 {
+				return time.Time{}
+			}
 		}
+		return next
 	}
-	handSources := func(now time.Time) {
-		if len(sources) == 0 || sourceIdle == 0 {
-			return
+	sourceReady := make([]int, 0, len(sources))
+	handSources := func(now time.Time) time.Time {
+		if sourceIdle == 0 {
+			return time.Time{}
 		}
-		ready := []int{}
-		for i := range sources {
-			if !sourceActive[i] && !now.Before(sourceDue[i]) {
-				ready = append(ready, i)
-			}
-		}
-		slices.SortStableFunc(ready, func(a, b int) int { return sourceDue[a].Compare(sourceDue[b]) })
-		for _, i := range ready {
-			if sourceIdle == 0 {
-				return
-			}
+		var next time.Time
+		sourceReady, next = readyWork(now, sourceDue, sourceActive, nil, sourceReady)
+		for _, i := range sourceReady {
 			select {
 			case sourceJobs <- sourceJob{index: i}:
 			case <-ctx.Done():
-				return
+				return time.Time{}
 			}
 			sourceIdle--
 			sourceActive[i] = true
+			if sourceIdle == 0 {
+				return time.Time{}
+			}
 		}
+		return next
 	}
-	handSources(time.Now())
+	if ctx.Err() != nil {
+		return nil
+	}
+	nextCheck, nextSource := hand(time.Now()), handSources(time.Now())
+	var timer *time.Timer
+	var armed time.Time
+	defer func() {
+		if timer != nil {
+			timer.Stop()
+		}
+	}()
 	for {
+		// Keep the previous 100 ms batching resolution for dense schedules,
+		// but leave the timer disarmed when both pools await completions.
+		next := nextDispatch(nextCheck, nextSource)
+		if !next.Equal(armed) {
+			if next.IsZero() {
+				timer.Stop()
+			} else {
+				delay := max(time.Until(next), 100*time.Millisecond)
+				if timer == nil {
+					timer = time.NewTimer(delay)
+				} else {
+					timer.Reset(delay)
+				}
+			}
+			armed = next
+		}
+		var wake <-chan time.Time
+		if !armed.IsZero() {
+			wake = timer.C
+		}
 		select {
 		case <-ctx.Done():
 			return nil
@@ -343,7 +396,7 @@ func (s *Scheduler) Run(parent context.Context) error {
 			interval := time.Duration(checks[r.index].IntervalSeconds) * time.Second
 			due[r.index] = time.Now().Add(interval + time.Duration(float64(interval)*(rand.Float64()-.5)*.1))
 			s.next[checks[r.index].ID] = due[r.index]
-			hand(time.Now())
+			nextCheck = hand(time.Now())
 		case r := <-sourceDone:
 			sourceIdle++
 			sourceActive[r.index] = false
@@ -364,10 +417,16 @@ func (s *Scheduler) Run(parent context.Context) error {
 			}
 			sourceDue[r.index] = time.Now().Add(delay)
 			s.sourceTiming[source.ID] = sourceTiming{sourceDue[r.index], sourceFailures[r.index]}
-			handSources(time.Now())
-		case now := <-tick.C:
-			hand(now)
-			handSources(now)
+			nextSource = handSources(time.Now())
+		case <-wake:
+			armed = time.Time{}
+			now := time.Now()
+			if !nextCheck.IsZero() && !now.Before(nextCheck) {
+				nextCheck = hand(now)
+			}
+			if !nextSource.IsZero() && !now.Before(nextSource) {
+				nextSource = handSources(now)
+			}
 		}
 	}
 }
