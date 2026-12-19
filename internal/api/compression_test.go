@@ -8,10 +8,13 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
+	"github.com/WhitenWhiten/topophany/internal/client"
 	"github.com/WhitenWhiten/topophany/internal/model"
+	"github.com/WhitenWhiten/topophany/internal/testkit"
 )
 
 func TestSnapshotCompressionNegotiationAndCacheBudget(t *testing.T) {
@@ -127,5 +130,75 @@ func TestSnapshotCacheRefreshesAfterClockRollback(t *testing.T) {
 	var snap model.Snapshot
 	if first.Code != http.StatusOK || second.Code != http.StatusOK || json.Unmarshal(second.Body.Bytes(), &snap) != nil || !snap.GeneratedAt.Equal(clock) {
 		t.Fatal("clock rollback reused a snapshot from the future", second.Code)
+	}
+}
+
+func TestHistoryAndRollupsNegotiateGzip(t *testing.T) {
+	s, handler, b := fixture(t)
+	s.WebOrigin = "https://viewer.example"
+	b.Observations = nil
+	for i := range 100 {
+		at := s.Now().Add(-time.Duration(100-i) * 5 * time.Minute)
+		b.Observations = append(b.Observations, testkit.Observation(s.Config, "home-http", uint64(i+1), at, "ok"))
+	}
+	if w := request(handler, "POST", "/v1/observations", workerToken, "application/json", payload(t, b)); w.Code != http.StatusAccepted {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	get := func(path, header string) *httptest.ResponseRecorder {
+		t.Helper()
+		r := httptest.NewRequest(http.MethodGet, path, nil)
+		r.Header.Set("Authorization", "Bearer "+viewerToken)
+		r.Header.Set("Origin", s.WebOrigin)
+		if header != "" {
+			r.Header.Set("Accept-Encoding", header)
+		}
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != http.StatusOK {
+			t.Fatal(path, w.Code, w.Body.String())
+		}
+		return w
+	}
+	for _, path := range []string{"/v1/history?check=home-http&limit=100", "/v1/rollups?check=home-http&step=5m&span=12h"} {
+		plain := get(path, "")
+		zipped := get(path, "br, gzip")
+		t.Logf("%s identity=%d gzip=%d bytes", path, plain.Body.Len(), zipped.Body.Len())
+		vary := zipped.Header().Values("Vary")
+		if zipped.Header().Get("Content-Encoding") != "gzip" || zipped.Body.Len() >= plain.Body.Len() ||
+			!slices.Contains(vary, "Origin") || !slices.Contains(vary, "Accept-Encoding") || zipped.Header().Get("Cache-Control") != "no-store" {
+			t.Fatal(path, zipped.Header())
+		}
+		z, err := gzip.NewReader(zipped.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(z)
+		z.Close()
+		if err != nil || !bytes.Equal(body, plain.Body.Bytes()) {
+			t.Fatal(path, "encoding changed the JSON", err)
+		}
+		refused := get(path, "gzip;q=0, *;q=1")
+		if refused.Header().Get("Content-Encoding") != "" || !bytes.Equal(refused.Body.Bytes(), body) {
+			t.Fatal(path, "explicit gzip refusal ignored")
+		}
+	}
+	if small := get("/v1/history?check=home-http&limit=1", "gzip"); small.Header().Get("Content-Encoding") != "" {
+		t.Fatal("compressed a small history")
+	}
+	if s.snapshotCacheBytes != 0 {
+		t.Fatal("uncached reads occupied snapshot storage")
+	}
+	srv := httptest.NewServer(handler)
+	defer srv.Close()
+	cl, err := client.New(client.Profile{Project: s.Config.Project, Servers: []client.Endpoint{{URL: srv.URL, Token: viewerToken}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	if h, _, err := cl.History(t.Context(), "home-http", 100); err != nil || len(h.Entries) != 100 {
+		t.Fatal("client history", len(h.Entries), err)
+	}
+	if r, _, err := cl.Rollups(t.Context(), "home-http", "5m", "12h"); err != nil || r.Total.Samples != 100 {
+		t.Fatal("client rollups", r.Total.Samples, err)
 	}
 }

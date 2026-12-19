@@ -9,24 +9,24 @@ import (
 	"sync"
 )
 
-var snapshotCompressors = sync.Pool{New: func() any {
+var jsonCompressors = sync.Pool{New: func() any {
 	z, _ := gzip.NewWriterLevel(io.Discard, gzip.BestSpeed)
 	return z
 }}
 
-// Reuse the compressor's working memory across cache refreshes. The returned
-// bytes belong only to the cache; the pooled writer retains no response buffer.
-func compressSnapshot(raw []byte) []byte {
+// Reuse working memory across viewer responses. The caller owns the returned
+// bytes and the pooled writer retains no response buffer.
+func compressJSON(raw []byte) []byte {
 	if len(raw) < 1024 {
 		return nil
 	}
 	var buf bytes.Buffer
-	z := snapshotCompressors.Get().(*gzip.Writer)
+	z := jsonCompressors.Get().(*gzip.Writer)
 	z.Reset(&buf)
 	_, _ = z.Write(raw)
 	_ = z.Close()
 	z.Reset(io.Discard)
-	snapshotCompressors.Put(z)
+	jsonCompressors.Put(z)
 	if buf.Len() >= len(raw) {
 		return nil
 	}

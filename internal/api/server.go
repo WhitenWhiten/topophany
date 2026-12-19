@@ -596,7 +596,7 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request, a authority) {
 		entries[i].Contract, entries[i].Revision = contract, ""
 		config.RedactObservation(x, &entries[i])
 	}
-	writeJSON(w, 200, struct {
+	writeHistoryJSON(w, r, struct {
 		Project  string              `json:"project"`
 		Revision string              `json:"revision"`
 		Check    string              `json:"check"`
@@ -651,7 +651,7 @@ func (s *Server) rollups(w http.ResponseWriter, r *http.Request, a authority) {
 	}
 	total, slots, since := s.Store.RollupsWindow(id, g.contracts[id], until.Add(-span).Truncate(step), until, step, now)
 	s.reloadMu.RUnlock()
-	writeJSON(w, 200, struct {
+	writeHistoryJSON(w, r, struct {
 		WindowEnd   time.Time      `json:"window_end"`
 		Project     string         `json:"project"`
 		Revision    string         `json:"revision"`
@@ -871,14 +871,32 @@ func externalAdmissionStatus(code string) int {
 	}
 }
 func writeJSON(w http.ResponseWriter, status int, v any) {
+	writeEncodedJSON(w, status, v, false)
+}
+
+// History and rollups are built per request. Skip compression for short reads
+// and never put per-check data in the snapshot cache.
+func writeHistoryJSON(w http.ResponseWriter, r *http.Request, v any) {
+	w.Header().Add("Vary", "Accept-Encoding")
+	writeEncodedJSON(w, http.StatusOK, v, acceptsGzip(r.Header.Get("Accept-Encoding")))
+}
+
+func writeEncodedJSON(w http.ResponseWriter, status int, v any, gzip bool) {
 	raw, err := json.Marshal(v)
 	if err != nil {
 		status = http.StatusInternalServerError
 		raw = []byte(`{"error":"json_encoding_failed"}`)
 	}
+	raw = append(raw, '\n')
+	if gzip && len(raw) >= 4<<10 {
+		if compressed := compressJSON(raw); compressed != nil {
+			w.Header().Set("Content-Encoding", "gzip")
+			raw = compressed
+		}
+	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
-	_, _ = w.Write(append(raw, '\n'))
+	_, _ = w.Write(raw)
 }
 func writeError(w http.ResponseWriter, status int, code string) {
 	writeJSON(w, status, map[string]string{"error": code})

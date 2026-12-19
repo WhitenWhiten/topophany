@@ -170,7 +170,7 @@ func (s *Server) snapshotResponse(key string, compressed bool) snapshotBody {
 	}
 	zipped, tried := s.snapshotGzip[key]
 	if !tried {
-		zipped = compressSnapshot(raw)
+		zipped = compressJSON(raw)
 		for other, old := range s.snapshotCache {
 			if s.snapshotCacheBytes+len(zipped) <= 32<<20 {
 				break
