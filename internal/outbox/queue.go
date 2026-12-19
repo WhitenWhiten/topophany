@@ -258,7 +258,7 @@ func (q *Queue) Add(b model.Batch, recipients []string) error {
 	if e != nil {
 		return e
 	}
-	if len(raw) > (1<<20)-8192 {
+	if len(raw) > model.MaxBatchBytes-model.HeartbeatReservation {
 		return errors.New("outbox batch exceeds transport budget")
 	}
 	id := secure.HashBytes(raw)

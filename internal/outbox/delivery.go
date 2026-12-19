@@ -281,7 +281,7 @@ func (d *Delivery) send(ctx context.Context, q *Queue, i int, hb *model.Heartbea
 	if dest.isolating {
 		itemLimit = 1
 	}
-	items, readErr := q.ReadPending(rid, itemLimit, 1<<20)
+	items, readErr := q.ReadPending(rid, itemLimit, model.MaxBatchBytes)
 	if readErr != nil {
 		dest.code = "local_read_failed"
 		result.Error = "local outbox payload unavailable or corrupt"
@@ -310,6 +310,10 @@ func (d *Delivery) send(ctx context.Context, q *Queue, i int, hb *model.Heartbea
 		batch.Revision = items[0].Batch.Revision
 		header, _ := json.Marshal(batch)
 		wireBytes := len(header)
+		limit := model.MaxBatchBytes
+		if hb != nil && batch.Revision == revision && batch.Schema == model.BatchSchema {
+			limit -= model.HeartbeatReservation
+		}
 		for _, v := range items {
 			if v.Batch.Schema != batch.Schema || v.Batch.Project != batch.Project || v.Batch.Revision != batch.Revision || len(batch.Observations)+len(v.Batch.Observations) > 100 {
 				continue
@@ -321,8 +325,7 @@ func (d *Delivery) send(ctx context.Context, q *Queue, i int, hb *model.Heartbea
 			if len(batch.Observations) > 0 {
 				added++ // comma between the existing and appended observations
 			}
-			// Leave room for the optional heartbeat and HTTP decoder budget.
-			if wireBytes+added > (1<<20)-4096 {
+			if wireBytes+added > limit {
 				continue
 			}
 			wireBytes += added

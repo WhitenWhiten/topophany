@@ -11,6 +11,7 @@ import (
 )
 
 const MaxSnapshotBytes = 8 << 20
+const MaxBatchBytes = 1 << 20
 
 // MaxObservationFacts is how many facts a collector admits on one
 // observation. One over it refuses the observation, and with it the batch

@@ -735,7 +735,7 @@ func (s *Server) ingest(w http.ResponseWriter, r *http.Request, a authority) {
 	controller := http.NewResponseController(w)
 	_ = controller.SetReadDeadline(time.Now().Add(3 * time.Second))
 	var b model.Batch
-	if e := secure.Decode(r.Body, &b, 1<<20); e != nil {
+	if e := secure.Decode(r.Body, &b, model.MaxBatchBytes); e != nil {
 		w.Header().Set("Connection", "close")
 		writeError(w, 400, "invalid_batch_json")
 		return
