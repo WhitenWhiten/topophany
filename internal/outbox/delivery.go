@@ -18,6 +18,7 @@ type destination struct {
 	attemptID            uint64
 	// The endpoint's addresses are fixed for the lifetime of its outbox.
 	endpoint      client.Endpoint
+	recipient     string              // immutable URL digest, independent of credential reloads
 	credentials   deliveryCredentials // protected by Delivery.mu
 	lastVersion   uint64              // only used by the destination's sender
 	collectorID   string              // synchronized by Delivery.mu after construction
@@ -83,7 +84,7 @@ func NewDelivery(p client.Profile, revision string) (*Delivery, error) {
 			return nil, e
 		}
 		addresses := client.Endpoint{URL: ep.URL, AlternateURLs: slices.Clone(ep.AlternateURLs)}
-		d.destinations = append(d.destinations, destination{endpoint: addresses, collectorID: ep.CollectorID, credentials: credentials})
+		d.destinations = append(d.destinations, destination{endpoint: addresses, recipient: Recipient(ep.URL), collectorID: ep.CollectorID, credentials: credentials})
 	}
 	return d, nil
 }
@@ -100,9 +101,9 @@ func (d *Delivery) CollectorIDs() []string {
 	return ids
 }
 func (d *Delivery) Recipients() []string {
-	r := []string{}
+	r := make([]string, len(d.destinations))
 	for i := range d.destinations {
-		r = append(r, Recipient(d.destinations[i].endpoint.URL))
+		r[i] = d.destinations[i].recipient
 	}
 	return r
 }
@@ -199,15 +200,21 @@ func (d *Delivery) drain(ctx context.Context, q *Queue, i int, beat func() *mode
 		return
 	}
 	report(r)
-	window, cancel := context.WithTimeout(ctx, time.Second)
-	defer cancel()
+	if r.Error != "" || r.Accepted == 0 {
+		return
+	}
+	deadline := time.Now().Add(time.Second)
+	var window context.Context
 	for requests := 1; requests < 4; requests++ {
-		if r.Error != "" || r.Accepted == 0 {
-			return
-		}
 		count, _, _ := q.deliveryStats(r.Recipient)
 		if count == 0 {
 			return
+		}
+		// Idle, failed and fully drained rounds need no continuation timer.
+		if window == nil {
+			var cancel context.CancelFunc
+			window, cancel = context.WithDeadline(ctx, deadline)
+			defer cancel()
 		}
 		timer := time.NewTimer(100 * time.Millisecond)
 		select {
@@ -221,6 +228,9 @@ func (d *Delivery) drain(ctx context.Context, q *Queue, i int, beat func() *mode
 			return
 		}
 		report(r)
+		if r.Error != "" || r.Accepted == 0 {
+			return
+		}
 	}
 }
 
@@ -229,7 +239,7 @@ func (d *Delivery) drain(ctx context.Context, q *Queue, i int, beat func() *mode
 // goroutine delivering to i touches its retry state.
 func (d *Delivery) send(ctx context.Context, q *Queue, i int, hb *model.Heartbeat) (result Result) {
 	dest := &d.destinations[i]
-	rid := Recipient(dest.endpoint.URL)
+	rid := dest.recipient
 	result = Result{Recipient: rid}
 	serial := dest.attemptID
 	defer func() {

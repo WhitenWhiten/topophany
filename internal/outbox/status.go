@@ -37,7 +37,7 @@ func (d *Delivery) publish(q *Queue, dest *destination, result Result) {
 	if d.Now().Sub(dest.lastFailure.At) > failureRetention {
 		dest.lastFailure = model.TransportEvent{}
 	}
-	id := Recipient(dest.endpoint.URL)
+	id := dest.recipient
 	n, bytes, quarantine := q.deliveryStats(id)
 	if result.Accepted > 0 {
 		dest.lastAck = d.Now()

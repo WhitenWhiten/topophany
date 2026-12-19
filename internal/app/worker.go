@@ -139,6 +139,8 @@ func (a *App) worker(parent context.Context, args []string) (retErr error) {
 		return e
 	}
 	defer stopPanel()
+	// Reload can rotate credentials, but the durable recipient set is fixed.
+	recipients := d.Recipients()
 	// The checks under a topology; a reload replaces them.
 	local := func(c model.Config) (*runner.Scheduler, error) {
 		revision := config.Revision(c)
@@ -148,7 +150,7 @@ func (a *App) worker(parent context.Context, args []string) (retErr error) {
 					localView.Record(v)
 				}
 			}
-			err := q.Add(model.Batch{Schema: model.BatchSchema, Project: c.Project, Revision: revision, Observations: vs}, d.Recipients())
+			err := q.Add(model.Batch{Schema: model.BatchSchema, Project: c.Project, Revision: revision, Observations: vs}, recipients)
 			var degraded *outbox.DegradedError
 			if errors.As(err, &degraded) {
 				fmt.Fprintln(a.Err, degraded)
