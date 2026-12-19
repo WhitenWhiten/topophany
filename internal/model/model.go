@@ -13,6 +13,10 @@ import (
 const MaxSnapshotBytes = 8 << 20
 const MaxBatchBytes = 1 << 20
 
+// BatchEncodingHeader advertises optional request compression on the
+// authenticated worker identity response. Older peers use plain JSON.
+const BatchEncodingHeader = "Topophany-Accept-Batch-Encoding"
+
 // MaxObservationFacts is how many facts a collector admits on one
 // observation. One over it refuses the observation, and with it the batch
 // that carries it, so a probe adding optional facts has to stop here.

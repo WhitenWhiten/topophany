@@ -2,6 +2,7 @@
 
 | Scenario and invariant | Automated evidence |
 | --- | --- |
+| Compressed worker uploads require the worker role, one complete gzip member and bounded wire and decoded sizes. Plain and compressed replays share sample identity. | `TestCompressedBatchAdmissionAndFraming`, `TestBatchWireLimitPrecedesBodyRead` |
 | A backlog and telemetry from eight destinations share the 1 MiB observation batch limit. Excess observations remain queued for the next round. | `TestBacklogReservesFullHeartbeatBudget` |
 | Worker enrollment rejects ambiguous identity fields or an oversized response before any upload or alias retry. The sample remains pending. | `TestInvalidWorkerIdentityPreventsDelivery` |
 | A worker draining a backlog omits an already acknowledged heartbeat for the same sample time. New samples, boot or contract changes, cadence expiry and clock rollback still send liveness. | `TestBacklogSkipsOnlyAlreadyAcceptedHeartbeat` |

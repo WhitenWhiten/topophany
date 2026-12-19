@@ -451,6 +451,14 @@ configuration/auth reloads.
 
 Authentication requires the `Authorization: Bearer <token>` header. Batch writes require `Content-Type: application/json` (optional parameters such as `charset=utf-8` are permitted). Observation IDs follow `<observer>.<boot>.<sequence>`, where `sequence` is non-zero and `boot` is a valid identifier without dots to prevent cross-scope ID collision. `SampledAt` specifies local sample timestamp; `ReceivedAt` must be omitted or zero, and is populated by the collector.
 
+A successful authenticated `GET /v1/worker` advertises support for compressed
+observation uploads with `Topophany-Accept-Batch-Encoding: gzip`. Workers may
+then send `Content-Encoding: gzip` to that collector. Plain JSON remains
+supported. The collector accepts one gzip member with a valid checksum and
+no trailing bytes. The encoded body and the decoded JSON each have a 1 MiB
+limit, with the same request deadline, structural validation, authorization
+and per-observer quotas.
+
 Heartbeat-only durable updates are limited to one per second per observer,
 including across token changes and collector restarts. An advancing heartbeat
 inside that interval receives `429 observer_heartbeat_rate` with

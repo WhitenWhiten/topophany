@@ -735,7 +735,7 @@ func (s *Server) ingest(w http.ResponseWriter, r *http.Request, a authority) {
 	controller := http.NewResponseController(w)
 	_ = controller.SetReadDeadline(time.Now().Add(3 * time.Second))
 	var b model.Batch
-	if e := secure.Decode(r.Body, &b, model.MaxBatchBytes); e != nil {
+	if e := decodeBatch(r, &b); e != nil {
 		w.Header().Set("Connection", "close")
 		writeError(w, 400, "invalid_batch_json")
 		return
@@ -974,5 +974,6 @@ func SaveAuth(path string, a Auth) error {
 
 // workerInfo verifies enrollment without probing, writing a heartbeat or reading topology.
 func (s *Server) workerInfo(w http.ResponseWriter, r *http.Request, a authority) {
+	w.Header().Set(model.BatchEncodingHeader, "gzip")
 	writeJSON(w, 200, map[string]string{"project": a.gen.config.Project, "observer": a.Observer, "collector_id": s.Store.CollectorID(), "instance": s.Instance})
 }
