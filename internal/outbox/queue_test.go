@@ -390,6 +390,47 @@ func TestInvalidACKRetainsDataAndBackoff(t *testing.T) {
 		t.Fatal("did not retry")
 	}
 }
+func TestAmbiguousDeliveryRepliesKeepSamplesUntilConfirmed(t *testing.T) {
+	b := makeBatch(1)
+	var hits atomic.Int32
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch hits.Add(1) {
+		case 1:
+			w.WriteHeader(http.StatusAccepted)
+			w.Write([]byte(`{"project":"lab","revision":"` + b.Revision + `","accepted":0,"Accepted":1}`))
+		case 2:
+			w.WriteHeader(http.StatusForbidden)
+			w.Write([]byte(`{"error":"invalid_token","error":"observer_scope_violation"}`))
+		default:
+			w.WriteHeader(http.StatusAccepted)
+			w.Write([]byte(`{"project":"lab","revision":"` + b.Revision + `","accepted":1,"extra":true}`))
+		}
+	}))
+	defer s.Close()
+	d, err := NewDelivery(client.Profile{Project: b.Project, Servers: []client.Endpoint{{URL: s.URL, Token: workerToken}}}, b.Revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	q := queue(t)
+	if err := q.Add(b, d.Recipients()); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	d.Now = func() time.Time { return now }
+	for i := range 2 {
+		result := d.Tick(t.Context(), q, nil)[0]
+		if n, _ := q.Stats(); n != 1 || result.Accepted != 0 || result.Quarantined != 0 || result.Error == "" {
+			t.Fatal(i, result, n)
+		}
+		now = now.Add(time.Minute)
+	}
+	result := d.Tick(t.Context(), q, nil)[0]
+	if n, _ := q.Stats(); n != 0 || result.Accepted != 1 || hits.Load() != 3 {
+		t.Fatal(result, n, hits.Load())
+	}
+}
+
 func TestDeliveryHeartbeatAndBatchLimit(t *testing.T) {
 	c := testkit.Config()
 	s, st := collector(t, c, nil)

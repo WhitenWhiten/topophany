@@ -70,6 +70,23 @@ func connectionClosed(err error) bool {
 	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, net.ErrClosed) || errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE)
 }
 
+// A delivery reply can acknowledge or quarantine queued evidence. Require a
+// single non-null value for each decision field, including case variants and
+// escaped spellings that encoding/json maps to the same field. Other fields
+// remain additive.
+type deliveryField[T string | int] struct {
+	value   T
+	present bool
+}
+
+func (f *deliveryField[T]) UnmarshalJSON(raw []byte) error {
+	if f.present || bytes.Equal(raw, []byte("null")) {
+		return errors.New("invalid delivery reply field")
+	}
+	f.present = true
+	return json.Unmarshal(raw, &f.value)
+}
+
 func postBatchAttempt(ctx context.Context, h *http.Client, ep Endpoint, b model.Batch) (event model.TransportEvent, err error) {
 	start := time.Now()
 	trace := &requestTrace{}
@@ -122,28 +139,29 @@ func postBatchAttempt(ctx context.Context, h *http.Client, ep Endpoint, b model.
 	}
 	if resp.StatusCode != 202 {
 		var v struct {
-			Error string `json:"error"`
+			Error deliveryField[string] `json:"error"`
 		}
-		if len(payload) <= 4096 {
-			_ = json.Unmarshal(payload, &v)
+		code := ""
+		if len(payload) <= 4096 && json.Unmarshal(payload, &v) == nil {
+			code = v.Error.value
 		}
-		return event, &HTTPError{Status: resp.StatusCode, Code: safeHTTPCode(v.Error), RetryAfter: retryAfter(resp.Header.Get("Retry-After"), time.Now())}
+		return event, &HTTPError{Status: resp.StatusCode, Code: safeHTTPCode(code), RetryAfter: retryAfter(resp.Header.Get("Retry-After"), time.Now())}
 	}
 	if len(payload) > 4096 {
 		return event, &Failure{Code: "ack_format_invalid", Stage: "ack"}
 	}
 	var ack struct {
-		Project  *string `json:"project"`
-		Revision *string `json:"revision"`
-		Accepted *int    `json:"accepted"`
+		Project  deliveryField[string] `json:"project"`
+		Revision deliveryField[string] `json:"revision"`
+		Accepted deliveryField[int]    `json:"accepted"`
 	}
 	if err = json.Unmarshal(payload, &ack); err != nil {
 		return event, &Failure{Code: "ack_format_invalid", Stage: "ack", Cause: err}
 	}
-	if ack.Project == nil || ack.Revision == nil || ack.Accepted == nil {
+	if !ack.Project.present || !ack.Revision.present || !ack.Accepted.present {
 		return event, &Failure{Code: "ack_format_invalid", Stage: "ack"}
 	}
-	if *ack.Project != b.Project || *ack.Revision != b.Revision || *ack.Accepted != len(b.Observations) {
+	if ack.Project.value != b.Project || ack.Revision.value != b.Revision || ack.Accepted.value != len(b.Observations) {
 		return event, &Failure{Code: "ack_identity_mismatch", Stage: "ack"}
 	}
 	return event, nil

@@ -2,6 +2,7 @@
 
 | Scenario and invariant | Automated evidence |
 | --- | --- |
+| Ambiguous HTTP 202 acknowledgement fields and ambiguous 403 error codes leave worker samples pending until the collector returns an unambiguous acknowledgement. | `TestAmbiguousDeliveryRepliesKeepSamplesUntilConfirmed`, `TestDeliveryHTTPAndAcknowledgementFailures` |
 | An oversized viewer response is refused at the declared length or the first excess decoded byte. A truncated body cannot turn an already oversized response into replica failover. | `TestViewerResponseLengthBudget`, `TestOversizedViewerHeadersStopFailover`, `TestGzipSnapshotAndDecodedBudget` |
 | Viewer reads stop on HTTP 401 or 403 and close the response without reading an optional diagnostic or trying another replica. | `TestViewerAuthorizationClosesBodyWithoutReading`, `TestViewerRejectionsSurviveUnreadableBodies` |
 | Plain-text read commands remove terminal and bidirectional controls from complete output lines, including incident headings and details. JSON preserves the original evidence. | `TestProblemTextKeepsEvidenceOnOneSafeLine`, `TestTextOutputDropsControlSequences` |

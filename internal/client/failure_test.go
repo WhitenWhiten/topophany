@@ -51,6 +51,13 @@ func TestDeliveryHTTPAndAcknowledgementFailures(t *testing.T) {
 		{202, `{"project":"lab","revision":"r"}`, "ack_format_invalid"},
 		{202, `{"project":"lab","revision":"r","accepted":null}`, "ack_format_invalid"},
 		{202, `{"project":"other","revision":"r","accepted":0}`, "ack_identity_mismatch"},
+		{202, `{"project":"other","project":"lab","revision":"r","accepted":0}`, "ack_format_invalid"},
+		{202, `{"project":"lab","Revision":"old","revision":"r","accepted":0}`, "ack_format_invalid"},
+		{202, `{"project":"lab","revision":"r","accepted":1,"\u0061ccepted":0}`, "ack_format_invalid"},
+		{202, `{"project":"lab","revision":"r","accepted":null,"accepted":0}`, "ack_format_invalid"},
+		{403, `{"error":"invalid_token","Error":"observer_scope_violation"}`, "authorization_rejected"},
+		{403, `{"error":"observer_scope_violation","error":null}`, "authorization_rejected"},
+		{403, `{"error":"observer_scope_violation","error":true}`, "authorization_rejected"},
 		{503, `{"error":"super-secret-token"}`, "server_error"},
 	} {
 		t.Run(tc.code, func(t *testing.T) {
