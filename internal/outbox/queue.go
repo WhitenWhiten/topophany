@@ -184,12 +184,22 @@ func validItem(v Item) bool {
 	return true
 }
 func (q *Queue) file(id string) string { return filepath.Join(q.dir, "pending", id+".json") }
-func (q *Queue) write(v Item) error {
+func encodeItem(v Item) ([]byte, error) {
 	v.SHA256 = itemHash(v)
-	b, e := json.Marshal(v)
-	if e != nil {
-		return e
+	return json.Marshal(v)
+}
+
+func (q *Queue) write(v Item) error {
+	b, err := encodeItem(v)
+	if err != nil {
+		return err
 	}
+	return q.writeEncoded(v, b)
+}
+
+// writeEncoded persists the exact representation charged during admission.
+// Only the recipient list and timestamp survive in the in-memory index.
+func (q *Queue) writeEncoded(v Item, b []byte) error {
 	if len(b) > 1<<20 {
 		return errors.New("outbox record exceeds 1 MiB")
 	}
@@ -200,7 +210,7 @@ func (q *Queue) write(v Item) error {
 	if q.used-q.quarantineUsed-old+int64(len(b)) > q.max {
 		return ErrFull
 	}
-	if e = queueWrite(q.file(v.ID), b, 0600); e != nil {
+	if e := queueWrite(q.file(v.ID), b, 0600); e != nil {
 		return e
 	}
 	q.used = q.used - old + int64(len(b))
@@ -268,7 +278,7 @@ func (q *Queue) Add(b model.Batch, recipients []string) error {
 			return e
 		}
 	}
-	v := Item{Schema: 1, ID: id, Batch: model.CloneBatch(b), Pending: append([]string(nil), recipients...)}
+	v := Item{Schema: 1, ID: id, Batch: b, Pending: slices.Clone(recipients)}
 	sort.Strings(v.Pending)
 	for i := 1; i < len(v.Pending); i++ {
 		if v.Pending[i] == v.Pending[i-1] {
@@ -278,8 +288,10 @@ func (q *Queue) Add(b model.Batch, recipients []string) error {
 	// Charge each recipient the full record size, even though bytes are shared.
 	// This conservative reservation guarantees the sum cannot exceed the global
 	// budget and is reconstructed from pending records after every restart.
-	v.SHA256 = itemHash(v)
-	encoded, _ := json.Marshal(v)
+	encoded, err := encodeItem(v)
+	if err != nil {
+		return err
+	}
 	share := q.max / int64(len(recipients))
 	recordShare := q.maxRecords / len(recipients)
 	admitted, rejected := []string{}, []string{}
@@ -299,14 +311,15 @@ func (q *Queue) Add(b model.Batch, recipients []string) error {
 	if len(admitted) == 0 {
 		return ErrFull
 	}
+	if len(rejected) == 0 {
+		return q.writeEncoded(v, encoded)
+	}
+	// Partial admission changes both the recipient list and its checksum.
 	v.Pending = admitted
 	if err := q.write(v); err != nil {
 		return err
 	}
-	if len(rejected) > 0 {
-		return &DegradedError{Recipients: rejected}
-	}
-	return nil
+	return &DegradedError{Recipients: rejected}
 }
 
 // Pending is the earliest sampled items still owed to recipient, at most
@@ -377,8 +390,12 @@ func (q *Queue) loadItem(id string) (Item, error) {
 	if json.Unmarshal(raw, &v) != nil || v.Schema != 1 || v.ID != id || v.SHA256 != itemHash(v) || v.Batch.Project != q.project || !validItem(v) {
 		return Item{}, errors.New("outbox payload corruption")
 	}
-	v.Pending = slices.Clone(q.items[id].Pending)
-	v.SHA256 = itemHash(v)
+	// Partial ACKs may have advanced the in-memory index ahead of the file.
+	// The decoded item already owns its data and has a verified checksum.
+	if pending := q.items[id].Pending; !slices.Equal(v.Pending, pending) {
+		v.Pending = slices.Clone(pending)
+		v.SHA256 = itemHash(v)
+	}
 	return v, nil
 }
 
