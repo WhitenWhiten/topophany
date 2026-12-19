@@ -1,7 +1,6 @@
 package client
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,6 +21,16 @@ func (e errSchema) Error() string {
 	return fmt.Sprintf("a collector serves snapshot schema %d, and this client reads schemas 2 and %d; upgrade them to the same release", e.schema, model.SnapshotSchema)
 }
 
+// The schema preflight needs only the presence of topology, including an
+// explicit null. Keep the original bytes for the typed decode without copying
+// the entire topology into a RawMessage.
+type topologyPresent bool
+
+func (p *topologyPresent) UnmarshalJSON([]byte) error {
+	*p = true
+	return nil
+}
+
 // decodeSnapshot reads a schema 2 or 3 snapshot. Schema 2 is native-only;
 // schema 3 adds external report state. Fields this release does not know are
 // ignored, but every known field, including external identity, is checked.
@@ -31,7 +40,7 @@ func decodeSnapshot(raw []byte, s *model.Snapshot, known ...cachedTopology) erro
 	}
 	var head struct {
 		Schema   int             `json:"schema"`
-		Topology json.RawMessage `json:"topology"`
+		Topology topologyPresent `json:"topology"`
 	}
 	if err := json.Unmarshal(raw, &head); err != nil {
 		return err
@@ -40,12 +49,11 @@ func decodeSnapshot(raw []byte, s *model.Snapshot, known ...cachedTopology) erro
 		return errSchema{head.Schema}
 	}
 	externalAllowed := head.Schema >= model.SnapshotSchema
-	d := json.NewDecoder(bytes.NewReader(raw))
-	if err := d.Decode(s); err != nil {
+	if err := json.Unmarshal(raw, s); err != nil {
 		return err
 	}
 	if s.TopologyOmitted {
-		if len(head.Topology) != 0 || len(known) != 1 || known[0].revision == "" || s.Revision != known[0].revision {
+		if head.Topology || len(known) != 1 || known[0].revision == "" || s.Revision != known[0].revision {
 			return errors.New("snapshot omitted an uncached topology")
 		}
 		s.Topology = config.Clone(known[0].topology)
