@@ -201,10 +201,13 @@ func (s *Scheduler) Run(parent context.Context) error {
 		return err
 	}
 	checks := s.checks()
+	// One check can occupy at most one worker. Observers that collect
+	// only external sources do not need a native pool.
+	nativeWorkers := min(s.Workers, len(checks))
 	jobs := make(chan int)
-	done := make(chan completed, s.Workers)
+	done := make(chan completed, nativeWorkers)
 	var wg sync.WaitGroup
-	for i := 0; i < s.Workers; i++ {
+	for range nativeWorkers {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -234,8 +237,8 @@ func (s *Scheduler) Run(parent context.Context) error {
 	sourceFailures := make([]int, len(sources))
 	if len(sources) > 0 {
 		sourceJobs = make(chan sourceJob)
-		sourceDone = make(chan sourceResult, s.sourceWorkers)
 		sourceIdle = min(s.sourceWorkers, len(sources))
+		sourceDone = make(chan sourceResult, sourceIdle)
 		start := time.Now()
 		if s.sourceTiming == nil {
 			s.sourceTiming = make(map[string]sourceTiming)
@@ -257,7 +260,7 @@ func (s *Scheduler) Run(parent context.Context) error {
 			}
 			s.sourceTiming[sources[i].ID] = sourceTiming{due: sourceDue[i]}
 		}
-		for range min(s.sourceWorkers, len(sources)) {
+		for range sourceIdle {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
@@ -300,7 +303,7 @@ func (s *Scheduler) Run(parent context.Context) error {
 			s.next[x.ID] = due[i]
 		}
 	}
-	idle := s.Workers
+	idle := nativeWorkers
 	// Dispatch the longest overdue checks first. A busy route wakes its
 	// waiters when the current probe finishes, without a polling loop.
 	hand := func(now time.Time) time.Time {

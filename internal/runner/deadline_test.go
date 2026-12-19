@@ -74,3 +74,35 @@ func TestSchedulerLongSleepAndRouteCompletion(t *testing.T) {
 		}
 	})
 }
+
+func TestSchedulerNoLocalWorkWaitsForCancellation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cfg := testkit.Config()
+		for i := range cfg.Checks {
+			if cfg.Checks[i].Observer == "home" {
+				cfg.Checks[i].Disabled = true
+			}
+		}
+		s, err := New(cfg, "home", 32, func(context.Context, model.Config, model.Check) model.Observation {
+			t.Error("disabled check ran")
+			return model.Observation{}
+		}, func(model.Observation) error { return nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		done := make(chan error, 1)
+		go func() { done <- s.Run(ctx) }()
+		synctest.Wait()
+		select {
+		case <-done:
+			t.Fatal("idle scheduler stopped before reload or cancellation")
+		default:
+		}
+		cancel()
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	})
+}
