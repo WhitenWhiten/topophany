@@ -1,11 +1,11 @@
 package secure
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 func marshalJSON(v any, indent string) ([]byte, error) {
@@ -39,14 +39,35 @@ func MarshalJSON(v any, indent string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	var out strings.Builder
-	out.Grow(len(raw))
-	for _, r := range string(raw) {
-		if r != '\n' && unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) {
-			fmt.Fprintf(&out, "\\u%04x", r)
-		} else {
-			out.WriteRune(r)
+	// Most output needs no extra escaping. Keep the original bytes until
+	// the first replacement and copy unchanged spans in bulk thereafter.
+	var out []byte
+	start := 0
+	for i := 0; i < len(raw); {
+		if c := raw[i]; c >= ' ' && c < 0x7f || c == '\n' {
+			i++
+			continue
 		}
+		r, size := utf8.DecodeRune(raw[i:])
+		invalid := r == utf8.RuneError && size == 1
+		if invalid || unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) {
+			if out == nil {
+				out = make([]byte, 0, len(raw)+6)
+			}
+			out = append(out, raw[start:i]...)
+			if invalid {
+				out = utf8.AppendRune(out, utf8.RuneError)
+			} else {
+				// All control and bidi control code points fit one JSON escape.
+				out = append(out, '\\', 'u')
+				out = hex.AppendEncode(out, []byte{byte(r >> 8), byte(r)})
+			}
+			start = i + size
+		}
+		i += size
 	}
-	return []byte(out.String()), nil
+	if out == nil {
+		return raw, nil
+	}
+	return append(out, raw[start:]...), nil
 }

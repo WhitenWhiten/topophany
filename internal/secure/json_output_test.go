@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"unicode"
 )
 
 func TestJSONFileLimitIncludesFinalNewline(t *testing.T) {
@@ -45,5 +46,58 @@ func TestMarshalJSONPreservesValuesAndEscapesControls(t *testing.T) {
 	}
 	if _, err := MarshalJSON(make(chan int), ""); err == nil {
 		t.Fatal("unsupported value accepted")
+	}
+}
+
+func BenchmarkMarshalJSON(b *testing.B) {
+	for _, tc := range []struct{ name, value string }{
+		{"plain", "reported evidence"},
+		{"multilingual", "运行正常 · 正常です"},
+		{"escaped", "reported\u009b\u202evidence"},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			rows := make([]string, 1024)
+			for i := range rows {
+				rows[i] = tc.value
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := MarshalJSON(rows, ""); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+func TestMarshalJSONPreservesUnchangedSpans(t *testing.T) {
+	var controls strings.Builder
+	for r := rune(0); r <= unicode.MaxRune; r++ {
+		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) {
+			controls.WriteRune(r)
+		}
+	}
+	for _, value := range []string{"plain 👩‍💻 中文 �", "前" + controls.String() + "後", "\u202e\u009b"} {
+		for _, indent := range []string{"", "  "} {
+			record := []string{value, "plain"}
+			got, err := MarshalJSON(record, indent)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var decoded []string
+			if err := json.Unmarshal(got, &decoded); err != nil || len(decoded) != 2 || decoded[0] != value || decoded[1] != "plain" {
+				t.Fatal("JSON value changed", err)
+			}
+			for _, r := range string(got) {
+				if r != '\n' && (unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r)) {
+					t.Fatalf("raw control %U", r)
+				}
+			}
+		}
+	}
+	// RawMessage can carry invalid UTF-8 past the marshaler.
+	got, err := MarshalJSON(json.RawMessage("\"a\xffb\""), "")
+	if err != nil || string(got) != `"a�b"` {
+		t.Fatal("invalid UTF-8 normalization changed", string(got), err)
 	}
 }
