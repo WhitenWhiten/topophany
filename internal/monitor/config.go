@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/WhitenWhiten/topophany/internal/config"
@@ -90,7 +89,7 @@ func Load(path string) (Config, error) {
 	if e != nil {
 		return c, e
 	}
-	e = secure.Decode(strings.NewReader(string(b)), &c, MaxConfigBytes)
+	e = secure.DecodeBytes(b, &c, MaxConfigBytes)
 	if e != nil {
 		return c, e
 	}

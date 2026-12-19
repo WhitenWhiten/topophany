@@ -94,7 +94,7 @@ func Load(path string, c model.Config) (Config, error) {
 	if e != nil {
 		return a, e
 	}
-	if e = secure.Decode(strings.NewReader(string(b)), &a, 1<<20); e != nil {
+	if e = secure.DecodeBytes(b, &a, 1<<20); e != nil {
 		return a, e
 	}
 	if err := Validate(a, c); err != nil {

@@ -1,7 +1,6 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -33,7 +32,7 @@ func readReplicaFile(path string, into any) error {
 	if err != nil {
 		return err
 	}
-	return secure.Decode(bytes.NewReader(raw), into, 16<<10)
+	return secure.DecodeBytes(raw, into, 16<<10)
 }
 
 func writeReplicaFile(path string, value any) error {

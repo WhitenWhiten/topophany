@@ -86,7 +86,7 @@ func checkBundle(dir string, v *verified) (Manifest, error) {
 	if e != nil {
 		return m, e
 	}
-	if e = secure.Decode(bytes.NewReader(b), &m, 1<<20); e != nil {
+	if e = secure.DecodeBytes(b, &m, 1<<20); e != nil {
 		return m, e
 	}
 	if m.Version == "" {

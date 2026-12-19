@@ -3,7 +3,6 @@
 package client
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -93,7 +92,7 @@ func readCredentials(path string) (Credentials, error) {
 	if e != nil {
 		return c, e
 	}
-	if e = secure.Decode(strings.NewReader(string(b)), &c, 1<<20); e != nil {
+	if e = secure.DecodeBytes(b, &c, 1<<20); e != nil {
 		return c, e
 	}
 	return c, nil
@@ -436,7 +435,7 @@ func (c *Client) history(ctx context.Context, check string, limit int, snapshot 
 			return empty, "", errors.New("history budget exceeded")
 		}
 		var h History
-		if e = secure.Decode(bytes.NewReader(b), &h, maxHistoryBytes); e != nil {
+		if e = secure.DecodeBytes(b, &h, maxHistoryBytes); e != nil {
 			c.recordProtocol("response_format_invalid")
 			return empty, "", errors.New("invalid collector history")
 		}

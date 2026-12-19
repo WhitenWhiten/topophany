@@ -1,7 +1,6 @@
 package preferences
 
 import (
-	"bytes"
 	"errors"
 	"os"
 
@@ -50,7 +49,7 @@ func LoadViews(path string) (Views, error) {
 	if err != nil {
 		return out, err
 	}
-	if err = secure.Decode(bytes.NewReader(data), &out, 128<<10); err != nil {
+	if err = secure.DecodeBytes(data, &out, 128<<10); err != nil {
 		return out, err
 	}
 	return out, out.Validate()

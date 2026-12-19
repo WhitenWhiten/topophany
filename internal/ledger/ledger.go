@@ -100,7 +100,7 @@ func Open(path string) (*Ledger, error) {
 		return nil, e
 	}
 	var d disk
-	if e = secure.Decode(strings.NewReader(string(b)), &d, maxBytes); e != nil || d.Schema != 1 {
+	if e = secure.DecodeBytes(b, &d, maxBytes); e != nil || d.Schema != 1 {
 		return nil, fmt.Errorf("incident ledger %s is invalid; move it aside to start a new one", path)
 	}
 	for _, r := range d.Records {

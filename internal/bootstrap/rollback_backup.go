@@ -1,7 +1,6 @@
 package bootstrap
 
 import (
-	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -82,7 +81,7 @@ func loadRollback(ctx context.Context, dir string) (installation, map[string][]b
 	if err != nil {
 		return r, nil, err
 	}
-	if err = secure.Decode(bytes.NewReader(raw), &r, 1<<20); err != nil {
+	if err = secure.DecodeBytes(raw, &r, 1<<20); err != nil {
 		return r, nil, err
 	}
 	expected, err := signRollback(r, path, key)

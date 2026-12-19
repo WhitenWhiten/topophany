@@ -1,7 +1,6 @@
 package app
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -95,7 +94,7 @@ func (a *App) runtimeStatus(args []string) error {
 		return err
 	}
 	var r runtimeRecord
-	if err = secure.Decode(bytes.NewReader(data), &r, 16384); err != nil {
+	if err = secure.DecodeBytes(data, &r, 16384); err != nil {
 		return err
 	}
 	if r.Schema != 1 || r.Role != "worker" && r.Role != "collector" || len(r.Revision) != 64 || r.PID <= 0 || r.Until.Sub(r.At) != 15*time.Second {

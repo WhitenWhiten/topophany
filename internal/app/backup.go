@@ -1,7 +1,6 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -84,7 +83,7 @@ func readBackupReceipt(path string) (backupReceipt, error) {
 	var receipt backupReceipt
 	raw, err := readCollectorIPC(filepath.Dir(path), path)
 	if err == nil {
-		err = secure.Decode(bytes.NewReader(raw), &receipt, 16<<10)
+		err = secure.DecodeBytes(raw, &receipt, 16<<10)
 	}
 	if err == nil && (len(receipt.ID) != 64 || strings.Trim(receipt.ID, "0123456789abcdef") != "") {
 		err = errors.New("invalid backup request identity")

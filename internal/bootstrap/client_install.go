@@ -18,7 +18,7 @@ import (
 // still records the exact previous file, including its formatting.
 func mergeClientInstall(m Manifest, b *verified, path string) error {
 	var incoming client.Credentials
-	if err := secure.Decode(bytes.NewReader(b.files["credentials.json"]), &incoming, 1<<20); err != nil || incoming.Validate() != nil {
+	if err := secure.DecodeBytes(b.files["credentials.json"], &incoming, 1<<20); err != nil || incoming.Validate() != nil {
 		return errors.New("invalid reviewed client credential profiles")
 	}
 	for _, p := range incoming.Profiles {

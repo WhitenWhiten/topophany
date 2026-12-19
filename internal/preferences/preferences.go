@@ -3,7 +3,6 @@
 package preferences
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -81,7 +80,7 @@ func Load(path string) (Settings, error) {
 	if err != nil {
 		return s, fmt.Errorf("preferences: %w", err)
 	}
-	if err = secure.Decode(bytes.NewReader(b), &s, 16384); err != nil {
+	if err = secure.DecodeBytes(b, &s, 16384); err != nil {
 		return s, fmt.Errorf("preferences: %w", err)
 	}
 	return s, s.Validate()

@@ -48,6 +48,12 @@ func Decode(r io.Reader, v any, limit int64) error {
 	if e != nil {
 		return e
 	}
+	return DecodeBytes(b, v, limit)
+}
+
+// DecodeBytes applies the same byte, structure and field checks as Decode to
+// an existing buffer, without reading it into a second growable byte slice.
+func DecodeBytes(b []byte, v any, limit int64) error {
 	if int64(len(b)) > limit {
 		return errors.New("input limit exceeded")
 	}
@@ -56,11 +62,11 @@ func Decode(r io.Reader, v any, limit int64) error {
 	}
 	d := json.NewDecoder(bytes.NewReader(b))
 	d.DisallowUnknownFields()
-	if e = d.Decode(v); e != nil {
+	if e := d.Decode(v); e != nil {
 		return e
 	}
 	var more any
-	if e = d.Decode(&more); e != io.EOF {
+	if e := d.Decode(&more); e != io.EOF {
 		return errors.New("expected one JSON value")
 	}
 	return nil

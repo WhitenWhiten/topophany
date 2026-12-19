@@ -119,7 +119,7 @@ func (n *Notifier) Load() error {
 		return e
 	}
 	var s saved
-	if e = secure.Decode(strings.NewReader(string(b)), &s, maxBytes); e != nil || s.Schema != 1 {
+	if e = secure.DecodeBytes(b, &s, maxBytes); e != nil || s.Schema != 1 {
 		return fmt.Errorf("alert queue %s is invalid; move it aside to start a new one", n.Path)
 	}
 	for id, q := range s.Webhooks {

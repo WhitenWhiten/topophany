@@ -1,7 +1,6 @@
 package bootstrap
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -34,7 +33,7 @@ func verifyEnrollment(ctx context.Context, m Manifest, bundle verified) error {
 		endpoint = "/v1/worker"
 	}
 	var c client.Credentials
-	if err := secure.Decode(bytes.NewReader(bundle.files[name]), &c, secure.MaxPrivateFileBytes); err != nil {
+	if err := secure.DecodeBytes(bundle.files[name], &c, secure.MaxPrivateFileBytes); err != nil {
 		return err
 	}
 	if err := c.Validate(); err != nil {

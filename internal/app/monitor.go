@@ -1,12 +1,10 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"time"
@@ -68,7 +66,7 @@ func (a *App) monitor(ctx context.Context, args []string) error {
 		b, e := secure.ReadBounded(c.Output, 1<<20)
 		state := "unavailable"
 		if e == nil {
-			e = secure.Decode(bytes.NewReader(b), &p, 1<<20)
+			e = secure.DecodeBytes(b, &p, 1<<20)
 		}
 		if e == nil && p.Name == c.Name {
 			p = monitor.Current(p, a.now())
@@ -223,15 +221,16 @@ func (a *App) configureMonitor(name string, args []string) error {
 		c.Output = *output
 	}
 	if *template != "" {
-		var r io.Reader = a.In
-		if *template != "-" {
+		if *template == "-" {
+			e = secure.Decode(a.In, &c.Template, monitor.MaxConfigBytes)
+		} else {
 			b, err := secure.ReadBounded(*template, monitor.MaxConfigBytes)
 			if err != nil {
 				return err
 			}
-			r = bytes.NewReader(b)
+			e = secure.DecodeBytes(b, &c.Template, monitor.MaxConfigBytes)
 		}
-		if e = secure.Decode(r, &c.Template, monitor.MaxConfigBytes); e != nil {
+		if e != nil {
 			return e
 		}
 	} else if fresh && c.Source == "direct" {
