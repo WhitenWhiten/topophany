@@ -112,7 +112,7 @@ func BenchmarkCrossObserverCounterEvidence(b *testing.B) {
 	}
 }
 
-func BenchmarkHealthyPreparedSnapshot(b *testing.B) {
+func healthyPrepared(b *testing.B) (*Prepared, time.Time) {
 	c := model.Config{Schema: 1, Project: "lab", Observers: []model.Observer{{ID: "home", Context: "test"}}}
 	for i := range 512 {
 		id := fmt.Sprintf("host-%d", i)
@@ -130,11 +130,26 @@ func BenchmarkHealthyPreparedSnapshot(b *testing.B) {
 	for i, x := range c.Checks {
 		rows[i] = model.Observation{ID: fmt.Sprintf("home.boot.%d", i+1), Project: "lab", Check: x.ID, Contract: contracts[x.ID], Observer: "home", Outcome: "ok", Evidence: "measured", SampledAt: now, Connectivity: true, Facts: map[string]string{"response_proof": "verified_https"}}
 	}
-	prepared := NewPlan(c).Prepare(rows, nil, nil)
+	return NewPlan(c).Prepare(rows, nil, nil), now
+}
+
+func BenchmarkHealthyPreparedSnapshot(b *testing.B) {
+	prepared, now := healthyPrepared(b)
 	b.ReportAllocs()
 	for b.Loop() {
 		s := prepared.Build("fixture", "", now)
 		if len(s.Incidents) != 0 || len(s.Nodes) != 512 || s.Nodes[0].Health != "up" {
+			b.Fatal("invalid fixture")
+		}
+	}
+}
+
+func BenchmarkHealthyLedgerEvidence(b *testing.B) {
+	prepared, now := healthyPrepared(b)
+	b.ReportAllocs()
+	for b.Loop() {
+		checks, incidents := prepared.LedgerEvidence(now)
+		if len(incidents) != 0 || len(checks) != 512 || checks[0].Health != "up" {
 			b.Fatal("invalid fixture")
 		}
 	}

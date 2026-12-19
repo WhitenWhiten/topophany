@@ -360,6 +360,18 @@ func (s *Server) Observe(now time.Time, settled bool) (model.Snapshot, []ledger.
 	return s.ObserveWith(now, settled, nil)
 }
 
+// ObserveLedger advances just the incident ledger under the same generation
+// lock as ObserveWith. Notification consumers still need the full snapshot.
+func (s *Server) ObserveLedger(now time.Time, settled bool) ([]ledger.Change, error) {
+	s.reloadMu.RLock()
+	defer s.reloadMu.RUnlock()
+	if s.Ledger == nil {
+		return nil, nil
+	}
+	checks, incidents := s.preparedEvidence(s.generation()).LedgerEvidence(now)
+	return s.Ledger.Observe(model.Snapshot{Checks: checks, Incidents: incidents}, now, settled)
+}
+
 // ObserveWith commits ledger changes and hands them to a consumer before a
 // reload can replace either their topology or the notification configuration.
 // The consumer must not call Reload or another method that takes reloadMu.

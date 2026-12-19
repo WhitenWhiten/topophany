@@ -545,14 +545,18 @@ func (a *App) watch(ctx context.Context, backend *api.Server, settle time.Durati
 				state.Tick(now)
 			}
 			settled := now.Sub(started) >= settle
-			_, _, e := backend.ObserveWith(now.UTC(), settled, func(snap model.Snapshot, changes []ledger.Change) {
-				for _, ch := range changes {
-					fmt.Fprintln(a.Err, ch.Line())
-				}
-				if notifier != nil {
+			var changes []ledger.Change
+			var e error
+			if notifier == nil {
+				changes, e = backend.ObserveLedger(now.UTC(), settled)
+			} else {
+				_, changes, e = backend.ObserveWith(now.UTC(), settled, func(snap model.Snapshot, changes []ledger.Change) {
 					notifier.Observe(snap, changes, settled)
-				}
-			})
+				})
+			}
+			for _, ch := range changes {
+				fmt.Fprintln(a.Err, ch.Line())
+			}
 			code := ""
 			if e != nil {
 				code = "persist_failed"

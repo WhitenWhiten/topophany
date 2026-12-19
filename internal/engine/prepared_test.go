@@ -81,3 +81,35 @@ func TestPreparedEvidenceRemainsTimeSensitiveAndOwnsInputs(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestLedgerEvidenceMatchesFullSnapshotAcrossTime(t *testing.T) {
+	now := time.Now().UTC()
+	limit := 80.0
+	c := externalEngineConfig(t, model.ReportTypeResource, &model.ResourceAssertions{CPUPercentMax: &limit})
+	ext := externalState(t, c, now, resourceReport(now, 91), now)
+	rows := []model.Observation{testkit.Observation(c, "cloud-http", 1, now, "ok")}
+	for i := range 3 {
+		rows = append(rows, testkit.Observation(c, "home-http", uint64(i+2), now.Add(time.Duration(i-2)*time.Second), "fail"))
+	}
+	for _, recovery := range []bool{false, true} {
+		if recovery {
+			rows = append(rows, testkit.Observation(c, "home-http", 5, now.Add(time.Second), "ok"))
+		}
+		e := NewPlan(c).PrepareExternal(rows, nil, nil, ext)
+		for _, offset := range []time.Duration{time.Second, time.Hour, -time.Hour, time.Second} {
+			at := now.Add(offset)
+			want := e.Build("fixture", "", at)
+			checks, incidents := e.LedgerEvidence(at)
+			if !reflect.DeepEqual(checks, want.Checks) || !reflect.DeepEqual(incidents, want.Incidents) {
+				t.Fatalf("ledger differs at %v recovery=%t", offset, recovery)
+			}
+			if offset == time.Second && !recovery && len(incidents) != 2 {
+				t.Fatal("missing native or external incident", incidents)
+			}
+			checks[0].Last.Facts["response_proof"] = "modified"
+			if !reflect.DeepEqual(want.Checks, e.Build("fixture", "", at).Checks) {
+				t.Fatal("ledger view aliases prepared evidence")
+			}
+		}
+	}
+}

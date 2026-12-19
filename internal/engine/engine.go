@@ -181,7 +181,7 @@ func (p *Plan) Build(instance, view string, rows []model.Observation, carries []
 	states := p.foldEvidence(rows, carries, seen)
 	for _, x := range p.config.Checks {
 		if x.Kind == "external" {
-			states[x.ID], _ = p.currentExternal(x, nil, now)
+			states[x.ID], _ = p.currentExternal(x, nil, now, false)
 			continue
 		}
 		states[x.ID] = currentState(x, states[x.ID], now)
@@ -199,13 +199,33 @@ func (e *Prepared) Build(instance, view string, now time.Time) model.Snapshot {
 // this revision. The projected evidence is identical in both representations.
 func (e *Prepared) BuildForRevision(instance, view string, now time.Time, knownRevision string) model.Snapshot {
 	p := e.plan
+	states, external := e.currentChecks(view, now, true)
+	snap := p.buildSnapshot(instance, view, now, states, e.lastSeen(now), e.reported, e.beats, knownRevision == p.publicRevision)
+	snap.External = external
+	return snap
+}
+
+// LedgerEvidence returns the same checks and incidents as an all-observer
+// snapshot. A collector without notification hooks needs neither presentation
+// entities and topology nor delivery and external report projections.
+func (e *Prepared) LedgerEvidence(now time.Time) (checks []model.CheckState, incidents []model.Incident) {
+	states, _ := e.currentChecks("", now, false)
+	checks = make([]model.CheckState, len(e.plan.config.Checks))
+	for i := range checks {
+		checks[i] = states[e.plan.config.Checks[i].ID]
+	}
+	return checks, e.plan.incidentsFor("", states)
+}
+
+func (e *Prepared) currentChecks(view string, now time.Time, publish bool) (map[string]model.CheckState, []model.ExternalBindingView) {
+	p := e.plan
 	states := make(map[string]model.CheckState, len(p.checks))
 	external := []model.ExternalBindingView{}
 	for _, x := range p.config.Checks {
 		if x.Kind == "external" {
-			st, ext := p.currentExternal(x, e.external, now)
+			st, ext := p.currentExternal(x, e.external, now, publish && (view == "" || view == x.Observer))
 			states[x.ID] = st
-			if view == "" || view == x.Observer {
+			if publish && (view == "" || view == x.Observer) {
 				external = append(external, ext)
 			}
 			continue
@@ -217,9 +237,7 @@ func (e *Prepared) BuildForRevision(instance, view string, now time.Time, knownR
 		}
 		states[x.ID] = st
 	}
-	snap := p.buildSnapshot(instance, view, now, states, e.lastSeen(now), e.reported, e.beats, knownRevision == p.publicRevision)
-	snap.External = external
-	return snap
+	return states, external
 }
 
 // Both entry points supply owned check states. Entity derivation and public
@@ -402,6 +420,11 @@ func (p *Plan) buildSnapshot(instance, view string, now time.Time, allStates map
 	for _, s := range c.Services {
 		out.Services = append(out.Services, evalService(s.ID))
 	}
+	out.Incidents = p.incidentsFor(view, allStates)
+	return out
+}
+
+func (p *Plan) incidentsFor(view string, allStates map[string]model.CheckState) []model.Incident {
 	// Incidents aggregate only confirmed failures in the same observer/endpoint
 	// scope. They do not diagnose an IP-wide ban, GFW, or untested UDP behavior.
 	var proofs responseProofIndex
@@ -411,8 +434,8 @@ func (p *Plan) buildSnapshot(instance, view string, now time.Time, allStates map
 	// so one check's answer cannot stand for another's.
 	edgeStatuses := map[string][]edgeStatus{}
 	edgeChecks, incidentChecks := map[string]int{}, map[string]int{}
-	for _, x := range c.Checks {
-		if !relevant(x) {
+	for _, x := range p.config.Checks {
+		if view != "" && x.Observer != view {
 			continue
 		}
 		s := allStates[x.ID]
@@ -452,7 +475,7 @@ func (p *Plan) buildSnapshot(instance, view string, now time.Time, allStates map
 			inc.Since = s.Since
 		}
 		if !policy && x.Endpoint != "" {
-			ep := endpoints[x.Endpoint]
+			ep := p.endpoints[x.Endpoint]
 			if len(inc.CounterEvidence) < counterEvidenceLimit {
 				// Only a confirmed endpoint failure needs answers from
 				// other observers, including observers outside this view.
@@ -471,6 +494,7 @@ func (p *Plan) buildSnapshot(instance, view string, now time.Time, allStates map
 			}
 		}
 	}
+	out := make([]model.Incident, 0, len(incidents))
 	for scope, inc := range incidents {
 		switch {
 		case incidentChecks[scope] > 0 && edgeChecks[scope] == incidentChecks[scope]:
@@ -481,10 +505,10 @@ func (p *Plan) buildSnapshot(instance, view string, now time.Time, allStates map
 		sort.Strings(inc.Checks)
 		sort.Strings(inc.CounterEvidence)
 		inc.CounterEvidence = dedup(inc.CounterEvidence)
-		out.Incidents = append(out.Incidents, *inc)
+		out = append(out, *inc)
 	}
 	// Incidents read in the order of their scopes: by observer, then what failed.
-	sort.Slice(out.Incidents, func(i, j int) bool { return out.Incidents[i].Scope < out.Incidents[j].Scope })
+	sort.Slice(out, func(i, j int) bool { return out[i].Scope < out[j].Scope })
 	return out
 }
 

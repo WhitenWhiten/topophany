@@ -24,7 +24,7 @@ func (p *Plan) externalBaseState(x model.Check, now time.Time) model.CheckState 
 // Collection attempts and report evidence stay separate: a source error does
 // not become a target failure, and an expired report is unknown rather than a
 // fabricated recovery or outage.
-func (p *Plan) currentExternal(x model.Check, ext *model.ExternalState, now time.Time) (model.CheckState, model.ExternalBindingView) {
+func (p *Plan) currentExternal(x model.Check, ext *model.ExternalState, now time.Time, publish bool) (model.CheckState, model.ExternalBindingView) {
 	st := p.externalBaseState(x, now)
 	view := model.ExternalBindingView{Check: x.ID, Source: x.External.Source, Object: x.External.Object, ReportType: x.External.Report, Node: x.External.Node, Service: x.Service, Health: st.Health, Freshness: st.Freshness, Evidence: st.Evidence, Reason: st.Reason}
 	if ext == nil {
@@ -43,14 +43,16 @@ func (p *Plan) currentExternal(x model.Check, ext *model.ExternalState, now time
 	if ss, ok := ext.Sources[state.Source]; ok {
 		view.SourceState = externalSourceView(ss)
 	}
-	if state.Last != nil {
+	if publish && state.Last != nil {
 		// A snapshot is a public, mutable value. Prepared's external state is
 		// the reusable cache, so the projection must own its report rather
 		// than hand out a pointer into that cache.
 		report := model.CloneExternalReport(*state.Last)
 		view.Report = &report
 	}
-	view.Stats = externalStats(state)
+	if publish {
+		view.Stats = externalStats(state)
+	}
 	view.TimeBasis = state.Cursor.TimeBasis
 	if state.Last != nil {
 		view.SampledAt, _ = report.SampleAt(*state.Last)
@@ -121,7 +123,9 @@ func (p *Plan) currentExternal(x model.Check, ext *model.ExternalState, now time
 			st.Since = state.PolicySince
 		}
 		confirmed := state.PolicyConfirmed
-		view.Policy = &model.ExternalPolicyView{Outcome: policy.Outcome, Violations: append([]string(nil), policy.Violations...), Missing: append([]string(nil), policy.Missing...), Confirmed: confirmed}
+		if publish {
+			view.Policy = &model.ExternalPolicyView{Outcome: policy.Outcome, Violations: append([]string(nil), policy.Violations...), Missing: append([]string(nil), policy.Missing...), Confirmed: confirmed}
+		}
 		st.PolicyConfirmed = confirmed
 		switch policy.Outcome {
 		case report.PolicyViolation:
