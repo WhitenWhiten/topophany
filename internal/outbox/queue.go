@@ -71,7 +71,7 @@ type Queue struct {
 	ackDirty         bool
 }
 
-func itemHash(v Item) string { v.SHA256 = ""; b, _ := json.Marshal(v); return secure.Hash(string(b)) }
+func itemHash(v Item) string { v.SHA256 = ""; b, _ := json.Marshal(v); return secure.HashBytes(b) }
 func Open(dir, project string, maxBytes int64) (*Queue, error) {
 	return OpenWithOptions(dir, project, Options{MaxBytes: maxBytes})
 }
@@ -171,7 +171,7 @@ func validItem(v Item) bool {
 		return false
 	}
 	raw, e := json.Marshal(v.Batch)
-	if e != nil || v.ID != secure.Hash(string(raw)) {
+	if e != nil || v.ID != secure.HashBytes(raw) {
 		return false
 	}
 	seen := map[string]bool{}
@@ -261,7 +261,7 @@ func (q *Queue) Add(b model.Batch, recipients []string) error {
 	if len(raw) > (1<<20)-8192 {
 		return errors.New("outbox batch exceeds transport budget")
 	}
-	id := secure.Hash(string(raw))
+	id := secure.HashBytes(raw)
 	if _, ok := q.items[id]; ok {
 		return nil
 	}

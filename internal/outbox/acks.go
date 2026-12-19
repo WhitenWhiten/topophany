@@ -33,7 +33,7 @@ type ackRecord struct {
 func ackHash(r ackRecord) string {
 	r.SHA256 = ""
 	b, _ := json.Marshal(r)
-	return secure.Hash(string(b))
+	return secure.HashBytes(b)
 }
 
 func (q *Queue) openAcks() error {

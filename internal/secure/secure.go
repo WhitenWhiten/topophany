@@ -32,7 +32,13 @@ func Token() (string, error) {
 	_, e := rand.Read(b)
 	return hex.EncodeToString(b), e
 }
-func Hash(s string) string { h := sha256.Sum256([]byte(s)); return hex.EncodeToString(h[:]) }
+func Hash(s string) string { return HashBytes([]byte(s)) }
+
+// HashBytes computes the same digest as Hash directly on a serialized record.
+func HashBytes(b []byte) string {
+	h := sha256.Sum256(b)
+	return hex.EncodeToString(h[:])
+}
 func SecretEnv(name string) (string, error) {
 	if name == "" {
 		return "", nil

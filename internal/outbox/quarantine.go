@@ -157,7 +157,7 @@ func (q *Queue) QuarantinePart(parent string, index int, recipient, reason strin
 	if err != nil {
 		return err
 	}
-	v.ID = secure.Hash(string(raw))
+	v.ID = secure.HashBytes(raw)
 	v.Pending = []string{recipient}
 	v.SHA256 = itemHash(v)
 	reason = secure.Text(reason)

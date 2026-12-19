@@ -230,3 +230,14 @@ func TestMkdirAllSyncsWhatItChanged(t *testing.T) {
 		t.Fatal("took a file for a directory")
 	}
 }
+
+func TestHashBytesKeepsPersistedDigests(t *testing.T) {
+	for _, raw := range [][]byte{nil, []byte("abc"), []byte("测试\x00\xff")} {
+		if HashBytes(raw) != Hash(string(raw)) {
+			t.Fatal("digest differs from string API")
+		}
+	}
+	if got := HashBytes([]byte("abc")); got != "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" {
+		t.Fatal(got)
+	}
+}
