@@ -37,3 +37,28 @@ func TestSnapshotRequiresEveryStateInItsView(t *testing.T) {
 		}
 	}
 }
+
+func TestSnapshotRejectsDuplicateStatesAndInvalidReferences(t *testing.T) {
+	for name, change := range map[string]func(*model.Snapshot){
+		"check":  func(s *model.Snapshot) { s.Checks[1] = s.Checks[0] },
+		"entity": func(s *model.Snapshot) { s.Nodes[1] = s.Nodes[0] },
+		"reference": func(s *model.Snapshot) {
+			s.Nodes[0].Checks = []string{s.Checks[0].ID, s.Checks[0].ID}
+		},
+		"counter-evidence": func(s *model.Snapshot) {
+			s.Incidents = []model.Incident{{ID: "one", Checks: []string{s.Checks[0].ID}, CounterEvidence: []string{"foreign"}}}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := snapshot()
+			change(&s)
+			raw, err := json.Marshal(s)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if decodeSnapshot(raw, &model.Snapshot{}) == nil {
+				t.Fatal("invalid snapshot accepted")
+			}
+		})
+	}
+}

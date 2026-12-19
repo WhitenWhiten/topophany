@@ -64,16 +64,21 @@ func decodeSnapshot(raw []byte, s *model.Snapshot, known ...cachedTopology) erro
 	if !config.ID(s.Instance) || len(s.Revision) != 64 {
 		return errors.New("invalid snapshot identity")
 	}
-	checks := map[string]model.Check{}
-	sources := map[string]model.Source{}
-	for _, c := range s.Topology.Checks {
+	// The snapshot owns these definitions for the duration of validation.
+	// Index them in place instead of copying all probe options on every poll.
+	checks := make(map[string]*model.Check, len(s.Topology.Checks))
+	for i := range s.Topology.Checks {
+		c := &s.Topology.Checks[i]
 		checks[c.ID] = c
 	}
-	for _, source := range s.Topology.Sources {
+	sources := make(map[string]*model.Source, len(s.Topology.Sources))
+	for i := range s.Topology.Sources {
+		source := &s.Topology.Sources[i]
 		sources[source.ID] = source
 	}
-	seen := map[string]bool{}
-	for _, c := range s.Checks {
+	seen := make(map[string]bool, len(s.Checks))
+	for i := range s.Checks {
+		c := &s.Checks[i]
 		def, ok := checks[c.ID]
 		if !ok || seen[c.ID] || c.Observer != def.Observer || (s.ViewObserver != "" && c.Observer != s.ViewObserver) {
 			return errors.New("invalid snapshot check")
@@ -97,7 +102,7 @@ func decodeSnapshot(raw []byte, s *model.Snapshot, known ...cachedTopology) erro
 				if !ok {
 					return errors.New("external snapshot source missing")
 				}
-				normalized, err := report.ValidateExternalObservation(*v, def, source)
+				normalized, err := report.ValidateExternalObservation(*v, *def, *source)
 				if err != nil {
 					return fmt.Errorf("invalid external snapshot evidence: %w", err)
 				}
@@ -123,8 +128,9 @@ func decodeSnapshot(raw []byte, s *model.Snapshot, known ...cachedTopology) erro
 	if len(s.External) > 0 && !externalAllowed {
 		return errors.New("schema 2 snapshot carries external state")
 	}
-	externalSeen := map[string]bool{}
-	for _, e := range s.External {
+	externalSeen := make(map[string]bool, len(s.External))
+	for i := range s.External {
+		e := &s.External[i]
 		def, ok := checks[e.Check]
 		if !ok || def.Kind != "external" || def.External == nil || externalSeen[e.Check] || s.ViewObserver != "" && def.Observer != s.ViewObserver {
 			return errors.New("invalid external snapshot view")
@@ -178,13 +184,15 @@ func decodeSnapshot(raw []byte, s *model.Snapshot, known ...cachedTopology) erro
 		if len(states) != len(ids) {
 			return errors.New("incomplete snapshot entities")
 		}
-		seen := map[string]bool{}
 		for _, state := range states {
-			if !ids[state.ID] || seen[state.ID] {
+			if !ids[state.ID] {
 				return errors.New("invalid snapshot entity")
 			}
-			seen[state.ID] = true
-			refs := map[string]bool{}
+			delete(ids, state.ID)
+			if len(state.Checks) > len(checks) {
+				return errors.New("invalid snapshot check reference")
+			}
+			refs := make(map[string]bool, len(state.Checks))
 			for _, id := range state.Checks {
 				if _, ok := checks[id]; !ok || refs[id] {
 					return errors.New("invalid snapshot check reference")
@@ -245,9 +253,11 @@ func decodeSnapshot(raw []byte, s *model.Snapshot, known ...cachedTopology) erro
 			return errors.New("invalid snapshot incident")
 		}
 		seen[v.ID] = true
-		for _, id := range append(append([]string{}, v.Checks...), v.CounterEvidence...) {
-			if _, ok := checks[id]; !ok {
-				return errors.New("invalid incident reference")
+		for _, refs := range [][]string{v.Checks, v.CounterEvidence} {
+			for _, id := range refs {
+				if _, ok := checks[id]; !ok {
+					return errors.New("invalid incident reference")
+				}
 			}
 		}
 	}
