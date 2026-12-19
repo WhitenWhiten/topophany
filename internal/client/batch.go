@@ -125,7 +125,7 @@ func postBatchAttempt(ctx context.Context, h *http.Client, ep Endpoint, b model.
 	compressed := false
 	// Leave heartbeats and ordinary small deliveries alone.
 	if allowGzip && len(b.Observations) > 0 && len(body) >= 8<<10 && len(body) <= model.MaxBatchBytes {
-		if zipped := httpgzip.Smaller(body); zipped != nil {
+		if zipped := httpgzip.SmallerUpload(body); zipped != nil {
 			body, compressed = zipped, true
 		}
 	}

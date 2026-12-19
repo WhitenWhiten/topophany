@@ -101,6 +101,12 @@ even when no further HTTP requests arrive. Reload releases the previous
 generation's evaluation and cached JSON, including its gzip representations.
 A response already being written keeps its own bytes through completion.
 
+When a verified collector accepts gzip, the worker shares one compression
+workspace across all destinations. It is created on the first eligible batch
+and released after a minute of inactivity. Each upload owns its compressed
+payload, so a slow network request holds no encoder lock. The worker uses
+gzip level 2 to reduce workspace memory at the cost of extra compression CPU.
+
 ## Distinguishing retained data from leaks
 
 Both roles log `memory_since_start` at startup and alongside minute-level I/O
